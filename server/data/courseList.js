@@ -111,17 +111,29 @@ const BEAUTY = { courseType: 'Beauty Therapy', name: 'Beauty Therapy', code: 'BT
 
 // ---------- Driving ----------
 
+// Licence and test fees paid on top of tuition
+const DRIVING_FEES = [
+  fee('Provisional Driving Licence', 650),
+  fee('Test Booking Fee', 1050),
+  fee('Interim Driving Licence', 750),
+  fee('Driving Licence 3 Years', 3050)
+];
+
 // Refreshers have no fixed price or duration; both are agreed with the student
-const driving = (variant, price) => ({
+const driving = (variant, tuition) => ({
   courseType: 'Driving',
   name: 'Driving',
   code: 'DRV',
   variantType: 'option',
   variant,
-  duration: price ? 'At least 1 month' : 'Negotiable',
+  duration: tuition ? 'At least 1 month' : 'Negotiable',
   certification: 'NTSA Certification',
-  ...(price
-    ? { terms: ['Full fee'], feeLines: [fee('Course fee', price)] }
+  ...(tuition
+    ? {
+        minimumQualification: 'National ID',
+        terms: ['Full fee'],
+        feeLines: [fee('Tuition', tuition), ...DRIVING_FEES]
+      }
     : { priceMode: 'agreed' })
 });
 
