@@ -103,11 +103,17 @@ export const getUser = async (req, res, next) => {
       }
     }
     
+    let instructorInfo = null;
+    if (user.role === 'instructor') {
+      instructorInfo = await Instructor.findOne({ user: user._id }).select('employeeId phone');
+    }
+    
     res.json({
       success: true,
       data: {
         ...user.toObject(),
-        studentInfo
+        studentInfo,
+        instructorInfo
       }
     });
   } catch (error) {
@@ -186,6 +192,15 @@ export const updateUser = async (req, res, next) => {
       const existingUser = await User.findOne({ email });
       if (existingUser) {
         return next(errorHandler(400, 'Email already in use'));
+      }
+    }
+    
+    // Students and instructors need a profile as well as a login
+    if (role && role !== user.role && (role === 'student' || role === 'instructor')) {
+      const Profile = role === 'student' ? Student : Instructor;
+      if (!(await Profile.exists({ user: user._id }))) {
+        const label = role === 'student' ? 'Student' : 'Instructor';
+        return next(errorHandler(400, `This user has no ${role} profile. Use the Add ${label} form to create one.`));
       }
     }
     

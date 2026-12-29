@@ -8,6 +8,7 @@ import UserStats from '../../components/Users/UserStats';
 import UserTable from '../../components/Users/UserTable';
 import AddUserModal from '../../components/Users/AddUserModal';
 import EditUserModal from '../../components/Users/EditUserModal';
+import ViewUserModal from '../../components/Users/ViewUserModal';
 import DeleteUserModal from '../../components/Users/DeleteUserModal';
 import { Search, Filter, Plus, RefreshCw, X, Users as UsersIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -33,6 +34,7 @@ const Users = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [viewUserId, setViewUserId] = useState(null);
   const [editUser, setEditUser] = useState(null);
   const [deleteUserData, setDeleteUserData] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -319,9 +321,7 @@ const Users = () => {
           <UserTable
             users={users}
             loading={loading}
-            onView={(user) => {
-              toast.info(`Viewing ${user.name}`);
-            }}
+            onView={(user) => setViewUserId(user._id)}
             onEdit={setEditUser}
             onDelete={setDeleteUserData}
             currentUser={currentUser}
@@ -387,6 +387,17 @@ const Users = () => {
           onClose={() => setShowAddModal(false)}
           onSuccess={handleCreateUser}
           loading={isSubmitting}
+        />
+      )}
+
+      {viewUserId && (
+        <ViewUserModal
+          userId={viewUserId}
+          onClose={() => setViewUserId(null)}
+          onEdit={(user) => {
+            setViewUserId(null);
+            setEditUser(user);
+          }}
         />
       )}
 
