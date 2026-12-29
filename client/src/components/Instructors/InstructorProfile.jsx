@@ -31,7 +31,6 @@ import {
   Trash2,
   Building
 } from 'lucide-react';
-import Layout from '../../components/Layout/Layout';
 import { useInstructorStore } from '../../stores/instructorStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useCourseStore } from '../../stores/courseStore';
@@ -165,17 +164,17 @@ const InstructorProfile = () => {
 
   if (instructorLoading && !currentInstructor) {
     return (
-      <Layout>
+      <>
         <div className="flex items-center justify-center min-h-96">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
         </div>
-      </Layout>
+      </>
     );
   }
 
   if (!currentInstructor && !instructorLoading) {
     return (
-      <Layout>
+      <>
         <div className="text-center py-12">
           <User className="mx-auto h-12 w-12 text-gray-400" />
           <h3 className="mt-2 text-sm font-medium text-gray-900">Instructor not found</h3>
@@ -187,7 +186,7 @@ const InstructorProfile = () => {
             Back to Instructors
           </button>
         </div>
-      </Layout>
+      </>
     );
   }
 
@@ -198,7 +197,7 @@ const InstructorProfile = () => {
   const workloadPercentage = calculateWorkloadPercentage();
 
   return (
-    <Layout>
+    <>
       <div className="max-w-7xl mx-auto">
         {/* Header */}
         <div className="mb-8">
@@ -1052,7 +1051,7 @@ const InstructorProfile = () => {
           }}
         />
       )}
-    </Layout>
+    </>
   );
 };
 
