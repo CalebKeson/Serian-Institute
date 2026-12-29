@@ -4,7 +4,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { motion } from 'framer-motion';
-import Footer from '../../components/Layout/Footer';
 import SourceTracker from '../../components/Enquiry/SourceTracker';
 import EnquirySuccess from '../../components/Enquiry/EnquirySuccess';
 import SEO from '../../components/SEO/SEO';
@@ -108,7 +107,6 @@ const LandingPage = () => {
         />
         <WhyChooseUsSection />
         <CTASection onEnquire={scrollToEnquiry} />
-        <Footer />
       </div>
     </SourceTracker>
   );
