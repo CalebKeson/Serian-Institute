@@ -49,6 +49,8 @@ import AddCourse from "./components/Courses/AddCourse";
 import EditCourse from "./components/Courses/EditCourse";
 import CourseDetails from "./components/Courses/CourseDetails";
 import CourseEnrollments from "./components/Courses/CourseEnrollments";
+import CourseList from "./pages/CourseList/CourseList";
+import CourseListEditor from "./pages/CourseList/CourseListEditor";
 
 // Instructor Components
 import Instructors from "./components/Instructors/Instructors";
@@ -312,6 +314,41 @@ const router = createBrowserRouter(
           element={
             <ProtectedRoute>
               <StudentProfile />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* ============= COURSE LIST (what the college offers) ============= */}
+
+        <Route
+          path="/course-list"
+          element={
+            <ProtectedRoute>
+              <RoleRoute allowedRoles={["admin"]}>
+                <CourseList />
+              </RoleRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/course-list/add"
+          element={
+            <ProtectedRoute>
+              <RoleRoute allowedRoles={["admin"]}>
+                <CourseListEditor />
+              </RoleRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/course-list/edit/:id"
+          element={
+            <ProtectedRoute>
+              <RoleRoute allowedRoles={["admin"]}>
+                <CourseListEditor />
+              </RoleRoute>
             </ProtectedRoute>
           }
         />

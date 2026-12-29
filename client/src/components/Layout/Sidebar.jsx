@@ -47,6 +47,7 @@ import {
   Star,
   MessageSquare,
   Globe,
+  Library,
   Mail,
   Users as UsersIcon,
   Menu,
@@ -293,6 +294,12 @@ const Sidebar = () => {
       icon: BookOpen,
       roles: ["admin", "instructor", "receptionist"],
       badgeCount: courseCount || 0,
+    },
+    {
+      name: "Course List",
+      href: "/course-list",
+      icon: Library,
+      roles: ["admin"],
     },
     {
       name: "Instructors",

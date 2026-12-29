@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "node --trace-warnings --watch --env-file=.env server.js",
     "start": "node server.js",
-    "init-income-sources": "node --env-file=.env scripts/createInitialIncomeSources.js"
+    "init-income-sources": "node --env-file=.env scripts/createInitialIncomeSources.js",
+    "load-course-list": "node --env-file=.env scripts/loadCourseList.js"
   },
   "keywords": [],
   "author": "",
