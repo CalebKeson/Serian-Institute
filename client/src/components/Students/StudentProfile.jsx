@@ -180,10 +180,6 @@ const StudentProfile = () => {
     navigate(`/courses/${courseId}`);
   };
 
-  const handleViewGradeDetails = (grade) => {
-    toast.info(`Viewing details for ${grade.assessmentName}`);
-  };
-
   const formatDate = (dateString) => {
     if (!dateString) return 'N/A';
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -910,7 +906,6 @@ const StudentProfile = () => {
               <GradeTable
                 grades={studentGrades}
                 loading={gradesLoading}
-                onView={handleViewGradeDetails}
                 currentUser={user}
                 showStudentInfo={false}
                 showActions={user?.role !== 'student'}

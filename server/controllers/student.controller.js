@@ -430,8 +430,10 @@ export const deleteStudent = async (req, res, next) => {
       return next(errorHandler(400, `Cannot delete student with ${enrollmentCount} enrollment(s). Please remove student from all courses first.`));
     }
 
-    const studentName = student.user.name;
-    const studentEmail = student.user.email;
+    // The login may already be gone, so use the stored id rather than the populated user
+    const userId = student.populated('user');
+    const studentName = student.user?.name || 'Unknown';
+    const studentEmail = student.user?.email || 'no login';
     const studentId = student.studentId;
 
     if (student.referredBy) {
@@ -441,7 +443,7 @@ export const deleteStudent = async (req, res, next) => {
       );
     }
 
-    await User.findByIdAndDelete(student.user);
+    await User.findByIdAndDelete(userId);
     await Student.findByIdAndDelete(req.params.id);
 
     try {
