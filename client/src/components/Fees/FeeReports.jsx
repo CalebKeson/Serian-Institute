@@ -278,7 +278,7 @@ const FeeReports = () => {
     if (customStartDate && customEndDate) {
       loadReports();
     } else {
-      toast.warning('Please select both start and end dates');
+      toast.error('Please select both start and end dates');
     }
   };
 
@@ -297,7 +297,7 @@ const FeeReports = () => {
     if (reportType === 'collection') {
       // Only export collection report if we have valid dates
       if (dateRange === 'all') {
-        toast.info('Please select a date range to export collection report');
+        toast.error('Please select a date range to export collection report');
         return { success: false };
       }
       result = await exportPayments({ 

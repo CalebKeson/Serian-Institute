@@ -40,6 +40,11 @@ const DeleteUserModal = ({ user, onClose, onConfirm, loading }) => {
                     ⚠️ This user has a student record. Deleting will also remove the student profile.
                   </p>
                 )}
+                {user.role === 'instructor' && (
+                  <p className="text-sm text-red-600 mt-2">
+                    ⚠️ Deleting will also remove the instructor profile and its salary records.
+                  </p>
+                )}
                 {user.role === 'admin' && (
                   <p className="text-sm text-red-600 mt-2">
                     ⚠️ This is an admin account. Please confirm you want to delete it.

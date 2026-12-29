@@ -301,9 +301,12 @@ export const deleteInstructor = async (req, res, next) => {
       return next(errorHandler(404, 'Instructor not found'));
     }
     
+    // The login may already be gone, so use the stored id rather than the populated user
+    const userId = instructor.populated('user');
+    
     // Check if instructor has active courses
     const activeCourses = await Course.find({
-      instructor: instructor.user._id,
+      instructor: userId,
       status: 'active'
     });
     
@@ -311,11 +314,11 @@ export const deleteInstructor = async (req, res, next) => {
       return next(errorHandler(400, `Cannot delete instructor with ${activeCourses.length} active course(s). Please reassign courses first.`));
     }
     
-    const instructorName = instructor.user?.name;
-    const instructorEmail = instructor.user?.email;
+    const instructorName = instructor.user?.name || 'Unknown';
+    const instructorEmail = instructor.user?.email || 'no login';
     const employeeId = instructor.employeeId;
     
-    await User.findByIdAndDelete(instructor.user);
+    await User.findByIdAndDelete(userId);
     await Instructor.findByIdAndDelete(req.params.id);
     
     try {

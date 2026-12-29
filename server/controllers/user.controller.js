@@ -256,6 +256,14 @@ export const deleteUser = async (req, res, next) => {
       }
     }
     
+    if (user.role === 'instructor') {
+      const activeCourses = await Course.countDocuments({ instructor: user._id, status: 'active' });
+      if (activeCourses > 0) {
+        return next(errorHandler(400, `Cannot delete instructor with ${activeCourses} active course(s). Please reassign courses first.`));
+      }
+      await Instructor.findOneAndDelete({ user: user._id });
+    }
+    
     await User.findByIdAndDelete(id);
     
     res.json({

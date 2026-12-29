@@ -214,7 +214,7 @@ const ReferrerManagement = () => {
 
   const handleGenerateCode = async (referrer) => {
     if (referrer.referrerCode) {
-      toast.info(`${referrer.referrerName} already has code: ${referrer.referrerCode}`);
+      toast(`${referrer.referrerName} already has code: ${referrer.referrerCode}`);
       return;
     }
     const result = await generateReferralCode(referrer._id);
