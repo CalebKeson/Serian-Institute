@@ -25,6 +25,12 @@ import ResetPassword from "./pages/Auth/ResetPassword";
 // Landing Page
 import LandingPage from "./pages/Landing/LandingPage";
 
+// Contact Page
+import ContactPage from "./pages/Contact/ContactPage";
+
+// About Pages
+import TVETAAccreditationPage from "./pages/About/TVETAAccreditationPage";
+
 // Certificate Verification
 import VerificationSearch from "./pages/Verification/VerificationSearch";
 import CertificateVerification from "./pages/Verification/CertificateVerification";
@@ -226,6 +232,24 @@ const AppRouter = () => {
                 <LandingPage />
               </PublicRoute>
             }
+          />
+
+          {/* ======================================================== */}
+          {/* CONTACT PAGE                                             */}
+          {/* ======================================================== */}
+
+          <Route
+            path="/contact"
+            element={<ContactPage />}
+          />
+
+          {/* ======================================================== */}
+          {/* ABOUT PAGES                                              */}
+          {/* ======================================================== */}
+
+          <Route
+            path="/about/tveta-accreditation"
+            element={<TVETAAccreditationPage />}
           />
 
           {/* ======================================================== */}

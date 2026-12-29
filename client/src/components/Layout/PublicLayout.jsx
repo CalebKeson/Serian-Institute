@@ -1,11 +1,12 @@
 // src/components/Layout/PublicLayout.jsx
-// Wraps all public routes with TopBar + Navbar.
+// Wraps all public routes with TopBar + Navbar + Footer.
 // Owns the scroll state so TopBar and Navbar stay perfectly in sync.
 
 import React, { useState, useEffect } from 'react';
 import { Outlet } from 'react-router';
 import TopBar from './TopBar';
 import Navbar from './Navbar';
+import Footer from './Footer';
 
 const PublicLayout = () => {
   const [scrolled, setScrolled] = useState(false);
@@ -35,6 +36,9 @@ const PublicLayout = () => {
       <main className="pt-32 md:pt-36">
         <Outlet />
       </main>
+
+      {/* Shared footer — appears on every public page */}
+      <Footer />
     </>
   );
 };

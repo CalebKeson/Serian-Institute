@@ -16,6 +16,7 @@ const SEO = ({
   url,
   type = 'website',
   twitterCard = 'summary_large_image',
+  schema = null,
 }) => {
   const fullTitle = title ? `${title} | ${SITE_NAME}` : SITE_NAME;
 
@@ -25,6 +26,11 @@ const SEO = ({
     (typeof window !== 'undefined'
       ? `${BASE_URL}${window.location.pathname}`
       : BASE_URL);
+
+  // JSON-LD structured data (LocalBusiness, EducationalOrganization, etc.)
+  const schemaJson = schema
+    ? JSON.stringify(schema)
+    : null;
 
   // React 19 hoists these tags to <head> automatically.
   // No provider, no wrapper, no library needed.
@@ -48,6 +54,15 @@ const SEO = ({
       <meta name="twitter:title" content={fullTitle} />
       <meta name="twitter:description" content={description} />
       <meta name="twitter:image" content={image} />
+
+      {/* Structured Data (JSON-LD) */}
+      {schemaJson && (
+        <script
+          type="application/ld+json"
+          // eslint-disable-next-line react/no-danger
+          dangerouslySetInnerHTML={{ __html: schemaJson }}
+        />
+      )}
     </>
   );
 };

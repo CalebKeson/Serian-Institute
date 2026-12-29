@@ -1,3 +1,7 @@
+// src/components/Enquiry/EnquiryForm.jsx
+// Full enquiry form. Accepts an optional `prefill` object to seed the
+// name/email/phone/message fields (used when redirected from the landing
+// mini form via /contact).
 
 import React, { useState, useEffect } from 'react';
 import {
@@ -22,7 +26,8 @@ const EnquiryForm = ({
   error = null,
   className = '',
   compact = false,
-  showTitle = true
+  showTitle = true,
+  prefill = null,
 }) => {
   const [formData, setFormData] = useState({
     visitorName: '',
@@ -54,6 +59,36 @@ const EnquiryForm = ({
       utmCampaign
     }));
   }, []);
+
+  // =========================================================
+  // PREFILL — seed name/email/phone/message from:
+  //   1. the `prefill` prop (router state from MiniEnquiryForm)
+  //   2. sessionStorage fallback (survives refresh)
+  // Never overwrites fields the user has already typed into.
+  // =========================================================
+  useEffect(() => {
+    let incoming = prefill;
+
+    // Fallback: read from sessionStorage if no prop provided
+    if (!incoming && typeof window !== 'undefined') {
+      try {
+        const raw = sessionStorage.getItem('enquiryPrefill');
+        if (raw) incoming = JSON.parse(raw);
+      } catch {
+        // ignore malformed JSON
+      }
+    }
+
+    if (!incoming || typeof incoming !== 'object') return;
+
+    setFormData(prev => ({
+      ...prev,
+      visitorName: prev.visitorName || incoming.visitorName || '',
+      visitorEmail: prev.visitorEmail || incoming.visitorEmail || '',
+      visitorPhone: prev.visitorPhone || incoming.visitorPhone || '',
+      message: prev.message || incoming.message || '',
+    }));
+  }, [prefill]);
 
   // FIXED: Updated enquiry types with correct enum values that match the backend
   const enquiryTypes = [
@@ -174,16 +209,10 @@ const EnquiryForm = ({
     // Prepare data for submission
     const submissionData = {
       ...formData,
-      // FIXED: Map enquiryType to the backend's expected format
-      // The backend expects 'purpose' to be one of: 'Admission Inquiry', 'Fee Payment', etc.
-      // So we need to map the enquiryType to the correct purpose value
       purpose: mapEnquiryTypeToPurpose(formData.enquiryType),
-      // Also send the original enquiryType for reference
       enquiryType: formData.enquiryType,
-      // Get visitor ID from localStorage
       visitorId: localStorage.getItem('visitorId') || null,
       sessionId: sessionStorage.getItem('sessionId') || null,
-      // Get source from localStorage
       source: localStorage.getItem('visitorSource') || 'direct',
       utmSource: localStorage.getItem('utmSource') || '',
       utmMedium: localStorage.getItem('utmMedium') || '',
@@ -193,7 +222,6 @@ const EnquiryForm = ({
     onSubmit(submissionData);
   };
 
-  // FIXED: Map enquiryType to the correct purpose value for the backend
   const mapEnquiryTypeToPurpose = (enquiryType) => {
     const mapping = {
       'course_inquiry': 'Admission Inquiry',

@@ -15,7 +15,6 @@ import HeroSection from '../../components/Landing/HeroSection';
 import AboutSection from '../../components/Landing/AboutSection';
 import SchoolsSection from '../../components/Landing/SchoolsSection';
 import EnquirySection from '../../components/Landing/EnquirySection';
-import ProgramsSection from '../../components/Landing/ProgramsSection';
 import WhyChooseUsSection from '../../components/Landing/WhyChooseUsSection';
 import CTASection from '../../components/Landing/CTASection';
 
@@ -54,16 +53,16 @@ const LandingPage = () => {
       ?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const scrollToPrograms = () => {
+  const scrollToSchools = () => {
     document
-      .getElementById('programs-section')
+      .getElementById('schools-section')
       ?.scrollIntoView({ behavior: 'smooth' });
   };
 
   // If enquiry is submitted, show success page
   if (submitted) {
     return (
-      <SourceTracker pageTitle="Enquiry Success - Serian Institute">
+      <SourceTracker pageTitle="Enquiry Success - Serian College">
         <SEO
           title="Enquiry Submitted"
           description="Thank you for contacting Serian Business and Technology College. Our admissions team in Tuala, Ongata-Rongai will get back to you shortly."
@@ -84,7 +83,7 @@ const LandingPage = () => {
   }
 
   return (
-    <SourceTracker pageTitle="Serian Institute - Home">
+    <SourceTracker pageTitle="Serian College - Home">
       <SEO
         title="Quality Education in Ongata-Rongai"
         description="Serian Business and Technology College in Tuala, Ongata-Rongai offers industry-aligned programs in nursing, driving, technical skills, and computing."
@@ -98,7 +97,7 @@ const LandingPage = () => {
           onLearnMore={() => navigate('/about')}
         />
         <AboutSection
-          onExplorePrograms={scrollToPrograms}
+          onExplorePrograms={scrollToSchools}
           onLearnMore={() => navigate('/about')}
         />
         <SchoolsSection />
@@ -107,7 +106,6 @@ const LandingPage = () => {
           loading={loading}
           error={error}
         />
-        <ProgramsSection />
         <WhyChooseUsSection />
         <CTASection onEnquire={scrollToEnquiry} />
         <Footer />
