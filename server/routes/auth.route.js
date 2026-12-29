@@ -2,12 +2,10 @@
 
 import express from 'express';
 import { 
-  register, 
   login, 
   forgotPassword, 
   validateResetToken, 
   resetPassword, 
-  googleAuth,
   getInstructors,
   createInstructor,
   changePassword
@@ -17,12 +15,10 @@ import { auth, adminAuth } from '../middleware/auth.js';
 const router = express.Router();
 
 // ============= PUBLIC ROUTES (No authentication required) =============
-router.post('/register', register);
 router.post('/login', login);
 router.post('/forgot-password', forgotPassword);
 router.get('/reset-password/:token', validateResetToken);
 router.post('/reset-password/:token', resetPassword);
-router.post('/google-auth', googleAuth);
 
 // ============= PROTECTED ROUTES (Authentication required) =============
 // Change password (authenticated user)

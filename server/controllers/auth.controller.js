@@ -25,43 +25,6 @@ const generateResetToken = () => {
   return { resetToken, hashedToken, resetPasswordExpire };
 };
 
-// ============ REGISTER ============
-export const register = async (req, res, next) => {
-  try {
-    const { name, email, password, role } = req.body;
-
-    const userExists = await User.findOne({ email });
-    if (userExists) {
-      return next(errorHandler(400, 'User already exists with this email'));
-    }
-
-    const validRoles = ['admin', 'instructor', 'student', 'parent', 'receptionist'];
-    if (role && !validRoles.includes(role)) {
-      return next(errorHandler(400, 'Invalid role specified'));
-    }
-
-    const user = await User.create({
-      name,
-      email,
-      password,
-      role: role || 'student'
-    });
-
-    res.status(201).json({
-      success: true,
-      data: {
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        token: generateToken(user._id)
-      }
-    });
-  } catch (error) {
-    next(errorHandler(400, error.message));
-  }
-};
-
 // ============ LOGIN ============
 export const login = async (req, res, next) => {
   try {
@@ -192,67 +155,6 @@ export const resetPassword = async (req, res, next) => {
       message: 'Password reset successful. You can now login with your new password.'
     });
   } catch (error) {
-    next(errorHandler(500, error.message));
-  }
-};
-
-// ============ GOOGLE AUTH ============
-export const googleAuth = async (req, res, next) => {
-  try {
-    const { email, name, photo } = req.body;
-
-    if (!email || !name) {
-      return next(errorHandler(400, 'Email and name are required'));
-    }
-
-    let user = await User.findOne({ email });
-
-    if (user) {
-      if (!user.isActive) {
-        return next(errorHandler(403, 'Account is deactivated. Please contact support.'));
-      }
-
-      const token = generateToken(user._id);
-
-      return res.status(200).json({
-        success: true,
-        message: 'User logged in successfully',
-        data: {
-          _id: user._id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          token: token
-        }
-      });
-    } else {
-      const randomPassword = Math.random().toString(36).slice(-8) + 
-                            Math.random().toString(36).slice(-8);
-      
-      user = await User.create({
-        name: name,
-        email: email,
-        password: randomPassword,
-        role: 'student',
-        isActive: true
-      });
-
-      const token = generateToken(user._id);
-
-      return res.status(201).json({
-        success: true,
-        message: 'User created successfully via Google',
-        data: {
-          _id: user._id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          token: token
-        }
-      });
-    }
-  } catch (error) {
-    console.error('Google auth error:', error);
     next(errorHandler(500, error.message));
   }
 };

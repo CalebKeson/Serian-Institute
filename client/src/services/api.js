@@ -39,7 +39,6 @@ api.interceptors.response.use(
       
       // Don't redirect on auth pages
       const isAuthPage = currentPath === '/login' || 
-                         currentPath === '/register' || 
                          currentPath === '/forgot-password' || 
                          currentPath.startsWith('/reset-password/');
       
@@ -65,8 +64,6 @@ api.interceptors.response.use(
 // ============ AUTH API ============
 export const authAPI = {
   login: (credentials) => api.post('/auth/login', credentials),
-  register: (userData) => api.post('/auth/register', userData),
-  googleAuth: (googleData) => api.post('/auth/google-auth', googleData),
   forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
   validateResetToken: (token) => api.get(`/auth/reset-password/${token}`),
   resetPassword: (token, password) => api.post(`/auth/reset-password/${token}`, { password }),

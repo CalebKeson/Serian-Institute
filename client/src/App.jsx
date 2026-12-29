@@ -18,7 +18,6 @@ import { useStudentStore } from "./stores/studentStore";
 
 // Auth Pages
 import Login from "./pages/Auth/Login";
-import Register from "./pages/Auth/Register";
 import ForgotPassword from "./pages/Auth/ForgotPassword";
 import ResetPassword from "./pages/Auth/ResetPassword";
 
@@ -274,15 +273,6 @@ const AppRouter = () => {
             element={
               <PublicRoute>
                 <Login />
-              </PublicRoute>
-            }
-          />
-
-          <Route
-            path="/register"
-            element={
-              <PublicRoute>
-                <Register />
               </PublicRoute>
             }
           />
