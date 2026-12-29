@@ -103,17 +103,28 @@ export const getUser = async (req, res, next) => {
       }
     }
     
+    let instructorInfo = null;
+    if (user.role === 'instructor') {
+      instructorInfo = await Instructor.findOne({ user: user._id }).select('employeeId phone');
+    }
+    
     res.json({
       success: true,
       data: {
         ...user.toObject(),
-        studentInfo
+        studentInfo,
+        instructorInfo
       }
     });
   } catch (error) {
     next(errorHandler(500, error.message));
   }
 };
+
+// Roles that only need a login. Students and instructors also need a profile,
+// so they are created through POST /api/students and POST /api/instructors,
+// which save the login and the profile together.
+const LOGIN_ONLY_ROLES = ['admin', 'receptionist', 'parent'];
 
 // @desc    Create new user
 // @route   POST /api/users
@@ -126,46 +137,26 @@ export const createUser = async (req, res, next) => {
       return next(errorHandler(400, 'Name, email, and password are required'));
     }
     
+    if (role === 'student' || role === 'instructor') {
+      return next(errorHandler(400, `Please use the Add ${role === 'student' ? 'Student' : 'Instructor'} form to create this account`));
+    }
+    
+    if (!LOGIN_ONLY_ROLES.includes(role)) {
+      return next(errorHandler(400, 'Please choose a valid role'));
+    }
+    
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return next(errorHandler(400, 'User with this email already exists'));
-    }
-    
-    const validRoles = ['admin', 'instructor', 'student', 'parent', 'receptionist'];
-    if (role && !validRoles.includes(role)) {
-      return next(errorHandler(400, 'Invalid role specified'));
     }
     
     const user = await User.create({
       name,
       email,
       password,
-      role: role || 'student',
+      role,
       isActive: isActive !== undefined ? isActive : true
     });
-    
-    let studentRecord = null;
-    if (user.role === 'student') {
-      studentRecord = await Student.create({
-        user: user._id,
-        dateOfBirth: new Date(),
-        gender: 'other',
-        phone: '',
-        address: {
-          street: '',
-          city: '',
-          state: '',
-          zipCode: ''
-        },
-        emergencyContact: {
-          name: '',
-          relationship: '',
-          phone: ''
-        },
-        status: 'active',
-        studentCategory: 'current'
-      });
-    }
     
     const userData = user.toObject();
     delete userData.password;
@@ -173,10 +164,7 @@ export const createUser = async (req, res, next) => {
     res.status(201).json({
       success: true,
       message: 'User created successfully',
-      data: {
-        ...userData,
-        studentRecord
-      }
+      data: userData
     });
   } catch (error) {
     if (error.name === 'ValidationError') {
@@ -204,6 +192,15 @@ export const updateUser = async (req, res, next) => {
       const existingUser = await User.findOne({ email });
       if (existingUser) {
         return next(errorHandler(400, 'Email already in use'));
+      }
+    }
+    
+    // Students and instructors need a profile as well as a login
+    if (role && role !== user.role && (role === 'student' || role === 'instructor')) {
+      const Profile = role === 'student' ? Student : Instructor;
+      if (!(await Profile.exists({ user: user._id }))) {
+        const label = role === 'student' ? 'Student' : 'Instructor';
+        return next(errorHandler(400, `This user has no ${role} profile. Use the Add ${label} form to create one.`));
       }
     }
     

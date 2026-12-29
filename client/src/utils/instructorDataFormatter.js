@@ -61,6 +61,15 @@ export const formatInstructorForAPI = (formData, isCreate = false) => {
     }
   }
 
+  // Bank details are optional, but the server needs a bank name and account
+  // number if any are sent, so leave them out when they are all blank
+  if (data.bankAccount) {
+    const { bankName, accountNumber, accountName, branch } = data.bankAccount;
+    if (![bankName, accountNumber, accountName, branch].some((v) => v?.trim())) {
+      delete data.bankAccount;
+    }
+  }
+
   // Remove any empty string values for reference fields
   const referenceFields = [
     "supervisor",

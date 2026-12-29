@@ -16,7 +16,6 @@ import {
   PieChart,
   TrendingUp
 } from 'lucide-react';
-import Layout from '../../components/Layout/Layout';
 import { useCourseStore } from '../../stores/courseStore';
 import { useAttendanceStore } from '../../stores/attendanceStore';
 import { useAuthStore } from '../../stores/authStore';
@@ -226,17 +225,17 @@ const CourseAttendance = () => {
 
   if (courseLoading && !currentCourse) {
     return (
-      <Layout>
+      <>
         <div className="flex items-center justify-center min-h-96">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-600"></div>
         </div>
-      </Layout>
+      </>
     );
   }
 
   if (!currentCourse && !courseLoading) {
     return (
-      <Layout>
+      <>
         <div className="text-center py-12">
           <Calendar className="mx-auto h-12 w-12 text-gray-400" />
           <h3 className="mt-2 text-sm font-medium text-gray-900">Course not found</h3>
@@ -248,12 +247,12 @@ const CourseAttendance = () => {
             Back to Courses
           </button>
         </div>
-      </Layout>
+      </>
     );
   }
 
   return (
-    <Layout>
+    <>
       <div className="max-w-7xl mx-auto">
         {/* Header */}
         <div className="mb-8">
@@ -584,7 +583,7 @@ const CourseAttendance = () => {
         studentName={currentExcusedRecord?.student?.user?.name}
         loading={excusedModalLoading}
       />
-    </Layout>
+    </>
   );
 };
 

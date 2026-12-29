@@ -1,6 +1,5 @@
 
 import React, { useState, useEffect } from 'react';
-import Layout from '../../components/Layout/Layout';
 import { useRequestStore } from '../../stores/requestStore';
 import CreateRequestForm from '../../components/Requests/CreateRequestForm';
 import RequestList from '../../components/Requests/RequestList';
@@ -47,7 +46,7 @@ const Requests = () => {
   };
 
   return (
-    <Layout>
+    <>
       <div className="space-y-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -137,7 +136,7 @@ const Requests = () => {
           </div>
         </div>
       )}
-    </Layout>
+    </>
   );
 };
 

@@ -3,6 +3,10 @@
 import React, { useState, useEffect } from 'react';
 import { X, Eye, EyeOff, User, Mail, Lock, Shield, CheckCircle } from 'lucide-react';
 
+// These roles need a profile as well as a login. The server refuses to switch
+// someone to one of them unless they already have that profile.
+const PROFILE_ROLES = { student: 'Student', instructor: 'Instructor' };
+
 const EditUserModal = ({ user, onClose, onSuccess, loading }) => {
   const [formData, setFormData] = useState({
     name: '',
@@ -190,6 +194,12 @@ const EditUserModal = ({ user, onClose, onSuccess, loading }) => {
                 </button>
               ))}
             </div>
+            {PROFILE_ROLES[formData.role] && formData.role !== user.role && (
+              <p className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+                This only works if {user.name} already has {formData.role === 'instructor' ? 'an instructor' : 'a student'} profile.
+                If not, delete this login and use the Add {PROFILE_ROLES[formData.role]} form instead.
+              </p>
+            )}
           </div>
 
           {/* Active Status */}

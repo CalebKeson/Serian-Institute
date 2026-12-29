@@ -45,48 +45,6 @@ export const useAuthStore = create(
         }
       },
 
-      // ============ GOOGLE LOGIN ============
-      googleLogin: async (googleData) => {
-        set({ loading: true, error: null });
-        try {
-          const response = await authAPI.googleAuth(googleData);
-          if (response.data.success) {
-            const { token, ...userData } = response.data.data;
-            localStorage.setItem("token", token);
-            localStorage.setItem("userData", JSON.stringify(userData));
-            set({ user: userData, token, loading: false });
-            toast.success("Signed in with Google successfully!");
-            return { success: true };
-          }
-        } catch (error) {
-          const errorMessage = error.response?.data?.message || "Google login failed";
-          set({ error: errorMessage, loading: false });
-          toast.error(errorMessage);
-          return { success: false, message: errorMessage };
-        }
-      },
-
-      // ============ REGISTER ============
-      register: async (userData) => {
-        set({ loading: true, error: null });
-        try {
-          const response = await authAPI.register(userData);
-          if (response.data.success) {
-            const { token, ...userInfo } = response.data.data;
-            localStorage.setItem("token", token);
-            localStorage.setItem("userData", JSON.stringify(userInfo));
-            set({ user: userInfo, token, loading: false });
-            toast.success("Account created successfully!");
-            return { success: true };
-          }
-        } catch (error) {
-          const errorMessage = error.response?.data?.message || "Registration failed";
-          set({ error: errorMessage, loading: false });
-          toast.error(errorMessage);
-          return { success: false, message: errorMessage };
-        }
-      },
-
       // ============ LOGOUT ============
       logout: () => {
         localStorage.removeItem("token");
