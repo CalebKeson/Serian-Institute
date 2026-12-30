@@ -14,6 +14,8 @@ const courseSchema = new mongoose.Schema({
   },
 
   // ---------- Copied from the course list ----------
+  // The description, breakdown, requirements, notes and facilities can then be
+  // changed for this intake. The rest stays as copied.
   courseCode: {
     type: String,
     required: [true, 'Course code is required'],
@@ -34,10 +36,26 @@ const courseSchema = new mongoose.Schema({
   duration: { type: String, default: '' },
   certification: { type: String, default: '' },
   minimumQualification: { type: String, default: '' },
-  description: { type: String, default: '' },
-  courseBreakdown: { type: String, default: '' },
-  requirements: { type: String, default: '' },
-  notes: { type: String, default: '' },
+  description: {
+    type: String,
+    default: '',
+    maxlength: [1000, 'Description cannot exceed 1000 characters']
+  },
+  courseBreakdown: {
+    type: String,
+    default: '',
+    maxlength: [4000, 'Course breakdown cannot exceed 4000 characters']
+  },
+  requirements: {
+    type: String,
+    default: '',
+    maxlength: [4000, 'Requirements cannot exceed 4000 characters']
+  },
+  notes: {
+    type: String,
+    default: '',
+    maxlength: [4000, 'Additional information cannot exceed 4000 characters']
+  },
   workshopRequired: { type: Boolean, default: false },
   skillsLabRequired: { type: Boolean, default: false },
   price: {

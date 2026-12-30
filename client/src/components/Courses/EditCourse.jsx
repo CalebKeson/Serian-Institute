@@ -36,10 +36,10 @@ const EditCourse = () => {
   }
   if (!course) {
     return (
-      <div className="max-w-4xl mx-auto">
+      <>
         <h1 className="text-3xl font-bold text-gray-900 mb-6">Edit Course</h1>
-        <FormSkeleton sections={[3, 6]} />
-      </div>
+        <FormSkeleton sections={[4]} />
+      </>
     );
   }
 

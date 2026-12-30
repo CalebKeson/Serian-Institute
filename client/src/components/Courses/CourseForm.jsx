@@ -1,26 +1,43 @@
 // src/components/Courses/CourseForm.jsx
-// Opens a course from the course list for one intake, or edits that intake.
-import React, { useEffect, useMemo, useState } from "react";
+// Opens a course from the course list for one intake, or edits that intake,
+// in five steps. Everything typed is kept here while moving between steps.
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowLeft, BookOpen } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Check } from "lucide-react";
 import toast from "react-hot-toast";
 import { FormSkeleton } from "../CourseList/LoadingSkeletons";
+import {
+  CourseHeading,
+  CourseStep,
+  DetailsStep,
+  FeesStep,
+  ReviewStep,
+  ScheduleStep,
+} from "./CourseFormSteps";
 import { courseAPI } from "../../services/courseAPI";
 import { courseListAPI, getErrorMessage } from "../../services/courseListAPI";
 import { useCourseStore } from "../../stores/courseStore";
-import { formatCurrency } from "../../utils/feeFormatter";
 
-const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
+const STEPS = [
+  "Course",
+  "Fees and certification",
+  "Details",
+  "Instructor and schedule",
+  "Review and save",
 ];
-const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const STATUSES = ["active", "inactive", "completed", "cancelled"];
+const LAST_STEP = STEPS.length - 1;
 
 const emptyForm = () => ({
+  courseType: "",
   listing: "",
   intakeMonth: "",
   intakeYear: String(new Date().getFullYear()),
+  description: "",
+  courseBreakdown: "",
+  requirements: "",
+  notes: "",
+  workshopRequired: false,
+  skillsLabRequired: false,
   instructor: "",
   days: [],
   time: "",
@@ -30,9 +47,16 @@ const emptyForm = () => ({
 });
 
 const toForm = (course) => ({
+  courseType: course.courseType,
   listing: course.listing,
   intakeMonth: course.intakeMonth,
   intakeYear: course.intakeYear,
+  description: course.description || "",
+  courseBreakdown: course.courseBreakdown || "",
+  requirements: course.requirements || "",
+  notes: course.notes || "",
+  workshopRequired: Boolean(course.workshopRequired),
+  skillsLabRequired: Boolean(course.skillsLabRequired),
   instructor: course.instructor?._id || "",
   days: course.schedule?.days || [],
   time: course.schedule?.time || "",
@@ -41,69 +65,103 @@ const toForm = (course) => ({
   status: course.status,
 });
 
-const inputClass =
-  "block w-full px-3 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500 disabled:bg-gray-100 disabled:text-gray-600";
+// The details that a course list entry fills in
+const detailsFromListing = (listing) => ({
+  description: listing?.description || "",
+  courseBreakdown: listing?.breakdown || "",
+  requirements: listing?.requirements || "",
+  notes: listing?.additionalInfo || "",
+  workshopRequired: Boolean(listing?.workshopRequired),
+  skillsLabRequired: Boolean(listing?.skillsLabRequired),
+});
 
-const Field = ({ id, label, children }) => (
-  <div>
-    <label htmlFor={id} className="block text-sm font-medium text-gray-700 mb-1">
-      {label} <span className="text-red-500">*</span>
-    </label>
-    {children}
-  </div>
-);
+// The fixed facts, in one shape whether they come from the course list or the intake
+const factsFromListing = (listing) => ({
+  name: listing.displayName,
+  code: listing.code,
+  courseType: listing.courseType?.name,
+  duration: listing.duration,
+  certification: listing.certification?.name,
+  minimumQualification: listing.minimumQualification,
+  price: listing.totalFee,
+  terms: listing.terms,
+  termTotals: listing.termTotals,
+  feeLines: listing.feeLines,
+});
 
-const Section = ({ title, children }) => (
-  <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-    <h2 className="text-lg font-semibold text-gray-900 mb-4">{title}</h2>
-    {children}
-  </section>
-);
+const factsFromCourse = (course) => ({
+  name: course.name,
+  code: course.courseCode,
+  courseType: course.courseType,
+  duration: course.duration,
+  certification: course.certification,
+  minimumQualification: course.minimumQualification,
+  price: course.price,
+  terms: course.terms,
+  termTotals: course.terms.map((_, i) =>
+    course.feeLines.reduce((sum, line) => sum + line.amounts[i], 0),
+  ),
+  feeLines: course.feeLines,
+});
 
-// Name, fee, duration and certification, which come from the course list
-const CourseSummary = ({ name, code, duration, certification, price, terms, termTotals }) => (
-  <div className="mt-4 p-4 bg-purple-50 rounded-lg">
-    <h3 className="mb-3 flex flex-wrap items-center gap-2 text-lg font-semibold text-gray-900">
-      {name}
-      <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-xs font-medium">
-        {code}
-      </span>
-    </h3>
-    <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-      <div>
-        <dt className="text-gray-600">Fee</dt>
-        <dd className="font-semibold text-gray-900">{formatCurrency(price)}</dd>
-        {terms.length > 1 &&
-          terms.map((term, i) => (
-            <dd key={i} className="text-gray-600">
-              {term}: {formatCurrency(termTotals[i])}
-            </dd>
-          ))}
-      </div>
-      <div>
-        <dt className="text-gray-600">Duration</dt>
-        <dd className="font-semibold text-gray-900">{duration || "Not set"}</dd>
-      </div>
-      <div>
-        <dt className="text-gray-600">Certification</dt>
-        <dd className="font-semibold text-gray-900">{certification}</dd>
-      </div>
-    </dl>
-  </div>
+const Stepper = ({ step, reached, onSelect }) => (
+  <ol className="flex mb-6">
+    {STEPS.map((title, i) => {
+      const current = i === step;
+      const done = i < step;
+      return (
+        <li key={title} className="flex-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => onSelect(i)}
+            disabled={i > reached}
+            aria-current={current ? "step" : undefined}
+            aria-label={`Step ${i + 1}: ${title}`}
+            className="w-full flex flex-col items-center gap-2 px-1 text-center disabled:cursor-not-allowed"
+          >
+            <span
+              className={`flex items-center justify-center w-8 h-8 rounded-full text-sm font-semibold ${
+                current
+                  ? "bg-gradient-to-r from-purple-600 to-indigo-700 text-white"
+                  : done
+                    ? "bg-purple-100 text-purple-700"
+                    : "bg-gray-200 text-gray-600"
+              }`}
+            >
+              {done ? <Check className="w-4 h-4" /> : i + 1}
+            </span>
+            <span
+              className={`hidden sm:block text-xs ${
+                current ? "font-semibold text-gray-900" : "text-gray-600"
+              }`}
+            >
+              {title}
+            </span>
+          </button>
+        </li>
+      );
+    })}
+  </ol>
 );
 
 // `course` is the intake being edited, or undefined when adding one
 const CourseForm = ({ course }) => {
   const navigate = useNavigate();
   const { createCourse, updateCourse } = useCourseStore();
+  const isEditing = Boolean(course);
+
   const [form, setForm] = useState(() => (course ? toForm(course) : emptyForm()));
+  const [step, setStep] = useState(0);
+  // The furthest step that can be opened. An existing course is already complete.
+  const [reached, setReached] = useState(isEditing ? LAST_STEP : 0);
   const [listings, setListings] = useState([]);
   const [instructors, setInstructors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  const isEditing = Boolean(course);
+  const [busy, setBusy] = useState(false);
+  const formRef = useRef(null);
+  const headingRef = useRef(null);
+  const reviewOpenedAt = useRef(0);
 
   useEffect(() => {
     const load = async () => {
@@ -123,16 +181,10 @@ const CourseForm = ({ course }) => {
     load();
   }, [isEditing]);
 
-  // One group in the dropdown for each course, with its levels and options inside
-  const listingGroups = useMemo(() => {
-    const groups = new Map();
-    listings.forEach((listing) => {
-      groups.set(listing.name, [...(groups.get(listing.name) || []), listing]);
-    });
-    return [...groups.entries()];
-  }, [listings]);
-
   const chosen = listings.find((l) => l._id === form.listing);
+  let facts = null;
+  if (isEditing) facts = factsFromCourse(course);
+  else if (chosen) facts = factsFromListing(chosen);
 
   // The current instructor stays selectable even if their account was deactivated
   const instructorChoices =
@@ -140,28 +192,90 @@ const CourseForm = ({ course }) => {
       ? [course.instructor, ...instructors]
       : instructors;
 
-  const handleInput = (e) =>
-    setForm((current) => ({ ...current, [e.target.name]: e.target.value }));
-
-  const toggleDay = (day) =>
+  const update = (changes) =>
     setForm((current) => ({
       ...current,
-      days: DAYS.filter((d) => (d === day ? !current.days.includes(d) : current.days.includes(d))),
+      ...changes,
+      // Choosing another course replaces the details with that course's own
+      ...("listing" in changes &&
+        detailsFromListing(listings.find((l) => l._id === changes.listing))),
     }));
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (form.days.length === 0) {
+  const handleInput = (e) => {
+    const { name, type, checked, value } = e.target;
+    update({ [name]: type === "checkbox" ? checked : value });
+  };
+
+  // Finds out about a repeat intake now, not after filling in the other steps.
+  // The server checks again when saving.
+  const intakeExists = async () => {
+    try {
+      const { data } = await courseAPI.getCourses({
+        courseType: facts.courseType,
+        intakeMonth: form.intakeMonth,
+        limit: 1000,
+      });
+      return data.data.some(
+        (c) =>
+          c.listing === form.listing &&
+          c.intakeYear === form.intakeYear &&
+          c._id !== course?._id,
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const checkStep = async () => {
+    if (!formRef.current.reportValidity()) return false;
+    if (step === 0) {
+      setBusy(true);
+      const exists = await intakeExists();
+      setBusy(false);
+      if (exists) {
+        toast.error(`${facts.name} already has a ${form.intakeMonth} ${form.intakeYear} intake`);
+        return false;
+      }
+    }
+    if (step === 3 && form.days.length === 0) {
       toast.error("Choose at least one class day");
+      return false;
+    }
+    return true;
+  };
+
+  const openStep = (target) => {
+    if (target === LAST_STEP) reviewOpenedAt.current = Date.now();
+    setStep(target);
+    // Start each step at its top, and tell screen readers it changed
+    requestAnimationFrame(() => {
+      headingRef.current?.focus({ preventScroll: true });
+      headingRef.current?.scrollIntoView({ block: "center" });
+    });
+  };
+
+  const goTo = async (target) => {
+    if (busy || target === step) return;
+    if (target < step) {
+      // A step left unfinished has to be passed again before the later ones open
+      const complete =
+        formRef.current.checkValidity() && !(step === 3 && form.days.length === 0);
+      if (!complete) setReached(step);
+      openStep(target);
       return;
     }
+    if (!(await checkStep())) return;
+    setReached((furthest) => Math.max(furthest, step + 1));
+    openStep(target);
+  };
 
-    setSaving(true);
-    const { days, time, room, listing, ...rest } = form;
+  const save = async () => {
+    setBusy(true);
+    const { days, time, room, listing, courseType: _type, ...rest } = form;
     const data = {
       ...rest,
       maxStudents: Number(form.maxStudents),
-      schedule: { days, time, room },
+      schedule: { days, time: time.trim(), room: room.trim() },
     };
     // The store shows the success or error message
     const result = isEditing
@@ -171,243 +285,107 @@ const CourseForm = ({ course }) => {
     if (result.success) {
       navigate(`/courses/${result.data._id}`);
     } else {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const cancelPath = isEditing ? `/courses/${course._id}` : "/courses";
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (busy) return;
+    if (step < LAST_STEP) {
+      goTo(step + 1);
+    } else if (Date.now() - reviewOpenedAt.current > 600) {
+      // A double click on Next must not also press Save, which appears in its place
+      save();
+    }
+  };
+
+  const stepProps = {
+    form,
+    details: facts,
+    isEditing,
+    listings,
+    instructors: instructorChoices,
+    onInput: handleInput,
+    onChange: update,
+    goTo,
+  };
+  const StepContent = [CourseStep, FeesStep, DetailsStep, ScheduleStep, ReviewStep][step];
+  const saveLabel = isEditing ? "Save changes" : "Add course";
+  const secondaryButton =
+    "inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50";
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <>
       <Link
-        to={cancelPath}
+        to={isEditing ? `/courses/${course._id}` : "/courses"}
         className="inline-flex items-center text-sm text-gray-600 hover:text-gray-900 mb-4"
       >
-        <ArrowLeft className="w-4 h-4 mr-1" /> Back
+        <ArrowLeft className="w-4 h-4 mr-1" /> Cancel and go back
       </Link>
       <h1 className="text-3xl font-bold text-gray-900 flex items-center mb-6">
         <BookOpen className="w-8 h-8 mr-3 text-purple-600" />
         {isEditing ? "Edit Course" : "Add Course"}
       </h1>
 
-      {loading && <FormSkeleton sections={[3, 6]} />}
+      {loading && <FormSkeleton sections={[4]} />}
       {!loading && loadError && <p className="text-gray-700">{loadError}</p>}
 
       {!loading && !loadError && (
-        <form onSubmit={handleSubmit}>
-          <Section title="Course and intake">
-            {isEditing ? (
-              <>
-                <CourseSummary
-                  name={course.name}
-                  code={course.courseCode}
-                  price={course.price}
-                  terms={course.terms}
-                  termTotals={course.terms.map((_, i) =>
-                    course.feeLines.reduce((sum, line) => sum + line.amounts[i], 0),
-                  )}
-                  duration={course.duration}
-                  certification={course.certification}
-                />
-                <p className="mt-2 text-xs text-gray-500">
-                  These were copied from the course list when this course was added, and stay the
-                  same for this intake.
-                </p>
-              </>
-            ) : (
-              <>
-                <Field id="listing" label="Course">
-                  <select
-                    id="listing"
-                    name="listing"
-                    required
-                    value={form.listing}
-                    onChange={handleInput}
-                    className={inputClass}
-                  >
-                    <option value="">Choose from the course list...</option>
-                    {listingGroups.map(([name, entries]) => (
-                      <optgroup key={name} label={name}>
-                        {entries.map((listing) => (
-                          <option
-                            key={listing._id}
-                            value={listing._id}
-                            disabled={listing.priceMode === "agreed"}
-                          >
-                            {listing.displayName}
-                            {listing.priceMode === "agreed" ? " (not available yet)" : ""}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </Field>
-                {listings.length === 0 && (
-                  <p className="mt-2 text-sm text-gray-600">
-                    The course list is empty. An admin needs to add courses to it first.
-                  </p>
-                )}
-                {chosen && (
-                  <CourseSummary
-                    name={chosen.displayName}
-                    code={chosen.code}
-                    price={chosen.totalFee}
-                    terms={chosen.terms}
-                    termTotals={chosen.termTotals}
-                    duration={chosen.duration}
-                    certification={chosen.certification?.name}
-                  />
-                )}
-              </>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-              <Field id="intakeMonth" label="Intake month">
-                <select
-                  id="intakeMonth"
-                  name="intakeMonth"
-                  required
-                  value={form.intakeMonth}
-                  onChange={handleInput}
-                  className={inputClass}
-                >
-                  <option value="">Choose...</option>
-                  {MONTHS.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field id="intakeYear" label="Intake year">
-                <input
-                  id="intakeYear"
-                  name="intakeYear"
-                  required
-                  inputMode="numeric"
-                  pattern="20[0-9]{2}"
-                  title="A 4-digit year, such as 2027"
-                  maxLength={4}
-                  value={form.intakeYear}
-                  onChange={handleInput}
-                  className={inputClass}
-                />
-              </Field>
-            </div>
-          </Section>
-
-          <Section title="Instructor and schedule">
-            <Field id="instructor" label="Instructor">
-              <select
-                id="instructor"
-                name="instructor"
-                required
-                value={form.instructor}
-                onChange={handleInput}
-                className={inputClass}
+        <>
+          <Stepper step={step} reached={reached} onSelect={goTo} />
+          <form ref={formRef} onSubmit={handleSubmit}>
+            <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-6 mb-6">
+              <h2
+                ref={headingRef}
+                tabIndex={-1}
+                className="text-lg font-semibold text-gray-900 mb-4 outline-none"
               >
-                <option value="">Choose...</option>
-                {instructorChoices.map((i) => (
-                  <option key={i._id} value={i._id}>
-                    {i.name} ({i.email})
-                  </option>
-                ))}
-              </select>
-            </Field>
+                <span className="sr-only">Step {step + 1} of {STEPS.length}: </span>
+                {STEPS[step]}
+              </h2>
+              {step > 0 && step < LAST_STEP && (
+                <div className="mb-6">
+                  <CourseHeading details={facts}>
+                    <p className="mt-1 text-sm text-gray-600">
+                      {form.intakeMonth} {form.intakeYear} intake
+                    </p>
+                  </CourseHeading>
+                </div>
+              )}
+              <StepContent {...stepProps} />
+            </section>
 
-            <fieldset className="mt-4">
-              <legend className="block text-sm font-medium text-gray-700 mb-1">
-                Class days <span className="text-red-500">*</span>
-              </legend>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {DAYS.map((day) => (
-                  <label
-                    key={day}
-                    className="flex items-center px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={form.days.includes(day)}
-                      onChange={() => toggleDay(day)}
-                      className="mr-2"
-                    />
-                    {day}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-              <Field id="time" label="Class time">
-                <input
-                  id="time"
-                  name="time"
-                  required
-                  placeholder="Such as 9:00 AM - 12:00 PM"
-                  value={form.time}
-                  onChange={handleInput}
-                  className={inputClass}
-                />
-              </Field>
-              <Field id="room" label="Place">
-                <input
-                  id="room"
-                  name="room"
-                  required
-                  maxLength={50}
-                  placeholder="Such as Workshop 1"
-                  value={form.room}
-                  onChange={handleInput}
-                  className={inputClass}
-                />
-              </Field>
-              <Field id="maxStudents" label="Maximum students">
-                <input
-                  id="maxStudents"
-                  name="maxStudents"
-                  type="number"
-                  required
-                  min="1"
-                  max="100"
-                  value={form.maxStudents}
-                  onChange={handleInput}
-                  className={inputClass}
-                />
-              </Field>
-              <Field id="status" label="Status">
-                <select
-                  id="status"
-                  name="status"
-                  value={form.status}
-                  onChange={handleInput}
-                  className={inputClass}
+            <div className="flex justify-between gap-3">
+              {step > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => goTo(step - 1)}
+                  disabled={busy}
+                  className={secondaryButton}
                 >
-                  {STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {s.charAt(0).toUpperCase() + s.slice(1)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+                  <ArrowLeft className="w-4 h-4 mr-2" /> Back
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-indigo-700 hover:from-purple-700 hover:to-indigo-800 disabled:opacity-50"
+              >
+                {step < LAST_STEP && (
+                  <>
+                    Next <ArrowRight className="w-4 h-4 ml-2" />
+                  </>
+                )}
+                {step === LAST_STEP && (busy ? "Saving..." : saveLabel)}
+              </button>
             </div>
-          </Section>
-
-          <div className="flex justify-end gap-3">
-            <Link
-              to={cancelPath}
-              className="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
-            >
-              Cancel
-            </Link>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-indigo-700 hover:from-purple-700 hover:to-indigo-800 disabled:opacity-50"
-            >
-              {saving ? "Saving..." : isEditing ? "Save changes" : "Add course"}
-            </button>
-          </div>
-        </form>
+          </form>
+        </>
       )}
-    </div>
+    </>
   );
 };
 
