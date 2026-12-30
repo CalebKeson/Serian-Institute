@@ -41,6 +41,7 @@ import PaymentHistoryTable from './PaymentHistoryTable';
 import ExportButtons from './ExportButtons';
 import { paymentHistoryExportConfig } from '../../utils/exportConfigs';
 import toast from 'react-hot-toast';
+import { getPaymentAdmissionNumber } from '../../utils/admissionNumber';
 
 const PaymentHistory = () => {
   const navigate = useNavigate();
@@ -102,12 +103,12 @@ const PaymentHistory = () => {
   }, []);
 
   const loadData = async () => {
-    await fetchPayments({ limit: 100 });
+    await fetchPayments({ limit: 1000 });
   };
 
   const loadPayments = async () => {
     await fetchPayments({ 
-      limit: 100,
+      limit: 1000,
       search: searchTerm,
       ...dateRange
     });
@@ -125,7 +126,7 @@ const PaymentHistory = () => {
 
   const handleFilterChange = (key, value) => {
     setFilters({ ...filters, [key]: value });
-    fetchPayments({ [key]: value, limit: 100 });
+    fetchPayments({ [key]: value, limit: 1000 });
   };
 
   const handleDateRangeChange = (type, value) => {
@@ -137,19 +138,19 @@ const PaymentHistory = () => {
     fetchPayments({ 
       startDate: dateRange.startDate, 
       endDate: dateRange.endDate,
-      limit: 100 
+      limit: 1000 
     });
   };
 
   const clearDateRange = () => {
     setDateRange({ startDate: '', endDate: '' });
     setShowDatePicker(false);
-    fetchPayments({ limit: 100 });
+    fetchPayments({ limit: 1000 });
   };
 
   const handleRefresh = async () => {
     toast.loading('Refreshing data...', { id: 'refresh' });
-    await fetchPayments({ limit: 100 });
+    await fetchPayments({ limit: 1000 });
     toast.success('Data refreshed', { id: 'refresh' });
   };
 
@@ -162,7 +163,7 @@ const PaymentHistory = () => {
         paymentDate: new Date(payment.paymentDate).toLocaleDateString(),
         receiptNumber: payment.receiptNumber || 'N/A',
         studentName: payment.student?.user?.name || payment.studentName || 'N/A',
-        studentId: payment.student?.studentId || payment.studentId || 'N/A',
+        admissionNumber: getPaymentAdmissionNumber(payment),
         studentEmail: payment.student?.user?.email || 'N/A',
         studentPhone: payment.student?.phone || 'N/A',
         courseName: payment.course?.name || payment.courseName || 'N/A',
@@ -191,7 +192,7 @@ const PaymentHistory = () => {
         { header: 'Date', accessor: 'paymentDate', width: 12, type: 'date' },
         { header: 'Receipt #', accessor: 'receiptNumber', width: 12 },
         { header: 'Student Name', accessor: 'studentName', width: 20 },
-        { header: 'Student ID', accessor: 'studentId', width: 15 },
+        { header: 'Admission No.', accessor: 'admissionNumber', width: 15 },
         { header: 'Course Name', accessor: 'courseName', width: 25 },
         { header: 'Course Code', accessor: 'courseCode', width: 10 },
         { header: 'Amount (KSh)', accessor: 'amount', width: 12, type: 'currency' },
@@ -249,7 +250,7 @@ const PaymentHistory = () => {
           <div class="details">
             <div class="row"><span>Date:</span><span>${new Date(payment.paymentDate).toLocaleDateString()}</span></div>
             <div class="row"><span>Student Name:</span><span>${payment.student?.user?.name || payment.studentName || 'N/A'}</span></div>
-            <div class="row"><span>Student ID:</span><span>${payment.student?.studentId || payment.studentId || 'N/A'}</span></div>
+            <div class="row"><span>Admission No.:</span><span>${getPaymentAdmissionNumber(payment)}</span></div>
             <div class="row"><span>Course:</span><span>${payment.course?.name || payment.courseName || 'N/A'}</span></div>
             <div class="row"><span>Payment Method:</span><span>${payment.paymentMethodDisplay || payment.paymentMethod}</span></div>
             <div class="row"><span>Transaction ID:</span><span>${payment.transactionId || 'N/A'}</span></div>
@@ -283,7 +284,7 @@ const PaymentHistory = () => {
     });
     setSearchTerm('');
     setDateRange({ startDate: '', endDate: '' });
-    fetchPayments({ limit: 100 });
+    fetchPayments({ limit: 1000 });
     toast.success('Filters cleared');
   };
 
@@ -441,7 +442,7 @@ const PaymentHistory = () => {
             </div>
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
-                <div className="p-3 bg-gray-50 rounded-lg"><p className="text-xs text-gray-500 mb-1">Student</p><p className="font-medium text-gray-900">{selectedPayment.student?.user?.name || selectedPayment.studentName || 'N/A'}</p><p className="text-xs text-gray-500 mt-1">{selectedPayment.student?.studentId || selectedPayment.studentId || 'N/A'}</p></div>
+                <div className="p-3 bg-gray-50 rounded-lg"><p className="text-xs text-gray-500 mb-1">Student</p><p className="font-medium text-gray-900">{selectedPayment.student?.user?.name || selectedPayment.studentName || 'N/A'}</p><p className="text-xs text-gray-500 mt-1">{getPaymentAdmissionNumber(selectedPayment)}</p></div>
                 <div className="p-3 bg-gray-50 rounded-lg"><p className="text-xs text-gray-500 mb-1">Course</p><p className="font-medium text-gray-900">{selectedPayment.course?.name || selectedPayment.courseName || 'N/A'}</p><p className="text-xs text-gray-500 mt-1">{selectedPayment.course?.courseCode || selectedPayment.courseCode || 'N/A'}</p></div>
               </div>
               <div className="border-t border-gray-200 pt-4">

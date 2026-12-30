@@ -4,6 +4,7 @@ import Referral from '../models/referral.model.js';
 import Student from '../models/student.model.js';
 import User from '../models/user.model.js';
 import { errorHandler } from '../utils/error.js';
+import { getAdmissionNumber } from '../utils/admissionNumbers.js';
 import mongoose from 'mongoose';
 import NotificationService from '../services/notificationService.js';
 
@@ -31,7 +32,7 @@ export const getReferrers = async (req, res, next) => {
     sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
     
     const referrers = await Referral.find(query)
-      .populate('studentsReferred', 'studentId user')
+      .populate('studentsReferred', 'admissionNumbers user')
       .populate('createdBy', 'name email')
       .populate('bonusPaidBy', 'name email')
       .sort(sortOptions)
@@ -49,7 +50,7 @@ export const getReferrers = async (req, res, next) => {
               .populate('user', 'name email');
             return {
               _id: student._id,
-              studentId: populatedStudent?.studentId,
+              admissionNumber: getAdmissionNumber(populatedStudent),
               name: populatedStudent?.user?.name,
               email: populatedStudent?.user?.email,
               enrolledAt: student.enrolledAt || populatedStudent?.createdAt
@@ -105,7 +106,7 @@ export const getReferrers = async (req, res, next) => {
 export const getReferrer = async (req, res, next) => {
   try {
     const referrer = await Referral.findById(req.params.id)
-      .populate('studentsReferred', 'studentId user')
+      .populate('studentsReferred', 'admissionNumbers user')
       .populate('createdBy', 'name email')
       .populate('bonusPaidBy', 'name email');
 
@@ -119,7 +120,7 @@ export const getReferrer = async (req, res, next) => {
           .populate('user', 'name email');
         return {
           _id: student._id,
-          studentId: populatedStudent?.studentId,
+          admissionNumber: getAdmissionNumber(populatedStudent),
           name: populatedStudent?.user?.name,
           email: populatedStudent?.user?.email,
           enrolledAt: student.enrolledAt || populatedStudent?.createdAt

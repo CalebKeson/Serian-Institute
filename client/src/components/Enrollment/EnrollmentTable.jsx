@@ -2,30 +2,21 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  User,
-  Mail,
-  Hash,
-  Calendar,
   Award,
   MoreVertical,
-  Trash2,
   CheckCircle,
   XCircle,
   Clock,
   UserMinus,
-  RefreshCw,
-  Minus,
-  BookOpen,
-  GraduationCap
+  RefreshCw
 } from 'lucide-react';
+import { formatCurrency, getOwedLabel } from '../../utils/feeFormatter';
 
 const EnrollmentTable = ({ 
   enrollments, 
   loading, 
-  onRemoveStudent,
   onUpdateEnrollment,
   currentUser,
-  courseId,
   view = 'course',
   onViewCourse
 }) => {
@@ -72,8 +63,10 @@ const EnrollmentTable = ({
       if (button) {
         const rect = button.getBoundingClientRect();
         // Position dropdown below the button with some offset
-        const top = rect.bottom + window.scrollY + 4;
-        const left = rect.right - 220; // Align right edge with button
+        // Near the bottom of the screen, open above the button instead
+        const menuHeight = 150;
+        const top = rect.bottom + menuHeight > window.innerHeight ? rect.top - menuHeight : rect.bottom + 4;
+        const left = Math.max(8, rect.right - 250); // Align right edge with button
         setDropdownPosition({ top, left });
       }
     }
@@ -92,7 +85,7 @@ const EnrollmentTable = ({
     }
   };
 
-  const getStatusBadge = (status) => {
+  const getStatusBadge = ({ status, leftReason }) => {
     const statusConfig = {
       enrolled: { 
         color: 'bg-green-100 text-green-800', 
@@ -100,9 +93,9 @@ const EnrollmentTable = ({
         label: 'Enrolled' 
       },
       dropped: { 
-        color: 'bg-red-100 text-red-800', 
-        icon: XCircle, 
-        label: 'Dropped' 
+        color: leftReason === 'terminated' ? 'bg-red-100 text-red-800' : 'bg-orange-100 text-orange-800', 
+        icon: leftReason === 'terminated' ? XCircle : UserMinus, 
+        label: leftReason === 'terminated' ? 'Terminated' : 'Discontinued' 
       },
       completed: { 
         color: 'bg-blue-100 text-blue-800', 
@@ -130,10 +123,7 @@ const EnrollmentTable = ({
   const getGradeBadge = (grade) => {
     if (!grade) {
       return (
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-500">
-          <Minus className="w-3 h-3 mr-1" />
-          Not Graded
-        </span>
+        <span className="text-xs text-gray-500">Not graded</span>
       );
     }
     
@@ -152,6 +142,21 @@ const EnrollmentTable = ({
     );
   };
 
+  const getFeeDisplay = (fee) => {
+    if (!fee) return null;
+    const { status, price, paid, balance, unpaidOnLeaving } = fee;
+    const note = unpaidOnLeaving > 0 ? `${formatCurrency(unpaidOnLeaving)} ${getOwedLabel(status)}`
+      : balance > 0 ? `${formatCurrency(balance)} balance`
+      : paid > price ? 'Overpaid'
+      : paid === price ? 'Cleared' : null;
+    return (
+      <>
+        <p className="text-sm text-gray-900">{formatCurrency(paid)} of {formatCurrency(price)}</p>
+        {note && <p className={`text-xs ${balance > 0 ? 'text-orange-600' : 'text-gray-500'}`}>{note}</p>}
+      </>
+    );
+  };
+
   const getAdmissionNumberDisplay = (admissionNumber) => {
     if (!admissionNumber) {
       return (
@@ -163,30 +168,17 @@ const EnrollmentTable = ({
     
     return (
       <div className="flex flex-col">
-        <code className="text-sm font-mono font-medium text-purple-700 bg-purple-50 px-2 py-1 rounded">
+        <code className="text-sm font-mono font-medium text-purple-700 bg-purple-50 px-2 py-1 rounded whitespace-nowrap">
           {admissionNumber}
         </code>
       </div>
     );
   };
 
-  const handleRemoveClick = async (enrollment) => {
-    const studentName = enrollment.student?.user?.name || enrollment.studentName || 'this student';
-    if (window.confirm(`Are you sure you want to remove ${studentName} from this course?`)) {
-      setActionLoading(true);
-      try {
-        await onRemoveStudent(enrollment.student._id);
-        setShowActionsMenu(null);
-      } finally {
-        setActionLoading(false);
-      }
-    }
-  };
-
-  const handleStatusChange = async (enrollment, newStatus) => {
+  const handleStatusChange = async (enrollment, newStatus, leftReason) => {
     setActionLoading(true);
     try {
-      await onUpdateEnrollment(enrollment._id, { status: newStatus });
+      await onUpdateEnrollment(enrollment._id, { status: newStatus, leftReason });
       setShowActionsMenu(null);
     } finally {
       setActionLoading(false);
@@ -203,7 +195,10 @@ const EnrollmentTable = ({
     }
   };
 
-  const canManage = ['admin', 'instructor', 'receptionist'].includes(currentUser?.role);
+  const canManage = Boolean(onUpdateEnrollment) && ['admin', 'instructor'].includes(currentUser?.role);
+  const showFees = enrollments?.some(e => e.fee);
+  // Only an admin enrolls students or marks them as having left
+  const canEnroll = currentUser?.role === 'admin';
 
   if (loading || actionLoading) {
     return (
@@ -221,19 +216,8 @@ const EnrollmentTable = ({
     );
   }
 
-  if (!enrollments || enrollments.length === 0) {
-    return (
-      <div className="text-center py-12">
-        <User className="mx-auto h-12 w-12 text-gray-400" />
-        <h3 className="mt-2 text-sm font-medium text-gray-900">No enrollments found</h3>
-        <p className="mt-1 text-sm text-gray-500">
-          {view === 'course' 
-            ? 'No students are enrolled in this course yet.'
-            : 'This student has no enrollments matching the selected filter.'}
-        </p>
-      </div>
-    );
-  }
+  // The page around the table says why it is empty
+  if (!enrollments?.length) return null;
 
   return (
     <div className="relative overflow-x-auto">
@@ -242,46 +226,51 @@ const EnrollmentTable = ({
           <tr>
             {view === 'course' ? (
               <>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Student
                 </th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Admission Number
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Admission No.
                 </th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Enrollment Date
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Enrolled On
                 </th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Status
                 </th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                {showFees && (
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Fee
+                  </th>
+                )}
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Grade
                 </th>
                 {canManage && (
-                  <th scope="col" className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Actions
                   </th>
                 )}
               </>
             ) : (
               <>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Course
                 </th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Admission Number
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Admission No.
                 </th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Enrollment Date
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Enrolled On
                 </th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Status
                 </th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Grade
                 </th>
                 {canManage && (
-                  <th scope="col" className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Actions
                   </th>
                 )}
@@ -292,8 +281,7 @@ const EnrollmentTable = ({
         <tbody className="bg-white divide-y divide-gray-200">
           {enrollments.map((enrollment) => {
             const studentName = enrollment.student?.user?.name || enrollment.studentName || 'Unknown Student';
-            const studentId = enrollment.student?.studentId || enrollment.studentId || 'N/A';
-            const studentEmail = enrollment.student?.user?.email || 'N/A';
+            const studentEmail = enrollment.student?.user?.email || '';
             const courseName = enrollment.course?.name || enrollment.courseName || 'N/A';
             const courseCode = enrollment.course?.courseCode || enrollment.courseCode || 'N/A';
             const instructorName = enrollment.course?.instructor?.name || 'Unassigned';
@@ -302,33 +290,28 @@ const EnrollmentTable = ({
               <tr key={enrollment._id} className="hover:bg-gray-50 transition-colors">
                 {view === 'course' ? (
                   <>
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-3">
                       <div className="flex items-center">
-                        <div className="h-10 w-10 flex-shrink-0 bg-gradient-to-r from-blue-600 to-indigo-700 rounded-full flex items-center justify-center">
-                          <span className="text-white font-medium text-sm">
+                        <div className="h-10 w-10 flex-shrink-0 bg-purple-100 rounded-full flex items-center justify-center">
+                          <span className="text-purple-700 font-medium text-sm">
                             {studentName?.charAt(0).toUpperCase() || '?'}
                           </span>
                         </div>
-                        <div className="ml-4">
+                        <div className="ml-3">
                           <div className="text-sm font-medium text-gray-900">
                             {studentName}
                           </div>
-                          <div className="text-sm text-gray-500 flex items-center">
-                            <Mail className="w-3 h-3 mr-1" />
+                          <div className="text-xs text-gray-500 max-w-[180px] truncate" title={studentEmail}>
                             {studentEmail}
-                          </div>
-                          <div className="text-xs text-gray-400">
-                            ID: {studentId}
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-3">
                       {getAdmissionNumberDisplay(enrollment.admissionNumber)}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    <td className="px-4 py-3 whitespace-nowrap">
                       <div className="text-sm text-gray-900 flex items-center">
-                        <Calendar className="w-4 h-4 mr-2 text-blue-500" />
                         {formatDate(enrollment.enrollmentDate)}
                       </div>
                       <div className="text-xs text-gray-500">
@@ -338,7 +321,7 @@ const EnrollmentTable = ({
                   </>
                 ) : (
                   <>
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-3">
                       <div className="flex items-center">
                         <div className="h-10 w-10 flex-shrink-0 bg-gradient-to-r from-purple-600 to-indigo-700 rounded-lg flex items-center justify-center">
                           <span className="text-white font-medium text-sm">
@@ -358,28 +341,34 @@ const EnrollmentTable = ({
                         </div>
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-3">
                       {getAdmissionNumberDisplay(enrollment.admissionNumber)}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    <td className="px-4 py-3 whitespace-nowrap">
                       <div className="text-sm text-gray-900 flex items-center">
-                        <Calendar className="w-4 h-4 mr-2 text-blue-500" />
                         {formatDate(enrollment.enrollmentDate)}
                       </div>
                     </td>
                   </>
                 )}
 
-                <td className="px-6 py-4 whitespace-nowrap">
-                  {getStatusBadge(enrollment.status)}
+                <td className="px-4 py-3 whitespace-nowrap">
+                  {getStatusBadge(enrollment)}
                 </td>
 
-                <td className="px-6 py-4 whitespace-nowrap">
+                {showFees && (
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {getFeeDisplay(enrollment.fee)}
+                  </td>
+                )}
+
+                <td className="px-4 py-3 whitespace-nowrap">
                   {getGradeBadge(enrollment.grade)}
                 </td>
 
                 {canManage && (
-                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                  <td className="px-4 py-3 whitespace-nowrap text-right text-sm font-medium">
+                    {(canEnroll || enrollment.status === 'enrolled') && (
                     <div className="relative inline-block">
                       <button
                         ref={(el) => (buttonRefs.current[enrollment._id] = el)}
@@ -391,6 +380,7 @@ const EnrollmentTable = ({
                         <MoreVertical className="w-5 h-5" />
                       </button>
                     </div>
+                    )}
                   </td>
                 )}
               </tr>
@@ -424,22 +414,38 @@ const EnrollmentTable = ({
                   <CheckCircle className="w-4 h-4 mr-3 text-green-500 flex-shrink-0" />
                   <span>Mark as Completed</span>
                 </button>
-                <button
-                  onClick={() => {
-                    const enrollment = enrollments.find(e => e._id === showActionsMenu);
-                    if (enrollment) handleStatusChange(enrollment, 'dropped');
-                  }}
-                  disabled={actionLoading}
-                  className="flex items-center w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50"
-                  role="menuitem"
-                >
-                  <UserMinus className="w-4 h-4 mr-3 text-red-500 flex-shrink-0" />
-                  <span>Mark as Dropped</span>
-                </button>
+                {canEnroll && (
+                  <>
+                    <button
+                      onClick={() => {
+                        const enrollment = enrollments.find(e => e._id === showActionsMenu);
+                        if (enrollment) handleStatusChange(enrollment, 'dropped', 'discontinued');
+                      }}
+                      disabled={actionLoading}
+                      className="flex items-center w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50"
+                      role="menuitem"
+                    >
+                      <UserMinus className="w-4 h-4 mr-3 text-orange-500 flex-shrink-0" />
+                      <span>Discontinued (student stopped)</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        const enrollment = enrollments.find(e => e._id === showActionsMenu);
+                        if (enrollment) handleStatusChange(enrollment, 'dropped', 'terminated');
+                      }}
+                      disabled={actionLoading}
+                      className="flex items-center w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50"
+                      role="menuitem"
+                    >
+                      <XCircle className="w-4 h-4 mr-3 text-red-500 flex-shrink-0" />
+                      <span>Terminated (by the college)</span>
+                    </button>
+                  </>
+                )}
               </>
             )}
             
-            {enrollments.find(e => e._id === showActionsMenu)?.status !== 'enrolled' && (
+            {canEnroll && enrollments.find(e => e._id === showActionsMenu)?.status !== 'enrolled' && (
               <button
                 onClick={() => {
                   const enrollment = enrollments.find(e => e._id === showActionsMenu);
@@ -454,20 +460,6 @@ const EnrollmentTable = ({
               </button>
             )}
             
-            <div className="border-t border-gray-100 my-1"></div>
-            
-            <button
-              onClick={() => {
-                const enrollment = enrollments.find(e => e._id === showActionsMenu);
-                if (enrollment) handleRemoveClick(enrollment);
-              }}
-              disabled={actionLoading}
-              className="flex items-center w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50"
-              role="menuitem"
-            >
-              <Trash2 className="w-4 h-4 mr-3 text-red-500 flex-shrink-0" />
-              <span>Remove from Course</span>
-            </button>
           </div>
         </div>
       )}

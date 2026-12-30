@@ -602,7 +602,7 @@ const ReferralReport = () => {
                                                 {student.name}
                                               </p>
                                               <p className="text-xs text-gray-500">
-                                                {student.studentId}
+                                                {student.admissionNumber}
                                               </p>
                                               <p className="text-xs text-gray-400">
                                                 Referred: {student.enrolledAt ? new Date(student.enrolledAt).toLocaleDateString() : 'N/A'}

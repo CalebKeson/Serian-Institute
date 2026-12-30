@@ -20,7 +20,7 @@ import {
   Eye,
   User
 } from 'lucide-react';
-import { formatCurrency, calculateProgress, getProgressColor, getFeeStatusBadge } from '../../utils/feeFormatter';
+import { formatCurrency, getOwedLabel, calculateProgress, getProgressColor, getFeeStatusBadge } from '../../utils/feeFormatter';
 
 const FeeBreakdown = ({
   courses = [],
@@ -115,7 +115,7 @@ const FeeBreakdown = ({
         {sortedCourses.slice(0, 3).map((course) => {
           const progress = calculateProgress(course.paid, course.price);
           const status = getFeeStatusBadge(
-            course.balance === 0 ? 'paid' : course.paid > 0 ? 'partial' : 'unpaid'
+            course.status || (course.balance === 0 ? 'paid' : course.paid > 0 ? 'partial' : 'unpaid')
           );
 
           return (
@@ -241,10 +241,9 @@ const FeeBreakdown = ({
           const progress = calculateProgress(course.paid, course.price);
           const progressColor = getProgressColor(progress);
           const status = getFeeStatusBadge(
-            course.balance === 0 ? 'paid' : course.paid > 0 ? 'partial' : 'unpaid'
+            course.status || (course.balance === 0 ? 'paid' : course.paid > 0 ? 'partial' : 'unpaid')
           );
-          const StatusIcon = status.icon === '✅' ? CheckCircle : 
-                           status.icon === '⚠️' ? AlertCircle : XCircle;
+          const StatusIcon = status.icon;
           const isExpanded = expandedCourses.includes(course.courseId);
 
           return (
@@ -272,6 +271,11 @@ const FeeBreakdown = ({
                 </div>
                 <div className="col-span-1 text-right font-bold text-orange-600">
                   {formatCurrency(course.balance)}
+                  {course.unpaidOnLeaving > 0 && (
+                    <p className="text-xs font-normal text-gray-500">
+                      {formatCurrency(course.unpaidOnLeaving)} {getOwedLabel(course.status)}
+                    </p>
+                  )}
                 </div>
                 <div className="col-span-3">
                   <div className="flex items-center space-x-2">
@@ -509,21 +513,29 @@ const FeeBreakdown = ({
       {courses.length > 0 && (
         <div className="px-6 py-3 bg-gray-50 border-t border-gray-200">
           <div className="flex items-center justify-between text-sm">
-            <div className="flex items-center space-x-4">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span className="text-gray-500">
                 {courses.length} course{courses.length > 1 ? 's' : ''}
               </span>
               <span className="flex items-center">
                 <span className="w-2 h-2 rounded-full bg-green-500 mr-1"></span>
-                Paid: {courses.filter(c => c.balance === 0).length}
+                Cleared: {courses.filter(c => ['paid', 'overpaid'].includes(c.status)).length}
               </span>
               <span className="flex items-center">
                 <span className="w-2 h-2 rounded-full bg-yellow-500 mr-1"></span>
-                Partial: {courses.filter(c => c.paid > 0 && c.balance > 0).length}
+                Balance: {courses.filter(c => c.status === 'partial').length}
               </span>
               <span className="flex items-center">
                 <span className="w-2 h-2 rounded-full bg-red-500 mr-1"></span>
-                Unpaid: {courses.filter(c => c.paid === 0).length}
+                Not paid: {courses.filter(c => c.status === 'unpaid').length}
+              </span>
+              <span className="flex items-center">
+                <span className="w-2 h-2 rounded-full bg-gray-400 mr-1"></span>
+                Terminated: {courses.filter(c => c.status === 'terminated').length}
+              </span>
+              <span className="flex items-center">
+                <span className="w-2 h-2 rounded-full bg-gray-300 mr-1"></span>
+                Discontinued: {courses.filter(c => c.status === 'discontinued').length}
               </span>
             </div>
             <div className="text-green-600 font-medium">

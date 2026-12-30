@@ -1,5 +1,6 @@
 // models/StudentFee.model.js
 import mongoose from 'mongoose';
+import { getCourseFee, getLeftReason } from '../utils/feeStatus.js';
 
 const studentFeeSchema = new mongoose.Schema({
   student: {
@@ -38,8 +39,19 @@ const studentFeeSchema = new mongoose.Schema({
     },
     status: {
       type: String,
-      enum: ['unpaid', 'partial', 'paid', 'overpaid'],
+      enum: ['unpaid', 'partial', 'paid', 'overpaid', 'terminated', 'discontinued'],
       default: 'unpaid'
+    },
+    // Set when the student has left the course
+    leftReason: {
+      type: String,
+      enum: ['terminated', 'discontinued']
+    },
+    // What was still unpaid when they left. Not counted as money owed.
+    unpaidOnLeaving: {
+      type: Number,
+      default: 0,
+      min: 0
     },
     lastPaymentDate: {
       type: Date
@@ -89,24 +101,25 @@ studentFeeSchema.index({ overallPercentage: -1 });
 studentFeeSchema.pre('save', function(next) {
   // Calculate totals for each course
   this.courses.forEach(course => {
-    course.remainingBalance = Math.max(0, course.coursePrice - course.totalPaid);
-    course.paymentPercentage = course.coursePrice > 0 
-      ? Math.min(100, Math.round((course.totalPaid / course.coursePrice) * 100)) 
-      : 0;
-    
-    if (course.totalPaid >= course.coursePrice) {
-      course.status = course.totalPaid > course.coursePrice ? 'overpaid' : 'paid';
-    } else if (course.totalPaid > 0) {
-      course.status = 'partial';
-    } else {
-      course.status = 'unpaid';
-    }
+    const fee = getCourseFee({
+      price: course.coursePrice,
+      paid: course.totalPaid,
+      left: course.leftReason
+    });
+    course.remainingBalance = fee.balance;
+    course.unpaidOnLeaving = fee.unpaidOnLeaving;
+    course.paymentPercentage = fee.percentage;
+    course.status = fee.status;
   });
 
   // Calculate overall totals
-  this.totalFees = this.courses.reduce((sum, course) => sum + course.coursePrice, 0);
+  this.totalFees = this.courses.reduce(
+    // Someone who left is only expected to have paid what they paid
+    (sum, course) => sum + course.coursePrice - course.unpaidOnLeaving, 0
+  );
   this.totalPaid = this.courses.reduce((sum, course) => sum + course.totalPaid, 0);
-  this.totalBalance = this.totalFees - this.totalPaid;
+  // Added up per course, so paying extra on one does not hide a balance on another
+  this.totalBalance = this.courses.reduce((sum, course) => sum + course.remainingBalance, 0);
   this.overallPercentage = this.totalFees > 0 
     ? Math.min(100, Math.round((this.totalPaid / this.totalFees) * 100)) 
     : 0;
@@ -152,68 +165,36 @@ studentFeeSchema.statics.findOrCreate = async function(studentId, session) {
   }
 };
 
-// Static method to update fee record after payment
-studentFeeSchema.statics.updateAfterPayment = async function(studentId, courseId, paymentId, amount, session) {
-  try {
-    // First, find or create the student fee record
-    let studentFee = await this.findOne({ student: studentId }).session(session);
-    
-    if (!studentFee) {
-      // Create new fee record
-      const course = await mongoose.model('Course').findById(courseId).session(session);
-      
-      if (!course) {
-        throw new Error('Course not found');
-      }
-      
-      const [newStudentFee] = await this.create([{
-        student: studentId,
-        courses: [{
-          course: courseId,
-          coursePrice: course.price || 0,
-          totalPaid: amount,
-          payments: [paymentId],
-          lastPaymentDate: new Date()
-        }]
-      }], { session });
-      
-      studentFee = newStudentFee;
-    } else {
-      // Update existing record
-      const courseIndex = studentFee.courses.findIndex(
-        c => c.course && c.course.toString() === courseId.toString()
-      );
+// Bring one course on the student's fee record in line with their payments and
+// enrolment. Call after either of them changes, inside the same session.
+studentFeeSchema.statics.syncCourse = async function(studentId, courseId, session) {
+  const payments = await mongoose.model('Payment')
+    .find({ student: studentId, course: courseId, status: 'completed' })
+    .sort({ paymentDate: 1 })
+    .session(session);
+  const enrollment = await mongoose.model('Enrollment')
+    .findOne({ student: studentId, course: courseId })
+    .session(session);
 
-      if (courseIndex === -1) {
-        // New course for this student
-        const course = await mongoose.model('Course').findById(courseId).session(session);
-        
-        if (!course) {
-          throw new Error('Course not found');
-        }
-        
-        studentFee.courses.push({
-          course: courseId,
-          coursePrice: course.price || 0,
-          totalPaid: amount,
-          payments: [paymentId],
-          lastPaymentDate: new Date()
-        });
-      } else {
-        // Update existing course
-        studentFee.courses[courseIndex].totalPaid += amount;
-        studentFee.courses[courseIndex].payments.push(paymentId);
-        studentFee.courses[courseIndex].lastPaymentDate = new Date();
-      }
+  const studentFee =
+    (await this.findOne({ student: studentId }).session(session)) ||
+    new this({ student: studentId, courses: [] });
+  let entry = studentFee.courses.find(c => c.course?.toString() === courseId.toString());
 
-      await studentFee.save({ session });
-    }
-    
-    return studentFee;
-  } catch (error) {
-    console.error('Error in updateAfterPayment:', error);
-    throw error;
+  if (!entry) {
+    const course = await mongoose.model('Course').findById(courseId).session(session);
+    if (!course) throw new Error('Course not found');
+    studentFee.courses.push({ course: courseId, coursePrice: course.price || 0 });
+    entry = studentFee.courses[studentFee.courses.length - 1];
   }
+
+  entry.payments = payments.map(p => p._id);
+  entry.totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
+  entry.lastPaymentDate = payments[payments.length - 1]?.paymentDate;
+  entry.leftReason = getLeftReason(enrollment) || undefined;
+
+  await studentFee.save({ session });
+  return studentFee;
 };
 
 // Static method to get all students with fee summaries
@@ -253,7 +234,7 @@ studentFeeSchema.statics.getAllFeeSummaries = async function(filters = {}) {
     {
       $project: {
         studentId: '$studentInfo._id',
-        studentNumber: '$studentInfo.studentId',
+        admissionNumbers: '$studentInfo.admissionNumbers',
         studentName: '$userInfo.name',
         studentEmail: '$userInfo.email',
         totalFees: 1,
@@ -264,9 +245,20 @@ studentFeeSchema.statics.getAllFeeSummaries = async function(filters = {}) {
         paymentStatus: {
           $switch: {
             branches: [
-              { case: { $eq: ['$totalBalance', 0] }, then: 'Fully Paid' },
-              { case: { $eq: ['$totalPaid', 0] }, then: 'No Payments' },
-              { case: { $gt: ['$totalPaid', 0] }, then: 'Partial Payment' }
+              {
+                case: {
+                  $and: [
+                    { $gt: [{ $size: '$courses' }, 0] },
+                    { $setIsSubset: ['$courses.status', ['terminated', 'discontinued']] }
+                  ]
+                },
+                then: {
+                  $cond: [{ $in: ['terminated', '$courses.status'] }, 'Terminated', 'Discontinued']
+                }
+              },
+              { case: { $eq: ['$totalBalance', 0] }, then: 'Cleared' },
+              { case: { $eq: ['$totalPaid', 0] }, then: 'Not paid' },
+              { case: { $gt: ['$totalPaid', 0] }, then: 'Balance' }
             ],
             default: 'Unknown'
           }
@@ -285,8 +277,8 @@ studentFeeSchema.virtual('paymentSummary').get(function() {
     totalPaid: this.totalPaid,
     totalBalance: this.totalBalance,
     overallPercentage: this.overallPercentage,
-    paymentStatus: this.totalBalance === 0 ? 'Fully Paid' : 
-                   this.totalPaid === 0 ? 'No Payments' : 'Partial Payment'
+    paymentStatus: this.totalBalance === 0 ? 'Cleared' : 
+                   this.totalPaid === 0 ? 'Not paid' : 'Balance'
   };
 });
 
@@ -299,6 +291,7 @@ studentFeeSchema.virtual('courseBreakdown').get(function() {
     price: course.coursePrice,
     paid: course.totalPaid,
     balance: course.remainingBalance,
+    unpaidOnLeaving: course.unpaidOnLeaving,
     percentage: course.paymentPercentage,
     status: course.status,
     lastPayment: course.lastPaymentDate,

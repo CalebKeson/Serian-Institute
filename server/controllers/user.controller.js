@@ -5,6 +5,7 @@ import Instructor from '../models/instructor.model.js';
 import Course from '../models/course.model.js';
 import Enrollment from '../models/enrollment.model.js';
 import { errorHandler } from '../utils/error.js';
+import { getAdmissionNumber } from '../utils/admissionNumbers.js';
 import mongoose from 'mongoose';
 
 // ==================== ADMIN METHODS ====================
@@ -56,7 +57,7 @@ export const getUsers = async (req, res, next) => {
           const student = await Student.findOne({ user: user._id });
           if (student) {
             studentInfo = {
-              studentId: student.studentId,
+              admissionNumber: getAdmissionNumber(student),
               studentStatus: student.status,
             };
           }
@@ -360,7 +361,7 @@ export const getProfile = async (req, res, next) => {
         }).populate('course', 'courseCode name price');
         
         roleData = {
-          studentId: student.studentId,
+          admissionNumber: getAdmissionNumber(student),
           status: student.status,
           studentCategory: student.studentCategory,
           enrollments: enrollments.map(e => ({

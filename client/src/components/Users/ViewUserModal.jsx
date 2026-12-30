@@ -17,8 +17,8 @@ const getProfile = (user) => {
   if (user.role === 'student') {
     return {
       label: 'student',
-      idLabel: 'Student ID',
-      id: user.studentInfo?.studentId,
+      idLabel: 'Admission No.',
+      id: user.studentInfo?.admissionNumber,
       path: user.studentInfo && `/students/${user.studentInfo._id}`,
       phone: user.studentInfo?.phone
     };

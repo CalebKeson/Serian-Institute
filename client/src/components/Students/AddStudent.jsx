@@ -175,7 +175,7 @@ const AddStudent = () => {
       const result = await createStudent(dataToSend);
       
       if (result.success && result.data) {
-        let successMessage = `Student ${result.data.user?.name} created successfully! Student ID: ${result.data.studentId}.`;
+        let successMessage = `Student ${result.data.user?.name} created successfully!`;
         
         if (referralData) {
           successMessage += ` Referred by: ${referralData.referrerName}.`;
@@ -184,7 +184,7 @@ const AddStudent = () => {
         if (isHistoricalRecord) {
           successMessage += ` Historical record created with enrollment date ${historicalEnrollmentDate || 'Not specified'}.`;
         } else {
-          successMessage += ` Admission number will be generated when they enroll in a course.`;
+          successMessage += ` They get an admission number when you enroll them in a course.`;
         }
         
         toast.success(successMessage);
@@ -227,8 +227,7 @@ const AddStudent = () => {
                 <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-lg">
                   <p className="text-sm text-blue-700 flex items-center">
                     <AlertCircle className="w-4 h-4 mr-2" />
-                    Note: Student ID will be auto-generated as <strong>SBTC/XXX/YYYY</strong>.
-                    Admission numbers will be generated when the student enrolls in courses.
+                    The student gets an admission number, such as SBTC/PLB/001/2025, when you enroll them in a course.
                   </p>
                 </div>
               </div>

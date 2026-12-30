@@ -9,6 +9,7 @@ export const useEnrollmentStore = create((set, get) => ({
   courseEnrollments: [],
   studentEnrollments: [],
   availableStudents: [],
+  searchingStudents: true,
   loading: false,
   error: null,
   searchTerm: "",
@@ -85,7 +86,7 @@ export const useEnrollmentStore = create((set, get) => ({
     }
   },
 
-  enrollStudent: async (courseId, studentId, notes = "") => {
+  enrollStudent: async (courseId, studentId, notes = "", details = {}) => {
     set({ loading: true, error: null });
 
     try {
@@ -93,6 +94,7 @@ export const useEnrollmentStore = create((set, get) => ({
         courseId,
         studentId,
         notes,
+        details,
       );
 
       if (result.success) {
@@ -112,8 +114,6 @@ export const useEnrollmentStore = create((set, get) => ({
           (student) => student && student._id !== studentId,
         );
         set({ availableStudents: updatedAvailable });
-
-        toast.success(result.message || "Student enrolled successfully!");
 
         return {
           success: true,
@@ -214,7 +214,6 @@ export const useEnrollmentStore = create((set, get) => ({
           });
         }
 
-        toast.success(result.message || "Enrollment updated successfully!");
         return { success: true, data: result.data };
       } else {
         set({ error: result.message, loading: false });
@@ -344,38 +343,21 @@ export const useEnrollmentStore = create((set, get) => ({
     }
   },
 
-  searchAvailableStudents: async (courseId, searchTerm = "") => {
-    set({ loading: true, error: null, searchTerm });
+  // Answers to an earlier search are ignored, so a slow one cannot replace
+  // the results for what is typed now
+  searchAvailableStudents: async (courseId, searchTerm) => {
+    set({ searchingStudents: true, searchTerm });
 
-    try {
-      const result = await enrollmentAPI.getAvailableStudents(
-        courseId,
-        searchTerm,
-      );
+    const result = await enrollmentAPI.getAvailableStudents(courseId, searchTerm);
+    if (get().searchTerm !== searchTerm) return;
 
-      if (result.success) {
-        set({
-          availableStudents: result.data || [],
-          loading: false,
-        });
-        return result.data || [];
-      } else {
-        set({ error: result.message, loading: false });
-        toast.error(result.message);
-        return [];
-      }
-    } catch (error) {
-      console.error("Search available students error:", error);
-      const errorMessage =
-        error.response?.data?.message || "Failed to search students";
-      set({ error: errorMessage, loading: false });
-      toast.error(errorMessage);
-      return [];
-    }
+    set({ availableStudents: result.data || [], searchingStudents: false });
+    if (!result.success) toast.error(result.message);
   },
 
+  // Students count as being searched for until the next answer arrives
   clearAvailableStudents: () => {
-    set({ availableStudents: [], searchTerm: "" });
+    set({ availableStudents: [], searchTerm: "", searchingStudents: true });
   },
 
   setSearchTerm: (searchTerm) => {

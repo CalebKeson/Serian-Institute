@@ -52,12 +52,12 @@ router.put('/:id', auth, instructorAuth, updateCourse);
 // Delete a course (admin only)
 router.delete('/:id', auth, adminAuth, deleteCourse);
 
-// ============= ENROLLMENT MANAGEMENT (Admin/Instructor/Receptionist) =============
+// ============= ENROLLMENT MANAGEMENT (Admin only) =============
 // Enroll a student in a course (legacy endpoint, use /api/enrollments instead)
-router.post('/:id/enroll', auth, instructorAuth, enrollStudent);
+router.post('/:id/enroll', auth, adminAuth, enrollStudent);
 
 // Remove a student from a course (legacy endpoint, use /api/enrollments instead)
-router.delete('/:id/enroll', auth, instructorAuth, removeStudent);
+router.delete('/:id/enroll', auth, adminAuth, removeStudent);
 
 // ============= PAYMENT ROUTES =============
 // Get payment summary for a specific course

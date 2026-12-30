@@ -129,8 +129,26 @@ incomeTransactionSchema.pre('save', async function(next) {
     const year = date.getFullYear().toString().slice(-2);
     const month = (date.getMonth() + 1).toString().padStart(2, '0');
     
-    const count = await mongoose.model('IncomeTransaction').countDocuments();
-    const sequence = (count + 1).toString().padStart(4, '0');
+    // Highest number so far plus one, read inside the same session so several
+    // records saved together each get their own
+    const [highest] = await mongoose.model('IncomeTransaction').aggregate([
+      {
+        $group: {
+          _id: null,
+          number: {
+            $max: {
+              $convert: {
+                input: { $arrayElemAt: [{ $split: ['$transactionNumber', '-'] }, 2] },
+                to: 'int',
+                onError: 0,
+                onNull: 0
+              }
+            }
+          }
+        }
+      }
+    ]).session(this.$session());
+    const sequence = ((highest?.number || 0) + 1).toString().padStart(4, '0');
     
     this.transactionNumber = `INC-${year}${month}-${sequence}`;
   }

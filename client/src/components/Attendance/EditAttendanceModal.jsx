@@ -16,6 +16,7 @@ import {
   Clock as TimeIcon,
   ChevronDown
 } from 'lucide-react';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
 import { useAttendanceStore } from '../../stores/attendanceStore'; // Make sure this import is present
 
 const EditAttendanceModal = ({
@@ -343,7 +344,7 @@ const EditAttendanceModal = ({
                 </div>
                 <div className="flex items-center text-sm text-gray-600">
                   <User className="w-4 h-4 mr-2 text-blue-500" />
-                  ID: {student?.studentId || 'N/A'}
+                  {getAdmissionNumber(student)}
                 </div>
                 <div className="flex items-center text-sm text-gray-600">
                   <Calendar className="w-4 h-4 mr-2 text-blue-500" />

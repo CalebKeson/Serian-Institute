@@ -15,6 +15,7 @@ import {
   UserX
 } from 'lucide-react';
 import { useAttendanceStore } from '../../stores/attendanceStore';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const AttendanceTable = ({ 
   attendance, 
@@ -226,7 +227,7 @@ const AttendanceTable = ({
                           </div>
                           <div className="text-sm text-gray-500 flex items-center">
                             <CheckCircle className="w-3 h-3 mr-1 text-blue-500" />
-                            {record.student?.studentId || 'No ID'}
+                            {getAdmissionNumber(record.student, record.course)}
                           </div>
                         </div>
                       </div>

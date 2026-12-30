@@ -23,8 +23,7 @@ import {
   Phone,
   Users,
   Info,
-  TrendingDown,
-  AlertTriangle
+  TrendingDown
 } from 'lucide-react';
 import { usePaymentStore } from '../../stores/paymentStore';
 import { useStudentStore } from '../../stores/studentStore';
@@ -32,12 +31,20 @@ import { useCourseStore } from '../../stores/courseStore';
 import { useEnrollmentStore } from '../../stores/enrollmentStore';
 import { useAuthStore } from '../../stores/authStore';
 import { formatCurrency, getFeeStatusBadge } from '../../utils/feeFormatter';
+import { paymentAPI } from '../../services/paymentAPI';
+import { enrollmentAPI } from '../../services/enrollmentAPI';
+import { amountLeftToShare, newSplitLine } from '../../utils/splitPayment';
+import SplitPaymentLines from './SplitPaymentLines';
 import toast from 'react-hot-toast';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
+
+const needsCode = (method) => ['mpesa', 'cooperative_bank', 'family_bank'].includes(method);
 
 const RecordPayment = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuthStore();
+  const canEnroll = user?.role === 'admin';
   const { students, fetchStudents, loading: studentsLoading } = useStudentStore();
   const { fetchStudentWithEnrollments } = useStudentStore();
   const { courses, fetchCourses, loading: coursesLoading } = useCourseStore();
@@ -76,6 +83,11 @@ const RecordPayment = () => {
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [dataLoaded, setDataLoaded] = useState(false);
+  const [studentEnrollments, setStudentEnrollments] = useState([]);
+  const [isSplit, setIsSplit] = useState(false);
+  const [firstAmount, setFirstAmount] = useState('');
+  const [splitLines, setSplitLines] = useState([]);
+  const [alreadyRecorded, setAlreadyRecorded] = useState('');
   const [isStudentEnrolled, setIsStudentEnrolled] = useState(false);
   const [fetchingEnrollments, setFetchingEnrollments] = useState(false);
   const [fetchingFeeData, setFetchingFeeData] = useState(false);
@@ -95,8 +107,8 @@ const RecordPayment = () => {
       setDataLoaded(false);
       try {
         await Promise.all([
-          fetchStudents(1, 50, ''),
-          fetchCourses(1, 50, '', { status: 'active' })
+          fetchStudents(1, 1000, ''),
+          fetchCourses(1, 1000, '')
         ]);
         setDataLoaded(true);
       } catch (error) {
@@ -141,7 +153,7 @@ const RecordPayment = () => {
     const preSelectFromUrl = async () => {
       if (urlStudentId && students.length > 0) {
         const student = students.find(s => 
-          s._id === urlStudentId || s.studentId === urlStudentId
+          s._id === urlStudentId
         );
         
         if (student) {
@@ -150,11 +162,12 @@ const RecordPayment = () => {
             const result = await fetchStudentWithEnrollments(student._id);
             if (result.success && result.data) {
               setSelectedStudent(result.data);
+              const enrollments = await loadEnrollments(student._id);
               
               if (urlCourseId) {
                 const course = courses.find(c => c._id === urlCourseId);
                 if (course) {
-                  await handleCourseSelection(course, result.data);
+                  await handleCourseSelection(course, result.data, enrollments);
                   setStep(3);
                 } else {
                   setStep(2);
@@ -182,17 +195,27 @@ const RecordPayment = () => {
   // Check enrollment status
   useEffect(() => {
     if (selectedStudent && selectedCourse) {
-      const isEnrolled = selectedStudent.enrollments?.some(
-        e => e.course === selectedCourse._id || e.courseId === selectedCourse._id
-      );
-      setIsStudentEnrolled(!!isEnrolled);
+      setIsStudentEnrolled(studentEnrollments.some(e => e.course?._id === selectedCourse._id));
     } else {
       setIsStudentEnrolled(false);
     }
-  }, [selectedStudent, selectedCourse]);
+  }, [selectedStudent, selectedCourse, studentEnrollments]);
+
+  // Every course the student has been on, including any they finished or left
+  const loadEnrollments = async (studentId) => {
+    const result = await enrollmentAPI.getStudentEnrollments(studentId, 'all');
+    setStudentEnrollments(result.data || []);
+    return result.data || [];
+  };
+
+  const stopSplitting = () => {
+    setIsSplit(false);
+    setFirstAmount('');
+    setSplitLines([]);
+  };
 
   // FIXED: Handle course selection - properly calculate fee details
-  const handleCourseSelection = async (course, student) => {
+  const handleCourseSelection = async (course, student, enrollments = studentEnrollments) => {
     setSelectedCourse(course);
     setFetchingFeeData(true);
     
@@ -201,13 +224,10 @@ const RecordPayment = () => {
       console.log('🔄 Student:', student?.user?.name);
       
       // Get ALL payments for this student and course
-      const paymentsResponse = await fetch(`/api/payments?studentId=${student._id}&courseId=${course._id}&status=completed`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
+      const paymentsResponse = await paymentAPI.getPayments({
+        studentId: student._id, courseId: course._id, status: 'completed', limit: 1000
       });
-      const paymentsData = await paymentsResponse.json();
-      const payments = paymentsData.data || [];
+      const payments = paymentsResponse.data.data || [];
       
       console.log('📊 Payments found:', payments.length);
       
@@ -217,13 +237,13 @@ const RecordPayment = () => {
       const remainingBalance = Math.max(0, coursePrice - totalPaid);
       const percentage = coursePrice > 0 ? Math.round((totalPaid / coursePrice) * 100) : 0;
       
-      // Determine payment status
+      const enrolled = enrollments.find(e => e.course?._id === course._id);
+      const left = enrolled?.status === 'dropped' ? enrolled.leftReason || 'discontinued' : null;
       let status = 'unpaid';
-      if (totalPaid >= coursePrice) {
-        status = totalPaid > coursePrice ? 'overpaid' : 'paid';
-      } else if (totalPaid > 0) {
-        status = 'partial';
-      }
+      if (left) status = left;
+      else if (totalPaid > coursePrice) status = 'overpaid';
+      else if (totalPaid === coursePrice) status = 'paid';
+      else if (totalPaid > 0) status = 'partial';
       
       const feeDetails = {
         courseId: course._id,
@@ -269,7 +289,10 @@ const RecordPayment = () => {
   };
 
   const handleSelectStudent = async (student) => {
+    let enrollments = [];
     setSelectedStudent(student);
+    setStudentFeeData(null);
+    stopSplitting();
     setSearchTerm('');
     setShowStudentDropdown(false);
     
@@ -279,6 +302,7 @@ const RecordPayment = () => {
       if (result.success && result.data) {
         setSelectedStudent(result.data);
       }
+      enrollments = await loadEnrollments(student._id);
     } catch (error) {
       console.error('Error fetching student enrollments:', error);
       toast.error('Failed to fetch student enrollments');
@@ -287,7 +311,7 @@ const RecordPayment = () => {
     }
     
     if (selectedCourse) {
-      await handleCourseSelection(selectedCourse, student);
+      await handleCourseSelection(selectedCourse, student, enrollments);
       setStep(3);
     } else {
       setStep(2);
@@ -307,6 +331,7 @@ const RecordPayment = () => {
       ...prev,
       [name]: value
     }));
+    setAlreadyRecorded('');
 
     if (errors[name]) {
       setErrors(prev => ({
@@ -322,6 +347,12 @@ const RecordPayment = () => {
     if (!selectedStudent) newErrors.student = 'Please select a student';
     if (!selectedCourse) newErrors.course = 'Please select a course';
     if (!formData.amount || parseFloat(formData.amount) <= 0) newErrors.amount = 'Please enter a valid amount';
+    if (isSplit) {
+      if (!splitLines.length) newErrors.split = 'Add another share, or stop splitting this payment';
+      else if ([firstAmount, ...splitLines.map(l => l.amount)].some(a => !(Number(a) > 0))) newErrors.split = 'Enter an amount for every share';
+      else if (splitLines.some(l => !l.studentId || !l.courseId)) newErrors.split = 'Choose a student and course for every share';
+      else if (amountLeftToShare(formData.amount, firstAmount, splitLines) !== 0) newErrors.split = 'The shares must add up to the amount paid';
+    }
     if (!formData.paymentMethod) newErrors.paymentMethod = 'Payment method is required';
     if (!formData.receiptNumber) newErrors.receiptNumber = 'Receipt number is required';
     if (!formData.payerName || !formData.payerName.trim()) newErrors.payerName = 'Payer name is required';
@@ -339,7 +370,7 @@ const RecordPayment = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e, { shareOfExisting = false } = {}) => {
     e.preventDefault();
 
     if (!validateForm()) {
@@ -350,12 +381,19 @@ const RecordPayment = () => {
     setIsSubmitting(true);
 
     try {
+      const mainAmount = parseFloat(isSplit ? firstAmount : formData.amount);
       const paymentData = {
-        studentId: selectedStudent._id,
-        courseId: selectedCourse._id,
-        amount: parseFloat(formData.amount),
+        splits: [
+          { studentId: selectedStudent._id, courseId: selectedCourse._id, amount: mainAmount },
+          ...(isSplit ? splitLines : []).map(l => ({
+            studentId: l.studentId,
+            courseId: l.courseId,
+            amount: parseFloat(l.amount)
+          }))
+        ],
+        shareOfExisting,
         paymentMethod: formData.paymentMethod,
-        transactionId: formData.transactionId || undefined,
+        transactionId: needsCode(formData.paymentMethod) ? formData.transactionId : undefined,
         paymentReference: formData.paymentReference || undefined,
         receiptNumber: formData.receiptNumber.toUpperCase().trim(),
         paymentFor: formData.paymentFor,
@@ -370,15 +408,9 @@ const RecordPayment = () => {
       const result = await recordPayment(paymentData);
 
       if (result.success) {
-        const remainingBalance = (courseFeeDetails?.balance || selectedCourse.price) - parseFloat(formData.amount);
-        if (remainingBalance > 0) {
-          toast.success(`Payment recorded successfully! Remaining balance: ${formatCurrency(remainingBalance)}`);
-        } else if (remainingBalance === 0) {
-          toast.success('Payment recorded successfully! Course fee is now fully paid! 🎉');
-        } else {
-          toast.success('Payment recorded successfully!');
-        }
         navigate('/fees');
+      } else {
+        setAlreadyRecorded(result.canShare ? result.message : '');
       }
     } catch (error) {
       console.error('Payment error:', error);
@@ -388,7 +420,11 @@ const RecordPayment = () => {
   };
 
   const handleEnrollAndPay = async () => {
-    if (!selectedStudent || !selectedCourse) return;
+    // Check the form first, so nobody is enrolled by a payment that cannot be saved
+    if (!validateForm()) {
+      toast.error('Please fill in all required fields');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -399,7 +435,7 @@ const RecordPayment = () => {
       );
       
       if (enrollResult.success) {
-        setIsStudentEnrolled(true);
+        await loadEnrollments(selectedStudent._id);
         await handleSubmit(new Event('submit'));
       } else {
         toast.error('Failed to enroll student');
@@ -418,13 +454,16 @@ const RecordPayment = () => {
     const searchLower = searchTerm.toLowerCase();
     return (
       student.user?.name?.toLowerCase().includes(searchLower) ||
-      student.studentId?.toLowerCase().includes(searchLower) ||
+      getAdmissionNumber(student).toLowerCase().includes(searchLower) ||
       student.user?.email?.toLowerCase().includes(searchLower)
     );
   });
 
   // Filter courses - FIXED to show fee status
-  const filteredCourses = courses.map(course => {
+  // Intakes still running, plus any the student is already on
+  const filteredCourses = courses.filter(course =>
+    course.status === 'active' || studentEnrollments.some(e => e.course?._id === course._id)
+  ).map(course => {
     // Calculate fee status for this course if student is selected
     let outstandingBalance = course.price || 0;
     let paidAmount = 0;
@@ -450,9 +489,9 @@ const RecordPayment = () => {
       }
       
       if (courseFee) {
-        paidAmount = courseFee.paid || courseFee.totalPaid || 0;
-        outstandingBalance = courseFee.balance || courseFee.remainingBalance || course.price;
-        paymentStatus = outstandingBalance === 0 ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid';
+        paidAmount = courseFee.paid ?? courseFee.totalPaid ?? 0;
+        outstandingBalance = courseFee.balance ?? courseFee.remainingBalance ?? course.price;
+        paymentStatus = courseFee.status;
       }
     }
     
@@ -556,7 +595,7 @@ const RecordPayment = () => {
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
                 <input
                   type="text"
-                  placeholder="Search students by name, ID, or email..."
+                  placeholder="Search students by name, admission number or email..."
                   value={searchTerm}
                   onChange={(e) => {
                     setSearchTerm(e.target.value);
@@ -594,7 +633,7 @@ const RecordPayment = () => {
                             </p>
                             <p className="text-xs text-gray-500 flex items-center">
                               <Hash className="w-3 h-3 mr-1" />
-                              {student.studentId} • {student.user?.email}
+                              {getAdmissionNumber(student)} • {student.user?.email}
                             </p>
                           </div>
                         </div>
@@ -653,21 +692,9 @@ const RecordPayment = () => {
               {showCourseDropdown && !fetchingFeeData && filteredCourses.length > 0 && (
                 <div className="absolute z-10 w-full max-w-2xl mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-80 overflow-y-auto">
                   {filteredCourses.map((course) => {
-                    const isEnrolled = selectedStudent?.enrollments?.some(
-                      e => e.course === course._id || e.courseId === course._id
-                    );
+                    const isEnrolled = studentEnrollments.some(e => e.course?._id === course._id);
                     
-                    const getStatusBadge = () => {
-                      if (course.paymentStatus === 'paid') {
-                        return { color: 'bg-green-100 text-green-800', text: 'Fully Paid', icon: CheckCircle };
-                      } else if (course.paymentStatus === 'partial') {
-                        return { color: 'bg-yellow-100 text-yellow-800', text: 'Partial Payment', icon: AlertCircle };
-                      } else {
-                        return { color: 'bg-red-100 text-red-800', text: 'Unpaid', icon: AlertTriangle };
-                      }
-                    };
-                    
-                    const statusBadge = getStatusBadge();
+                    const statusBadge = getFeeStatusBadge(course.paymentStatus);
                     const StatusIcon = statusBadge.icon;
                     
                     return (
@@ -760,7 +787,7 @@ const RecordPayment = () => {
                   <div>
                     <p className="text-xs text-green-600 mb-1">Student</p>
                     <p className="font-medium text-gray-900">{selectedStudent.user?.name}</p>
-                    <p className="text-sm text-gray-600">{selectedStudent.studentId}</p>
+                    <p className="text-sm text-gray-600">{getAdmissionNumber(selectedStudent, selectedCourse)}</p>
                   </div>
                   <div>
                     <p className="text-xs text-green-600 mb-1">Course</p>
@@ -881,6 +908,33 @@ const RecordPayment = () => {
                   <p className="mt-1 text-xs text-blue-600">
                     Outstanding balance: {formatCurrency(courseFeeDetails.balance)}
                   </p>
+                )}
+
+                <label className="mt-3 inline-flex items-center text-sm text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isSplit}
+                    onChange={(e) => {
+                      if (!e.target.checked) return stopSplitting();
+                      setIsSplit(true);
+                      setSplitLines([newSplitLine()]);
+                    }}
+                    className="w-4 h-4 mr-2 accent-green-600"
+                  />
+                  This payment covers more than one student or course
+                </label>
+                {isSplit && (
+                  <SplitPaymentLines
+                    total={formData.amount}
+                    students={students}
+                    mainStudent={selectedStudent}
+                    mainCourse={selectedCourse}
+                    firstAmount={firstAmount}
+                    onFirstAmountChange={setFirstAmount}
+                    lines={splitLines}
+                    onChange={setSplitLines}
+                    error={errors.split}
+                  />
                 )}
               </div>
 
@@ -1133,10 +1187,30 @@ const RecordPayment = () => {
                     <div>
                       <h4 className="text-sm font-medium text-yellow-800">Student Not Enrolled</h4>
                       <p className="text-sm text-yellow-700 mt-1">
-                        This student is not currently enrolled in this course. You can enroll them now and record the payment.
+                        {canEnroll
+                          ? 'This student is not enrolled in this course. You can enroll them now and record the payment.'
+                          : 'This student is not enrolled in this course. Ask an admin to enroll them before you record the payment.'}
                       </p>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* The code is already recorded: another share of it, or a mistake? */}
+              {alreadyRecorded && (
+                <div role="alert" className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+                  <p className="text-sm text-yellow-800">{alreadyRecorded}</p>
+                  <p className="text-sm text-yellow-800 mt-1">
+                    If this is another share of that same payment, save it as a share. If not, correct the code or receipt number.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={(e) => handleSubmit(e, { shareOfExisting: true })}
+                    className="mt-3 px-4 py-2 rounded-lg text-sm font-medium text-white bg-yellow-700 hover:bg-yellow-800 disabled:opacity-50"
+                  >
+                    Save as a share of that payment
+                  </button>
                 </div>
               )}
 
@@ -1154,7 +1228,7 @@ const RecordPayment = () => {
                   <button
                     type="button"
                     onClick={handleEnrollAndPay}
-                    disabled={isSubmitting || paymentLoading}
+                    disabled={isSubmitting || paymentLoading || !canEnroll}
                     className="px-6 py-3 border border-transparent rounded-lg text-sm font-medium text-white bg-gradient-to-r from-yellow-600 to-orange-700 hover:from-yellow-700 hover:to-orange-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center"
                   >
                     {isSubmitting || paymentLoading ? (

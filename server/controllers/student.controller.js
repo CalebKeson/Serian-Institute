@@ -31,7 +31,7 @@ export const getStudents = async (req, res, next) => {
       const userIds = users.map(user => user._id);
       
       query.$or = [
-        { studentId: { $regex: search, $options: 'i' } },
+        { 'admissionNumbers.admissionNumber': { $regex: search, $options: 'i' } },
         { user: { $in: userIds } },
         { phone: { $regex: search, $options: 'i' } }
       ];
@@ -171,6 +171,7 @@ export const createStudent = async (req, res, next) => {
       historicalEnrollmentDate,
       ...studentData 
     } = req.body;
+    delete studentData.admissionNumbers; // only enrolling gives a number
 
     if (!name || !email || !password) {
       await session.abortTransaction();
@@ -240,7 +241,7 @@ export const createStudent = async (req, res, next) => {
     try {
       await NotificationService.createForRole('admin', {
         title: isHistoricalRecord ? '📜 Historical Student Record Added' : '🎓 New Student Created',
-        message: `${name} has been registered. Student ID: ${populatedStudent.studentId}${isHistoricalRecord ? ' (Historical Record)' : ''}`,
+        message: `${name} has been registered. They get an admission number when enrolled in a course.${isHistoricalRecord ? ' (Historical Record)' : ''}`,
         type: 'student',
         actionUrl: `/students/${populatedStudent._id}`
       });
@@ -252,12 +253,12 @@ export const createStudent = async (req, res, next) => {
         day: 'numeric' 
       });
       
-      let welcomeMessage = `Hello ${name}! Your student account has been successfully created on ${currentDate}. Your Student ID is ${populatedStudent.studentId}.`;
+      let welcomeMessage = `Hello ${name}! Your student account has been successfully created on ${currentDate}.`;
       
       if (isHistoricalRecord) {
-        welcomeMessage = `Hello ${name}! A historical student record has been created for you on ${currentDate}. Your Student ID is ${populatedStudent.studentId}. This record represents your past enrollment at Serian Institute.`;
+        welcomeMessage = `Hello ${name}! A historical student record has been created for you on ${currentDate}. This record represents your past enrollment at Serian Institute.`;
       } else {
-        welcomeMessage += ` You are currently not enrolled in any course. Once you enroll in a course, you will receive admission numbers. Welcome to our learning community! 🚀`;
+        welcomeMessage += ` You are currently not enrolled in any course. You will receive an admission number when you are enrolled in a course. Welcome to our learning community! 🚀`;
       }
       
       await NotificationService.createNotification({
@@ -273,7 +274,7 @@ export const createStudent = async (req, res, next) => {
 
     res.status(201).json({
       success: true,
-      message: `Student created successfully. Student ID: ${populatedStudent.studentId}`,
+      message: 'Student created successfully',
       data: {
         ...populatedStudent.toObject(),
         enrollmentStatus: 'not enrolled',
@@ -306,6 +307,7 @@ export const updateStudent = async (req, res, next) => {
     }
 
     const { name, email, status, studentCategory, graduationDate, ...studentData } = req.body;
+    delete studentData.admissionNumbers; // only enrolling gives a number
 
     const changes = [];
     let wasMarkedGraduated = false;
@@ -434,7 +436,6 @@ export const deleteStudent = async (req, res, next) => {
     const userId = student.populated('user');
     const studentName = student.user?.name || 'Unknown';
     const studentEmail = student.user?.email || 'no login';
-    const studentId = student.studentId;
 
     if (student.referredBy) {
       await Referral.updateOne(
@@ -449,7 +450,7 @@ export const deleteStudent = async (req, res, next) => {
     try {
       await NotificationService.createForRole('admin', {
         title: '🗑️ Student Account Deleted',
-        message: `Student account for ${studentName} (ID: ${studentId}, Email: ${studentEmail}) was permanently deleted by ${req.user.name || 'an admin'}.`,
+        message: `Student account for ${studentName} (Email: ${studentEmail}) was permanently deleted by ${req.user.name || 'an admin'}.`,
         type: 'student',
         actionUrl: '/students'
       });
@@ -576,7 +577,8 @@ export const getStudentCount = async (req, res, next) => {
 export const getAvailableStudents = async (req, res, next) => {
   try {
     const { courseId } = req.params;
-    const { search = '' } = req.query;
+    // Typed text is matched as it is, so "+254" or "(" cannot break the search
+    const search = (req.query.search || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
     const course = await mongoose.model('Course').findById(courseId);
     
@@ -608,7 +610,7 @@ export const getAvailableStudents = async (req, res, next) => {
       const userIds = users.map(user => user._id);
       
       query.$or = [
-        { studentId: { $regex: search, $options: 'i' } },
+        { 'admissionNumbers.admissionNumber': { $regex: search, $options: 'i' } },
         { user: { $in: userIds } },
         { phone: { $regex: search, $options: 'i' } }
       ];
@@ -889,7 +891,7 @@ export const getAllStudentsFeeStatus = async (req, res, next) => {
       const searchLower = search.toLowerCase();
       summaries = summaries.filter(s =>
         s.studentName.toLowerCase().includes(searchLower) ||
-        s.studentNumber.toLowerCase().includes(searchLower)
+        s.admissionNumbers?.some(n => n.admissionNumber.toLowerCase().includes(searchLower))
       );
     }
 
@@ -904,7 +906,7 @@ export const getAllStudentsFeeStatus = async (req, res, next) => {
       byStatus: {
         fullyPaid: summaries.filter(s => s.totalBalance === 0).length,
         partial: summaries.filter(s => s.totalPaid > 0 && s.totalBalance > 0).length,
-        unpaid: summaries.filter(s => s.totalPaid === 0).length
+        unpaid: summaries.filter(s => s.totalPaid === 0 && s.totalBalance > 0).length
       }
     };
 

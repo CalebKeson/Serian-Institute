@@ -26,6 +26,7 @@ import AttendanceCharts from '../../components/Attendance/AttendanceCharts';
 import DateRangePicker from '../../components/Attendance/DateRangePicker';
 import ReportSummary from '../../components/Attendance/ReportSummary';
 import toast from 'react-hot-toast';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const CourseAttendance = () => {
   const navigate = useNavigate();
@@ -184,9 +185,9 @@ const CourseAttendance = () => {
   };
 
   const handleExportAttendance = () => {
-    const headers = ['Student ID', 'Name', 'Email', 'Phone', 'Status', 'Check-in Time', 'Notes', 'Excused Reason'];
+    const headers = ['Admission Number', 'Name', 'Email', 'Phone', 'Status', 'Check-in Time', 'Notes', 'Excused Reason'];
     const csvData = courseAttendance.map(record => [
-      record.student?.studentId || '',
+      getAdmissionNumber(record.student, record.course),
       record.student?.user?.name || '',
       record.student?.user?.email || '',
       record.student?.phone || '',

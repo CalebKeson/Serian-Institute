@@ -103,7 +103,7 @@ export const markAttendance = async (req, res, next) => {
 
     // Populate and return
     const populatedAttendance = await Attendance.findById(attendance._id)
-      .populate('student', 'studentId user')
+      .populate('student', 'admissionNumbers user')
       .populate('course', 'courseCode name')
       .populate('markedBy', 'name email');
 
@@ -259,7 +259,7 @@ export const bulkMarkAttendance = async (req, res, next) => {
             },
             { status, checkInTime: status === 'late' ? checkInTime : undefined, notes, excusedReason: status === 'excused' ? excusedReason : undefined, markedBy, markedAt: new Date() },
             { new: true, runValidators: true }
-          ).populate('student', 'studentId user').populate('course', 'courseCode name').populate('markedBy', 'name email');
+          ).populate('student', 'admissionNumbers user').populate('course', 'courseCode name').populate('markedBy', 'name email');
 
           results.successful.push(attendanceRecord);
         } else {
@@ -276,7 +276,7 @@ export const bulkMarkAttendance = async (req, res, next) => {
           });
 
           const populatedAttendance = await Attendance.findById(attendanceRecord._id)
-            .populate('student', 'studentId user')
+            .populate('student', 'admissionNumbers user')
             .populate('course', 'courseCode name')
             .populate('markedBy', 'name email');
 
@@ -464,7 +464,7 @@ export const updateAttendance = async (req, res, next) => {
     const updatedBy = req.user.id;
 
     const attendance = await Attendance.findById(id)
-      .populate('student', 'studentId user')
+      .populate('student', 'admissionNumbers user')
       .populate('course', 'courseCode name');
     
     if (!attendance) {
@@ -488,7 +488,7 @@ export const updateAttendance = async (req, res, next) => {
       },
       { new: true, runValidators: true }
     )
-      .populate('student', 'studentId user')
+      .populate('student', 'admissionNumbers user')
       .populate('course', 'courseCode name')
       .populate('markedBy', 'name email');
 
@@ -1215,7 +1215,7 @@ export const getAttendanceReport = async (req, res, next) => {
     if (status) query.status = status;
 
     const records = await Attendance.find(query)
-      .populate('student', 'studentId user')
+      .populate('student', 'admissionNumbers user')
       .populate('course', 'courseCode name')
       .sort({ date: 1 });
 

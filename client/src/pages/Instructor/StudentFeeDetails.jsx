@@ -4,6 +4,7 @@ import { useParams, useNavigate } from 'react-router';
 import { ArrowLeft, DollarSign, Calendar, CreditCard, User, Mail, Phone } from 'lucide-react';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const StudentFeeDetails = () => {
   const { studentId } = useParams();
@@ -142,7 +143,7 @@ const StudentFeeDetails = () => {
               </div>
               <div>
                 <h2 className="text-xl font-bold text-gray-900">{student?.user?.name}</h2>
-                <p className="text-sm text-gray-500">Student ID: {student?.studentId}</p>
+                <p className="text-sm text-gray-500">Admission No.: {getAdmissionNumber(student)}</p>
                 <div className="flex items-center gap-4 mt-2">
                   <span className="flex items-center gap-1 text-sm text-gray-500">
                     <Mail className="w-3 h-3" /> {student?.user?.email}

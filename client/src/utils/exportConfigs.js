@@ -14,7 +14,7 @@ export const paymentHistoryExportConfig = {
     { header: 'Date', accessor: 'paymentDate', width: 12, type: 'date' },
     { header: 'Receipt #', accessor: 'receiptNumber', width: 12 },
     { header: 'Student Name', accessor: 'studentName', width: 20 },
-    { header: 'Student ID', accessor: 'studentId', width: 15 },
+    { header: 'Admission No.', accessor: 'admissionNumber', width: 15 },
     { header: 'Course Code', accessor: 'courseCode', width: 10 },
     { header: 'Amount (KSh)', accessor: 'amount', width: 12, type: 'currency' },
     { header: 'Payment Method', accessor: 'paymentMethod', width: 12 },
@@ -53,7 +53,6 @@ export const courseFeesExportConfig = {
   
   columns: [
     { header: 'Student Name', accessor: 'studentName', width: 25 },
-    { header: 'Student Number', accessor: 'studentNumber', width: 18 },
     { header: 'Admission Number', accessor: 'admissionNumber', width: 18 },
     { header: 'Phone', accessor: 'phone', width: 15 },
     { header: 'Total Fees (KSh)', accessor: 'totalFees', width: 15, type: 'currency' },
@@ -104,7 +103,7 @@ export const studentFeesExportConfig = {
   
   summaryFields: [
     { label: 'Student Name', value: 'studentName', format: 'text' },
-    { label: 'Student ID', value: 'studentId', format: 'text' },
+    { label: 'Admission No.', value: 'admissionNumber', format: 'text' },
     { label: 'Student Email', value: 'studentEmail', format: 'text' },
     { label: 'Student Phone', value: 'studentPhone', format: 'text' },
     { label: 'Total Fees', value: 'totalFees', format: 'currency' },
@@ -134,7 +133,7 @@ export const feesDashboardExportConfig = {
   columns: [
     { header: 'Date', accessor: 'date', width: 12, type: 'date' },
     { header: 'Student Name', accessor: 'studentName', width: 20 },
-    { header: 'Student ID', accessor: 'studentId', width: 15 },
+    { header: 'Admission No.', accessor: 'admissionNumber', width: 15 },
     { header: 'Course', accessor: 'course', width: 20 },
     { header: 'Course Code', accessor: 'courseCode', width: 10 },
     { header: 'Amount (KSh)', accessor: 'amount', width: 12, type: 'currency' },
@@ -171,12 +170,13 @@ export const outstandingReportExportConfig = {
   
   columns: [
     { header: 'Student Name', accessor: 'studentName', width: 25 },
-    { header: 'Student ID', accessor: 'studentId', width: 18 },
+    { header: 'Admission No.', accessor: 'admissionNumber', width: 18 },
     { header: 'Phone', accessor: 'phone', width: 15 },
     { header: 'Course(s)', accessor: 'course', width: 30 },
     { header: 'Total Fees (KSh)', accessor: 'totalFees', width: 15, type: 'currency' },
     { header: 'Paid (KSh)', accessor: 'totalPaid', width: 15, type: 'currency' },
     { header: 'Balance (KSh)', accessor: 'balance', width: 15, type: 'currency' },
+    { header: 'Owed When Terminated/Discontinued (KSh)', accessor: 'owedWhenEnded', width: 20, type: 'currency' },
     { header: 'Progress', accessor: 'progress', width: 12 }
   ],
   
@@ -244,7 +244,6 @@ export const studentExportConfig = {
   
   columns: [
     { header: 'Student Name', accessor: 'studentName', width: 25 },
-    { header: 'Student ID', accessor: 'studentId', width: 18 },
     { header: 'Admission Number', accessor: 'admissionNumber', width: 20 },
     { header: 'Email', accessor: 'email', width: 30 },
     { header: 'Phone', accessor: 'phone', width: 15 },

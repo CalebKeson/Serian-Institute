@@ -24,6 +24,7 @@ import { useAuthStore } from "../../stores/authStore";
 import ExportButtons from "../../components/Fees/ExportButtons";
 import { studentExportConfig } from "../../utils/exportConfigs";
 import toast from "react-hot-toast";
+import { getAdmissionNumber } from "../../utils/admissionNumber";
 
 const Students = () => {
   const { user } = useAuthStore();
@@ -126,8 +127,7 @@ const Students = () => {
 
       return {
         studentName: student.user?.name || 'N/A',
-        studentId: student.studentId || 'Not assigned',
-        admissionNumber: enrollmentInfo.admissionNumbersDisplay,
+        admissionNumber: getAdmissionNumber(student),
         email: student.user?.email || 'N/A',
         phone: student.phone || 'N/A',
         enrollmentStatus: enrollmentInfo.enrollmentStatus,
@@ -362,7 +362,7 @@ const Students = () => {
             </div>
             <input
               type="text"
-              placeholder="Search students by name, ID, or email..."
+              placeholder="Search students by name, phone, email or admission number..."
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
               className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"

@@ -37,6 +37,7 @@ import GradeTable from '../../components/Grades/GradeTable';
 import GradeStatistics from '../../components/Grades/GradeStatistics';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const StudentProfile = () => {
   const navigate = useNavigate();
@@ -357,11 +358,6 @@ const StudentProfile = () => {
                   {currentStudent?.user?.name}
                 </h2>
                 <div className="flex items-center flex-wrap gap-2 mt-1">
-                  {/* Student ID Badge */}
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                    <Hash className="w-3 h-3 mr-1" />
-                    {currentStudent?.studentId || 'Not assigned'}
-                  </span>
                   <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusConfig.color}`}>
                     <statusConfig.icon className="w-3 h-3 mr-1" />
                     {statusConfig.label}
@@ -532,10 +528,6 @@ const StudentProfile = () => {
                           <statusConfig.icon className="w-4 h-4 mr-1" />
                           {statusConfig.label}
                         </span>
-                        <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-blue-100 text-blue-800">
-                          <Hash className="w-4 h-4 mr-1" />
-                          ID: {currentStudent?.studentId || 'Not assigned'}
-                        </span>
                       </div>
                     </div>
                   </div>
@@ -670,10 +662,10 @@ const StudentProfile = () => {
                 </h3>
                 
                 <div className="space-y-4">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-500">Student ID</span>
-                    <span className="text-sm font-bold text-blue-600 font-mono">
-                      {currentStudent?.studentId || 'Not assigned'}
+                  <div>
+                    <span className="text-sm text-gray-500">Admission No.</span>
+                    <span className="block text-sm font-bold text-blue-600 font-mono">
+                      {getAdmissionNumber(currentStudent)}
                     </span>
                   </div>
                   
@@ -713,12 +705,6 @@ const StudentProfile = () => {
                     <span className="text-sm font-medium text-purple-600">{gpa}</span>
                   </div>
 
-                  <div className="flex justify-between items-center pt-2 border-t border-gray-200">
-                    <span className="text-sm text-gray-500">Admission Numbers</span>
-                    <span className="text-sm font-bold text-purple-600">
-                      {admissionNumbers.length}
-                    </span>
-                  </div>
 
                   <div className="flex justify-between items-center">
                     <span className="text-sm text-gray-500">Total Fees</span>
@@ -849,13 +835,15 @@ const StudentProfile = () => {
               </div>
             </div>
 
-            <EnrollmentTable
-              enrollments={studentEnrollments}
-              loading={enrollmentsLoading}
-              currentUser={user}
-              view="student"
-              onViewCourse={handleViewCourse}
-            />
+            {(enrollmentsLoading || studentEnrollments?.length > 0) && (
+              <EnrollmentTable
+                enrollments={studentEnrollments}
+                loading={enrollmentsLoading}
+                currentUser={user}
+                view="student"
+                onViewCourse={handleViewCourse}
+              />
+            )}
 
             {(!studentEnrollments || studentEnrollments.length === 0) && !enrollmentsLoading && (
               <div className="text-center py-8">

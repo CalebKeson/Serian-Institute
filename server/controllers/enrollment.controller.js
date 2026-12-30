@@ -1,5 +1,7 @@
 // backend/controllers/enrollment.controller.js - COMPLETE VERSION
 
+import StudentFee from '../models/studentFee.model.js';
+import { FEE_STATUS_LABELS, LEFT_REASONS } from '../utils/feeStatus.js';
 import Enrollment from '../models/enrollment.model.js';
 import Course from '../models/course.model.js';
 import Student from '../models/student.model.js';
@@ -8,6 +10,7 @@ import Referral from '../models/referral.model.js';
 import { errorHandler } from '../utils/error.js';
 import mongoose from 'mongoose';
 import NotificationService from '../services/notificationService.js';
+import { getCourseFeeRows } from './course.controller.js';
 import { 
   generateAdmissionNumber, 
   getStudentAdmissionNumbers,
@@ -100,6 +103,11 @@ export const enrollStudent = async (req, res, next) => {
     let isReenrollment = false;
     let admissionNumber;
     const finalEnrollmentDate = enrollmentDate ? new Date(enrollmentDate) : new Date();
+    if (isNaN(finalEnrollmentDate)) {
+      await session.abortTransaction();
+      session.endSession();
+      return next(errorHandler(400, 'Enrollment date is not a valid date'));
+    }
 
     if (existingHistorical) {
       admissionNumber = existingHistorical.admissionNumber;
@@ -109,13 +117,14 @@ export const enrollStudent = async (req, res, next) => {
       existingHistorical.enrollmentDate = finalEnrollmentDate;
       existingHistorical.droppedDate = undefined;
       existingHistorical.completedDate = undefined;
+      existingHistorical.leftReason = undefined;
       existingHistorical.notes = notes || existingHistorical.notes;
       existingHistorical.enrolledBy = enrolledBy;
       
       await existingHistorical.save({ session });
       enrollment = existingHistorical;
     } else {
-      admissionNumber = await generateAdmissionNumber(courseId, session);
+      admissionNumber = await generateAdmissionNumber(courseId, finalEnrollmentDate, session);
       
       const enrolledCount = await Enrollment.countDocuments({
         course: courseId,
@@ -155,8 +164,6 @@ export const enrollStudent = async (req, res, next) => {
       await course.save({ session });
     }
 
-    const StudentFee = (await import('../models/studentFee.model.js')).default;
-    
     let studentFee = await StudentFee.findOne({ student: studentId }).session(session);
     
     if (!studentFee) {
@@ -185,6 +192,9 @@ export const enrollStudent = async (req, res, next) => {
       }
     }
 
+    // Back on the course, so any balance counts again
+    if (isReenrollment) await StudentFee.syncCourse(studentId, courseId, session);
+
     await session.commitTransaction();
     session.endSession();
 
@@ -193,7 +203,7 @@ export const enrollStudent = async (req, res, next) => {
     const populatedEnrollment = await Enrollment.findById(enrollment._id)
       .populate({
         path: 'student',
-        select: 'studentId',
+        select: 'admissionNumbers',
         populate: {
           path: 'user',
           select: 'name email'
@@ -328,7 +338,9 @@ export const removeStudent = async (req, res, next) => {
 
     enrollment.status = 'dropped';
     enrollment.droppedDate = new Date();
+    enrollment.leftReason = 'discontinued';
     await enrollment.save({ session });
+    await StudentFee.syncCourse(studentId, courseId, session);
 
     const course = await Course.findById(courseId).session(session);
     if (course) {
@@ -380,7 +392,7 @@ export const removeStudent = async (req, res, next) => {
     const populatedEnrollment = await Enrollment.findById(enrollment._id)
       .populate({
         path: 'student',
-        select: 'studentId',
+        select: 'admissionNumbers',
         populate: {
           path: 'user',
           select: 'name email'
@@ -502,7 +514,7 @@ export const updateEnrollmentStatus = async (req, res, next) => {
   try {
     session.startTransaction();
     const { id } = req.params;
-    const { status, grade, notes } = req.body;
+    const { status, grade, notes, leftReason } = req.body;
 
     if (!id) {
       await session.abortTransaction();
@@ -528,6 +540,20 @@ export const updateEnrollmentStatus = async (req, res, next) => {
     }
 
     const oldStatus = enrollment.status;
+
+    // Leaving a course, or coming back to it, changes what the student owes
+    const leavingOrReturning = status === 'dropped' || (status && oldStatus === 'dropped');
+    if (leavingOrReturning && req.user.role !== 'admin') {
+      await session.abortTransaction();
+      session.endSession();
+      return next(errorHandler(403, 'Only an admin can mark a student as having left, or enroll them again'));
+    }
+    if (status === 'dropped' && leftReason && !LEFT_REASONS.includes(leftReason)) {
+      await session.abortTransaction();
+      session.endSession();
+      return next(errorHandler(400, 'Choose Terminated or Discontinued'));
+    }
+
     const studentName = enrollment.student?.user?.name || 'A student';
     const courseName = enrollment.course?.name;
     const courseCode = enrollment.course?.courseCode;
@@ -544,8 +570,18 @@ export const updateEnrollmentStatus = async (req, res, next) => {
     } else if (status === 'completed' && oldStatus !== 'completed') {
       enrollment.completedDate = new Date();
     }
+
+    if (status === 'dropped') {
+      enrollment.leftReason = leftReason || enrollment.leftReason || 'discontinued';
+    } else if (status) {
+      enrollment.leftReason = undefined;
+      enrollment.droppedDate = undefined;
+    }
     
     await enrollment.save({ session });
+    if (leavingOrReturning) {
+      await StudentFee.syncCourse(enrollment.student._id, enrollment.course._id, session);
+    }
 
     const course = await Course.findById(enrollment.course._id).session(session);
     
@@ -584,9 +620,9 @@ export const updateEnrollmentStatus = async (req, res, next) => {
             studentMessage: `Congratulations! You have successfully completed ${courseCode} - ${courseName} (Admission Number: ${admissionNumber}). Well done! 🎉`
           },
           dropped: {
-            title: '📉 Course Dropped',
-            action: 'has dropped',
-            studentMessage: `You have been marked as dropped from ${courseCode} - ${courseName} (Admission Number: ${admissionNumber}).`
+            title: `📉 Training ${FEE_STATUS_LABELS[enrollment.leftReason] || 'Discontinued'}`,
+            action: enrollment.leftReason === 'terminated' ? 'has been terminated from' : 'has discontinued',
+            studentMessage: `Your training has been marked as ${enrollment.leftReason || 'discontinued'}: ${courseCode} - ${courseName} (Admission Number: ${admissionNumber}).`
           },
           enrolled: {
             title: '🔄 Student Re-enrolled',
@@ -643,7 +679,7 @@ export const updateEnrollmentStatus = async (req, res, next) => {
     const populatedEnrollment = await Enrollment.findById(enrollment._id)
       .populate({
         path: 'student',
-        select: 'studentId',
+        select: 'admissionNumbers',
         populate: {
           path: 'user',
           select: 'name email'
@@ -727,6 +763,11 @@ export const bulkEnrollStudents = async (req, res, next) => {
     const errors = [];
     const successfulStudents = [];
     const finalEnrollmentDate = enrollmentDate ? new Date(enrollmentDate) : new Date();
+    if (isNaN(finalEnrollmentDate)) {
+      await session.abortTransaction();
+      session.endSession();
+      return next(errorHandler(400, 'Enrollment date is not a valid date'));
+    }
 
     for (const studentId of studentIds) {
       try {
@@ -750,7 +791,7 @@ export const bulkEnrollStudents = async (req, res, next) => {
           continue;
         }
 
-        const admissionNumber = await generateAdmissionNumber(courseId, session);
+        const admissionNumber = await generateAdmissionNumber(courseId, finalEnrollmentDate, session);
 
         const [enrollment] = await Enrollment.create([{
           student: studentId,
@@ -766,8 +807,6 @@ export const bulkEnrollStudents = async (req, res, next) => {
           course.enrolledStudents.push(studentId);
         }
 
-        const StudentFee = (await import('../models/studentFee.model.js')).default;
-        
         let studentFee = await StudentFee.findOne({ student: studentId }).session(session);
         
         if (!studentFee) {
@@ -858,7 +897,7 @@ export const bulkEnrollStudents = async (req, res, next) => {
     const populatedEnrollments = await Enrollment.find({ _id: { $in: enrollments.map(e => e._id) } })
       .populate({
         path: 'student',
-        select: 'studentId',
+        select: 'admissionNumbers',
         populate: {
           path: 'user',
           select: 'name email'
@@ -905,7 +944,7 @@ export const getCourseEnrollments = async (req, res, next) => {
       return next(errorHandler(404, 'Course not found'));
     }
 
-    const statusQuery = status === 'all' ? { $in: ['enrolled', 'completed'] } : status;
+    const statusQuery = status === 'all' ? { $in: ['enrolled', 'completed', 'dropped'] } : status;
     
     const enrollments = await Enrollment.find({ 
       course: courseId, 
@@ -913,7 +952,7 @@ export const getCourseEnrollments = async (req, res, next) => {
     })
       .populate({
         path: 'student',
-        select: 'studentId',
+        select: 'admissionNumbers',
         populate: {
           path: 'user',
           select: 'name email'
@@ -923,6 +962,18 @@ export const getCourseEnrollments = async (req, res, next) => {
       .sort({ enrollmentDate: -1 });
 
     const stats = await getCourseEnrollmentStats(courseId);
+
+    // Staff also see each student's fee, including what those who were
+    // terminated or discontinued still owed at that point
+    const feeRows = ['admin', 'instructor'].includes(req.user.role)
+      ? await getCourseFeeRows(course)
+      : [];
+    const feeByEnrollment = new Map(
+      feeRows.map(({ enrollment, price, paid, balance, unpaidOnLeaving, status }) => [
+        enrollment._id.toString(),
+        { price, paid, balance, unpaidOnLeaving, status }
+      ])
+    );
 
     res.json({
       success: true,
@@ -936,7 +987,10 @@ export const getCourseEnrollments = async (req, res, next) => {
           intakeYear: course.intakeYear
         },
         stats,
-        enrollments,
+        enrollments: enrollments.map(e => ({
+          ...e.toObject(),
+          fee: feeByEnrollment.get(e._id.toString())
+        })),
         count: enrollments.length
       }
     });
@@ -958,7 +1012,7 @@ export const getStudentEnrollments = async (req, res, next) => {
       return next(errorHandler(404, 'Student not found'));
     }
 
-    const statusQuery = status === 'all' ? { $in: ['enrolled', 'completed'] } : status;
+    const statusQuery = status === 'all' ? { $in: ['enrolled', 'completed', 'dropped'] } : status;
     
     const enrollments = await Enrollment.find({ 
       student: studentId,
@@ -984,7 +1038,6 @@ export const getStudentEnrollments = async (req, res, next) => {
           id: student._id,
           name: student.user?.name,
           email: student.user?.email,
-          studentId: student.studentId,
           status: student.status,
           studentCategory: student.studentCategory
         },

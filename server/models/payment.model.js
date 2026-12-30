@@ -67,8 +67,6 @@ const paymentSchema = new mongoose.Schema({
     type: String,
     trim: true,
     required: [true, 'Receipt number is required'],
-    unique: true,
-    sparse: true,
     description: 'Receipt book number (e.g., RCP-001, 2024-001)'
   },
   
@@ -76,9 +74,18 @@ const paymentSchema = new mongoose.Schema({
   transactionId: {
     type: String,
     trim: true,
-    unique: true,
-    sparse: true,
     description: 'M-Pesa transaction ID or bank reference number'
+  },
+  // One payment can cover several students or courses. Each share is its own
+  // record with the same code and receipt: same splitGroup, parts 1, 2, 3...
+  splitGroup: {
+    type: mongoose.Schema.Types.ObjectId,
+    index: true
+  },
+  splitPart: {
+    type: Number,
+    default: 1,
+    min: 1
   },
   paymentReference: {
     type: String,
@@ -122,7 +129,16 @@ const paymentSchema = new mongoose.Schema({
 });
 
 // Indexes
-paymentSchema.index({ receiptNumber: 1 }, { unique: true, sparse: true });
+// The part number is what lets a split payment repeat its code and receipt;
+// anything else that repeats them collides on part 1.
+paymentSchema.index({ receiptNumber: 1, splitPart: 1 }, { unique: true });
+paymentSchema.index(
+  { transactionId: 1, splitPart: 1 },
+  { unique: true, partialFilterExpression: { transactionId: { $type: 'string' } } }
+);
+// The first two replace older one-field indexes, so they are put in place by
+// hand (Payment.syncIndexes()) and not whenever a server happens to start.
+paymentSchema.set('autoIndex', false);
 paymentSchema.index({ payerName: 1 });
 paymentSchema.index({ payerRelationship: 1 });
 paymentSchema.index({ student: 1, course: 1 });
@@ -214,6 +230,7 @@ paymentSchema.statics.getStudentOutstandingBalances = async function(studentId) 
     totalPrice: course.coursePrice,
     totalPaid: course.totalPaid,
     remainingBalance: course.remainingBalance,
+    unpaidOnLeaving: course.unpaidOnLeaving,
     paymentPercentage: course.paymentPercentage,
     status: course.status
   }));
@@ -247,6 +264,7 @@ paymentSchema.statics.getStudentPaymentSummary = async function(studentId) {
       price: course.coursePrice,
       paid: course.totalPaid,
       balance: course.remainingBalance,
+      unpaidOnLeaving: course.unpaidOnLeaving,
       percentage: course.paymentPercentage,
       status: course.status
     }))
@@ -437,7 +455,9 @@ paymentSchema.statics.getPaymentStats = async function(startDate, endDate) {
               paymentMethod: 1,
               transactionId: 1,
               studentName: { $arrayElemAt: ['$userInfo.name', 0] },
-              studentId: { $arrayElemAt: ['$studentInfo.studentId', 0] },
+              student: 1,
+              course: 1,
+              admissionNumbers: { $arrayElemAt: ['$studentInfo.admissionNumbers', 0] },
               courseName: { $arrayElemAt: ['$courseInfo.name', 0] },
               courseCode: { $arrayElemAt: ['$courseInfo.courseCode', 0] }
             }

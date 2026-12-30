@@ -1,4 +1,5 @@
 // src/utils/feeFormatter.js
+import { AlertCircle, CheckCircle, PlusCircle, UserMinus, UserX, XCircle } from 'lucide-react';
 
 /**
  * Format currency amount to KSh
@@ -36,18 +37,51 @@ export const getPaymentStatusBadge = (status) => {
 };
 
 /**
- * Get fee status badge color
- * @param {string} status - Fee status (paid, partial, unpaid, overpaid)
- * @returns {object} Color classes for badge
+ * Fee statuses, worked out by the server for each course:
+ * unpaid, partial, paid, overpaid, or terminated/discontinued for those who left
  */
+export const LEFT_STATUSES = ['terminated', 'discontinued'];
+
+/** What an amount left unpaid by a terminated or discontinued student is called */
+export const getOwedLabel = (status) => `owed when ${status}`;
+
+/**
+ * How many students were terminated or discontinued, and what they owed then.
+ * A student with one course ended and another still going is counted too.
+ * @param {Array} students - Students, each with their courses
+ * @param {string} status - 'terminated' or 'discontinued'
+ */
+export const getOwedByStatus = (students = [], status) => {
+  const ended = students
+    .map(s => (s.courses || []).filter(c => c.status === status))
+    .filter(courses => courses.length);
+  return {
+    count: ended.length,
+    owed: ended.flat().reduce((sum, c) => sum + (c.unpaidOnLeaving || 0), 0)
+  };
+};
+
 export const getFeeStatusBadge = (status) => {
   const statuses = {
-    paid: { color: 'bg-green-100 text-green-800', label: 'Fully Paid', icon: '✅' },
-    partial: { color: 'bg-yellow-100 text-yellow-800', label: 'Partial Payment', icon: '⚠️' },
-    unpaid: { color: 'bg-red-100 text-red-800', label: 'Unpaid', icon: '❌' },
-    overpaid: { color: 'bg-blue-100 text-blue-800', label: 'Overpaid', icon: '💰' }
+    paid: { color: 'bg-green-100 text-green-800', label: 'Cleared', icon: CheckCircle },
+    partial: { color: 'bg-yellow-100 text-yellow-800', label: 'Balance', icon: AlertCircle },
+    unpaid: { color: 'bg-red-100 text-red-800', label: 'Not paid', icon: XCircle },
+    overpaid: { color: 'bg-blue-100 text-blue-800', label: 'Overpaid', icon: PlusCircle },
+    terminated: { color: 'bg-gray-200 text-gray-800', label: 'Terminated', icon: UserX },
+    discontinued: { color: 'bg-gray-100 text-gray-700', label: 'Discontinued', icon: UserMinus }
   };
-  return statuses[status] || { color: 'bg-gray-100 text-gray-800', label: 'Unknown', icon: '❓' };
+  return statuses[status] || { color: 'bg-gray-100 text-gray-800', label: 'Unknown', icon: AlertCircle };
+};
+
+/**
+ * One status for a student across all their courses
+ * @param {Array} courses - Courses with status, paid and balance
+ */
+export const getOverallFeeStatus = (courses = []) => {
+  const current = courses.filter(c => !LEFT_STATUSES.includes(c.status));
+  if (!current.length) return courses.length ? courses[courses.length - 1].status : 'unpaid';
+  if (current.some(c => c.balance > 0)) return current.some(c => c.paid > 0) ? 'partial' : 'unpaid';
+  return current.some(c => c.status === 'overpaid') ? 'overpaid' : 'paid';
 };
 
 /**
@@ -157,9 +191,9 @@ export const getProgressColor = (percentage) => {
  */
 export const getPaymentStatusText = (paid, total) => {
   if (!total || total <= 0) return 'No Fee';
-  if (paid >= total) return 'Fully Paid';
-  if (paid > 0) return 'Partial Payment';
-  return 'Unpaid';
+  if (paid >= total) return 'Cleared';
+  if (paid > 0) return 'Balance';
+  return 'Not paid';
 };
 
 /**

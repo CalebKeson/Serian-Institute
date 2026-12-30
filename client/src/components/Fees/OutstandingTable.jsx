@@ -24,7 +24,7 @@ import {
   ArrowUpRight,
   ArrowDownRight
 } from 'lucide-react';
-import { formatCurrency, getFeeStatusBadge, getProgressColor } from '../../utils/feeFormatter';
+import { LEFT_STATUSES, formatCurrency, getOwedLabel, getFeeStatusBadge, getProgressColor } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
 
 const OutstandingTable = ({
@@ -58,17 +58,22 @@ const OutstandingTable = ({
         const searchLower = searchTerm.toLowerCase();
         const matchesSearch = 
           student.studentName?.toLowerCase().includes(searchLower) ||
-          student.studentNumber?.toLowerCase().includes(searchLower) ||
+          student.admissionNumber?.toLowerCase().includes(searchLower) ||
           student.email?.toLowerCase().includes(searchLower) ||
           student.phone?.toLowerCase().includes(searchLower);
         if (!matchesSearch) return false;
       }
 
-      // Status filter
-      if (statusFilter !== 'all') {
-        if (statusFilter === 'unpaid' && student.totalPaid > 0) return false;
-        if (statusFilter === 'partial' && (student.totalPaid === 0 || student.totalBalance === 0)) return false;
-        if (statusFilter === 'paid' && student.totalBalance > 0) return false;
+      // Status filter. What someone owed when they were terminated or
+      // discontinued is not outstanding, so they show only when asked for.
+      if (statusFilter === 'all') {
+        if (!student.totalBalance) return false;
+      } else {
+        // Someone may have one course ended and another still going
+        const matches = LEFT_STATUSES.includes(statusFilter)
+          ? student.courses?.some(c => c.status === statusFilter)
+          : student.status === statusFilter;
+        if (!matches) return false;
       }
 
       // Minimum balance filter
@@ -106,9 +111,9 @@ const OutstandingTable = ({
     totalOutstanding: filteredStudents.reduce((sum, s) => sum + s.totalBalance, 0),
     totalFees: filteredStudents.reduce((sum, s) => sum + s.totalFees, 0),
     totalPaid: filteredStudents.reduce((sum, s) => sum + s.totalPaid, 0),
-    unpaidCount: filteredStudents.filter(s => s.totalPaid === 0).length,
-    partialCount: filteredStudents.filter(s => s.totalPaid > 0 && s.totalBalance > 0).length,
-    paidCount: filteredStudents.filter(s => s.totalBalance === 0).length
+    unpaidCount: filteredStudents.filter(s => s.status === 'unpaid').length,
+    partialCount: filteredStudents.filter(s => s.status === 'partial').length,
+    paidCount: filteredStudents.filter(s => ['paid', 'overpaid'].includes(s.status)).length
   };
 
   const handleSort = (key) => {
@@ -131,17 +136,18 @@ const OutstandingTable = ({
       onExport(filteredStudents);
     } else {
       // Default export as CSV
-      const headers = ['Student ID', 'Student Name', 'Email', 'Phone', 'Total Fees', 'Paid', 'Balance', 'Percentage', 'Status'];
+      const headers = ['Admission Number', 'Student Name', 'Email', 'Phone', 'Total Fees', 'Paid', 'Balance', 'Owed When Terminated/Discontinued', 'Percentage', 'Status'];
       const csvData = filteredStudents.map(s => [
-        s.studentNumber,
+        s.admissionNumber,
         s.studentName,
         s.email,
         s.phone,
         s.totalFees,
         s.totalPaid,
         s.totalBalance,
+        s.unpaidOnLeaving || 0,
         `${s.paymentPercentage}%`,
-        s.totalBalance === 0 ? 'Fully Paid' : s.totalPaid > 0 ? 'Partial' : 'Unpaid'
+        getFeeStatusBadge(s.status).label
       ]);
 
       const csvContent = [headers, ...csvData]
@@ -167,19 +173,9 @@ const OutstandingTable = ({
     } else {
       // Default navigation to record payment page
       const params = new URLSearchParams();
-      params.append('studentId', student.studentId || student.studentNumber);
+      params.append('studentId', student.studentId);
       navigate(`/fees/record-payment?${params.toString()}`);
     }
-  };
-
-  const getStatusBadge = (student) => {
-    if (student.totalBalance === 0) {
-      return { color: 'bg-green-100 text-green-800', icon: CheckCircle, label: 'Fully Paid' };
-    }
-    if (student.totalPaid > 0) {
-      return { color: 'bg-yellow-100 text-yellow-800', icon: AlertTriangle, label: 'Partial' };
-    }
-    return { color: 'bg-red-100 text-red-800', icon: XCircle, label: 'Unpaid' };
   };
 
   if (loading) {
@@ -204,7 +200,7 @@ const OutstandingTable = ({
     return (
       <div className="space-y-3">
         {filteredStudents.slice(0, 5).map((student) => {
-          const status = getStatusBadge(student);
+          const status = getFeeStatusBadge(student.status);
           const StatusIcon = status.icon;
           
           return (
@@ -221,7 +217,7 @@ const OutstandingTable = ({
                 </div>
                 <div>
                   <p className="text-sm font-medium text-gray-900">{student.studentName}</p>
-                  <p className="text-xs text-gray-500">{student.studentNumber}</p>
+                  <p className="text-xs text-gray-500">{student.admissionNumber}</p>
                 </div>
               </div>
               <div className="text-right">
@@ -283,7 +279,7 @@ const OutstandingTable = ({
             </p>
           </div>
           <div className="bg-white rounded-lg p-2 text-center">
-            <p className="text-xs text-gray-500">Unpaid</p>
+            <p className="text-xs text-gray-500">Not paid</p>
             <p className="text-lg font-bold text-red-600">{summary.unpaidCount}</p>
           </div>
           <div className="bg-white rounded-lg p-2 text-center">
@@ -315,10 +311,11 @@ const OutstandingTable = ({
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
             >
-              <option value="all">All Statuses</option>
-              <option value="unpaid">Unpaid Only</option>
-              <option value="partial">Partial Payment</option>
-              <option value="paid">Fully Paid</option>
+              <option value="all">All with a balance</option>
+              <option value="unpaid">Not paid</option>
+              <option value="partial">Balance</option>
+              <option value="terminated">Terminated</option>
+              <option value="discontinued">Discontinued</option>
             </select>
 
             {/* Min Balance Filter */}
@@ -426,7 +423,7 @@ const OutstandingTable = ({
           <tbody className="bg-white divide-y divide-gray-200">
             {filteredStudents.length > 0 ? (
               filteredStudents.map((student) => {
-                const status = getStatusBadge(student);
+                const status = getFeeStatusBadge(student.status);
                 const StatusIcon = status.icon;
                 const isExpanded = expandedRows.includes(student.studentId);
                 const progressColor = getProgressColor(student.paymentPercentage);
@@ -450,7 +447,7 @@ const OutstandingTable = ({
                               {student.studentName}
                             </div>
                             <div className="text-xs text-gray-500">
-                              {student.studentNumber}
+                              {student.admissionNumber}
                             </div>
                           </div>
                         </div>
@@ -473,6 +470,11 @@ const OutstandingTable = ({
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-bold text-orange-600">
                         {formatCurrency(student.totalBalance)}
+                        {student.courses?.filter(c => c.unpaidOnLeaving > 0).map(c => (
+                          <p key={c.courseId} className="text-xs font-normal text-gray-500">
+                            {formatCurrency(c.unpaidOnLeaving)} {getOwedLabel(c.status)}
+                          </p>
+                        ))}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex items-center justify-center space-x-2">
@@ -539,7 +541,7 @@ const OutstandingTable = ({
                             <h4 className="text-sm font-medium text-gray-700">Course-wise Breakdown</h4>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                               {student.courses.map((course, idx) => {
-                                const courseStatus = course.balance === 0 ? 'paid' : course.paid > 0 ? 'partial' : 'unpaid';
+                                const courseStatus = course.status;
                                 const courseStatusBadge = getFeeStatusBadge(courseStatus);
                                 
                                 return (
@@ -565,6 +567,11 @@ const OutstandingTable = ({
                                       <div>
                                         <p className="text-gray-500">Balance</p>
                                         <p className="font-medium text-orange-600">{formatCurrency(course.balance)}</p>
+                                        {course.unpaidOnLeaving > 0 && (
+                                          <p className="text-gray-500">
+                                            {formatCurrency(course.unpaidOnLeaving)} {getOwedLabel(course.status)}
+                                          </p>
+                                        )}
                                       </div>
                                     </div>
                                   </div>
