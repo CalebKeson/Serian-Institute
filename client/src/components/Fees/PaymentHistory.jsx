@@ -52,8 +52,7 @@ const PaymentHistory = () => {
     fetchPayments,
     filters,
     setFilters,
-    pagination,
-    setPage
+    resetFilters
   } = usePaymentStore();
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -78,27 +77,26 @@ const PaymentHistory = () => {
 
   // Update summary when payments change
   useEffect(() => {
-    if (allPayments.length > 0) {
-      const totalAmount = allPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
-      const totalTransactions = allPayments.length;
-      const averageAmount = totalTransactions > 0 ? totalAmount / totalTransactions : 0;
-      const mpesaCount = allPayments.filter(p => p.paymentMethod === 'mpesa').length;
-      const bankCount = allPayments.filter(p => p.paymentMethod === 'cooperative_bank' || p.paymentMethod === 'family_bank').length;
-      const cashCount = allPayments.filter(p => p.paymentMethod === 'cash').length;
-      
-      setExportSummary({
-        totalTransactions,
-        totalAmount,
-        averageAmount,
-        mpesaCount,
-        bankCount,
-        cashCount
-      });
-    }
+    const totalAmount = allPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+    const totalTransactions = allPayments.length;
+    const averageAmount = totalTransactions > 0 ? totalAmount / totalTransactions : 0;
+    const mpesaCount = allPayments.filter(p => p.paymentMethod === 'mpesa').length;
+    const bankCount = allPayments.filter(p => p.paymentMethod === 'cooperative_bank' || p.paymentMethod === 'family_bank').length;
+    const cashCount = allPayments.filter(p => p.paymentMethod === 'cash').length;
+    
+    setExportSummary({
+      totalTransactions,
+      totalAmount,
+      averageAmount,
+      mpesaCount,
+      bankCount,
+      cashCount
+    });
   }, [allPayments]);
 
-  // Load data on mount
+  // Load every payment, without a student or filter left by another page
   useEffect(() => {
+    resetFilters();
     loadData();
   }, []);
 
@@ -145,7 +143,7 @@ const PaymentHistory = () => {
   const clearDateRange = () => {
     setDateRange({ startDate: '', endDate: '' });
     setShowDatePicker(false);
-    fetchPayments({ limit: 1000 });
+    fetchPayments({ startDate: '', endDate: '', limit: 1000 });
   };
 
   const handleRefresh = async () => {
@@ -288,8 +286,14 @@ const PaymentHistory = () => {
     toast.success('Filters cleared');
   };
 
-  const activeFilterCount = Object.values(filters).filter(v => v && v !== '' && v !== 1).length +
-    (dateRange.startDate ? 1 : 0) + (dateRange.endDate ? 1 : 0);
+  const activeFilterCount = [
+    filters.paymentMethod,
+    filters.paymentFor,
+    filters.status !== 'completed',
+    filters.startDate,
+    filters.endDate,
+    filters.search
+  ].filter(Boolean).length;
 
   // Debug logs
   console.log('📋 PaymentHistory - Export Data Summary:', {
@@ -363,7 +367,7 @@ const PaymentHistory = () => {
           </div>
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
             <div className="flex items-center justify-between">
-              <div><p className="text-sm text-gray-600 mb-1">Average Transaction</p><p className="text-2xl font-bold text-blue-600">{formatCurrency(exportSummary.averageAmount)}</p></div>
+              <div><p className="text-sm text-gray-600 mb-1">Average Transaction</p><p className="text-2xl font-bold text-blue-600">{formatCurrency(Math.round(exportSummary.averageAmount))}</p></div>
               <div className="p-3 bg-blue-100 rounded-lg"><TrendingUp className="w-6 h-6 text-blue-600" /></div>
             </div>
           </div>

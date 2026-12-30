@@ -78,10 +78,12 @@ const FeeReports = () => {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const {
+    payments,
     paymentStats,
     outstandingReport,
-    collectionReport,
     loading,
+    fetchPayments,
+    resetFilters,
     fetchPaymentStats,
     fetchOutstandingReport,
     fetchCollectionReport,
@@ -117,10 +119,10 @@ const FeeReports = () => {
     fullyPaidStudents: 0
   });
 
-  // Load reports on mount - only load outstanding report by default
+  // Load again whenever another report or period is chosen
   useEffect(() => {
     loadReports();
-  }, []);
+  }, [reportType, dateRange]);
 
   // Update export summaries when data loads
   useEffect(() => {
@@ -167,6 +169,9 @@ const FeeReports = () => {
       // For collection report, only fetch if we have valid date range
       if (reportType === 'collection') {
         const { startDate, endDate } = getDateRangeParams();
+        // Every payment in the period, without filters left by another page
+        resetFilters();
+        await fetchPayments({ startDate, endDate, limit: 1000 });
         
         // Only fetch collection report if we have valid dates or custom range
         if (dateRange === 'custom' && startDate && endDate) {
@@ -256,7 +261,6 @@ const FeeReports = () => {
       setCustomStartDate('');
       setCustomEndDate('');
     }
-    loadReports();
   };
 
   const handleDateRangeChange = (range) => {
@@ -265,13 +269,10 @@ const FeeReports = () => {
       setCustomStartDate('');
       setCustomEndDate('');
       setShowDatePicker(false);
-      // Reload with all data
-      loadReports();
     } else if (range === 'custom') {
       setShowDatePicker(true);
     } else {
       setShowDatePicker(false);
-      loadReports();
     }
   };
 
@@ -289,7 +290,6 @@ const FeeReports = () => {
     setCustomEndDate('');
     setDateRange('all');
     setShowDatePicker(false);
-    loadReports();
   };
 
   const handleExport = async (format, options) => {
@@ -355,11 +355,8 @@ const FeeReports = () => {
   const dailyTrendData = prepareDailyTrendData(paymentStats?.byDay);
   const monthlyTrendData = prepareMonthlyTrendData(paymentStats?.byMonth);
 
-  // Get recent payments from paymentStats
-  const recentPayments = paymentStats?.recentPayments || [];
-
   // Prepare export data for Collection Report
-  const collectionExportData = recentPayments.map(payment => ({
+  const collectionExportData = payments.map(payment => ({
     date: new Date(payment.paymentDate).toLocaleDateString(),
     studentName: payment.studentName || payment.student?.user?.name || 'N/A',
     admissionNumber: getPaymentAdmissionNumber(payment),
@@ -369,7 +366,7 @@ const FeeReports = () => {
     payerName: payment.payerName || 'N/A',
     receiptNumber: payment.receiptNumber || 'N/A',
     reference: payment.transactionId || payment.paymentReference || 'N/A'
-  })) || [];
+  }));
 
   // Prepare export data for Outstanding Report
   const outstandingExportData = outstandingReport?.students
@@ -404,7 +401,7 @@ const FeeReports = () => {
   };
 
   const dateRangeOptions = [
-    { value: 'all', label: 'All Time (Stats Only)' },
+    { value: 'all', label: 'All Time' },
     { value: 'today', label: 'Today' },
     { value: 'week', label: 'Last 7 Days' },
     { value: 'month', label: 'Last 30 Days' },
@@ -593,15 +590,6 @@ const FeeReports = () => {
               </div>
             )}
           </div>
-
-          {dateRange === 'all' && reportType !== 'outstanding' && (
-            <div className="mt-3 p-2 bg-blue-50 border border-blue-200 rounded-lg">
-              <p className="text-sm text-blue-700 flex items-center">
-                <AlertCircle className="w-4 h-4 mr-2" />
-                Showing <strong>summary statistics</strong> only. Select a date range to see detailed collection data.
-              </p>
-            </div>
-          )}
         </div>
 
         {/* Summary Section - Collection Report */}
@@ -904,7 +892,7 @@ const FeeReports = () => {
         )}
 
         {/* Payments List - Below Charts */}
-        {reportType === 'collection' && recentPayments.length > 0 && (
+        {reportType === 'collection' && payments.length > 0 && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-6">
             <button
               onClick={() => toggleSection('payments')}
@@ -913,7 +901,7 @@ const FeeReports = () => {
               <div className="flex items-center space-x-2">
                 <FileText className="w-5 h-5 text-green-600" />
                 <span className="font-medium text-gray-900">Payment Records</span>
-                <span className="ml-2 text-sm text-gray-500">({recentPayments.length} records)</span>
+                <span className="ml-2 text-sm text-gray-500">({payments.length} records)</span>
               </div>
               {expandedSections.payments ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
             </button>
@@ -921,7 +909,7 @@ const FeeReports = () => {
             {expandedSections.payments && (
               <div className="p-6">
                 <PaymentHistoryTable
-                  payments={recentPayments}
+                  payments={payments}
                   loading={loading}
                   showActions={false}
                   showCourseInfo={true}

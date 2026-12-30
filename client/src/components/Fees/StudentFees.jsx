@@ -170,6 +170,7 @@ const StudentFees = () => {
   }, [currentStudent]);
 
   const loadStudentData = async () => {
+    usePaymentStore.getState().resetFilters();
     await Promise.all([
       fetchStudentWithEnrollments(studentId),
       fetchStudentFeeSummary(studentId),

@@ -47,6 +47,7 @@ export const getIncomeTransactions = async (req, res, next) => {
 
     const sort = {};
     sort[sortBy] = sortOrder === 'desc' ? -1 : 1;
+    sort._id = -1; // keeps records of the same day in one order across pages
 
     const transactions = await IncomeTransaction.find(query)
       .populate('incomeSource', 'name type')
@@ -73,6 +74,7 @@ export const getIncomeTransactions = async (req, res, next) => {
         $group: {
           _id: null,
           totalAmount: { $sum: '$amount' },
+          allocatedAmount: { $sum: '$allocatedAmount' },
           totalTransactions: { $sum: 1 },
           averageAmount: { $avg: '$amount' },
           bySourceType: {
@@ -111,6 +113,7 @@ export const getIncomeTransactions = async (req, res, next) => {
       },
       summary: {
         totalAmount: summary[0]?.totalAmount || 0,
+        allocatedAmount: summary[0]?.allocatedAmount || 0,
         totalTransactions: summary[0]?.totalTransactions || 0,
         averageAmount: summary[0]?.averageAmount || 0,
         bySourceType
