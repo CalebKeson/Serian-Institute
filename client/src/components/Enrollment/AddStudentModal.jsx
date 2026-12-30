@@ -3,10 +3,10 @@ import React, { useState } from 'react';
 import { X, Search, UserPlus, Hash, Users } from 'lucide-react';
 import { getAdmissionNumber } from '../../utils/admissionNumber';
 import { formatCurrency, isAgreedFeeReady } from '../../utils/feeFormatter';
+import { OLD_RECORD_NOTE, OUTCOMES, hasIntakePassed, isPastRecord, today } from '../../utils/pastRecords';
 import AgreedFeeFields from '../Fees/AgreedFeeFields';
 
-// Today's date where the user is, as a date field wants it (2026-12-30)
-const today = () => new Date().toLocaleDateString('en-CA');
+const fieldClass = 'w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500';
 
 const StudentLine = ({ student }) => (
   <div className="flex items-center min-w-0">
@@ -34,26 +34,38 @@ const AddStudentModal = ({
 }) => {
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [notes, setNotes] = useState('');
-  const [enrollmentDate, setEnrollmentDate] = useState(today);
+  // For an earlier intake the date has to be chosen, as its year goes in the admission number
+  const isEarlierIntake = hasIntakePassed(course);
+  const [enrollmentDate, setEnrollmentDate] = useState(isEarlierIntake ? '' : today);
+  // 'training', or how their time on the course ended
+  const isCourseOver = course.status === 'completed';
+  const [outcome, setOutcome] = useState(isCourseOver ? 'completed' : 'training');
+  const [endDate, setEndDate] = useState('');
   const [hasAgreedFee, setHasAgreedFee] = useState(false);
   const [agreedFee, setAgreedFee] = useState('');
   const [feeReason, setFeeReason] = useState('');
 
   // The number carries the year they enrolled, not the year they were entered
-  const year = enrollmentDate.slice(0, 4);
+  const year = enrollmentDate.slice(0, 4) || course.intakeYear;
+  const isOver = outcome !== 'training';
+  const isFull = !isOver && course.enrolledCount >= course.maxStudents;
+  const isDateValid = enrollmentDate && enrollmentDate <= today();
+  const isEndDateValid = !isOver || (endDate && endDate >= enrollmentDate && endDate <= today());
   const hasSearch = searchTerm.trim().length > 0;
 
   const handleEnroll = () => {
     onEnrollStudent(selectedStudent._id, notes, {
       // Enrolling today keeps the exact time, so only another date is sent
       ...(enrollmentDate !== today() && { enrollmentDate }),
+      ...(isOver && { ...OUTCOMES[outcome].data, endDate }),
       ...(hasAgreedFee && { agreedFee: Number(agreedFee), feeReason })
     });
   };
 
   const handleChangeStudent = () => {
     setSelectedStudent(null);
-    // An agreed fee belongs to one student, so it must not carry over
+    // What was entered belongs to one student, so it must not carry over
+    setEndDate('');
     setHasAgreedFee(false);
     setAgreedFee('');
     setFeeReason('');
@@ -166,11 +178,58 @@ const AddStudentModal = ({
                   value={enrollmentDate}
                   max={today()}
                   onChange={(e) => setEnrollmentDate(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                  className={fieldClass}
                 />
                 <p className="mt-1 text-xs text-gray-500">
-                  For someone who joined earlier, choose the day they joined.
+                  {isPastRecord(enrollmentDate)
+                    ? OLD_RECORD_NOTE
+                    : 'For someone who joined earlier, choose the day they joined.'}
                 </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="outcome" className="block text-sm font-medium text-gray-700 mb-2">
+                    Training
+                  </label>
+                  <select
+                    id="outcome"
+                    value={outcome}
+                    onChange={(e) => setOutcome(e.target.value)}
+                    className={`${fieldClass} bg-white`}
+                  >
+                    {!isCourseOver && <option value="training">Still training</option>}
+                    {Object.entries(OUTCOMES).map(([value, { label }]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </div>
+                {isOver && (
+                  <div>
+                    <label htmlFor="endDate" className="block text-sm font-medium text-gray-700 mb-2">
+                      {OUTCOMES[outcome].dateLabel}
+                    </label>
+                    <input
+                      type="date"
+                      id="endDate"
+                      value={endDate}
+                      min={enrollmentDate}
+                      max={today()}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className={fieldClass}
+                    />
+                  </div>
+                )}
+                {isOver && endDate && !isEndDateValid && (
+                  <p className="sm:col-span-2 -mt-2 text-xs text-red-600">
+                    Choose a day between the enrollment date and today.
+                  </p>
+                )}
+                {isFull && (
+                  <p className="sm:col-span-2 -mt-2 text-xs text-red-600">
+                    This course is full, so only someone whose training is over can be added.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -248,7 +307,7 @@ const AddStudentModal = ({
             type="button"
             onClick={handleEnroll}
             disabled={
-              !selectedStudent || !enrollmentDate || loading ||
+              !selectedStudent || !isDateValid || !isEndDateValid || isFull || loading ||
               (hasAgreedFee && !isAgreedFeeReady(agreedFee, feeReason))
             }
             className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed"

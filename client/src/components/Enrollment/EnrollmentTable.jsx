@@ -8,6 +8,7 @@ import {
   XCircle,
   Clock,
   UserMinus,
+  CalendarDays,
   RefreshCw,
   Wallet
 } from 'lucide-react';
@@ -18,6 +19,7 @@ const EnrollmentTable = ({
   loading, 
   onUpdateEnrollment,
   onChangeFee,
+  onEndTraining,
   currentUser,
   view = 'course',
   onViewCourse
@@ -182,10 +184,16 @@ const EnrollmentTable = ({
     );
   };
 
-  const handleStatusChange = async (enrollment, newStatus, leftReason) => {
+  // The page asks for the date first
+  const endTraining = (enrollment, outcome) => {
+    setShowActionsMenu(null);
+    onEndTraining(enrollment, outcome);
+  };
+
+  const handleStatusChange = async (enrollment, newStatus) => {
     setActionLoading(true);
     try {
-      await onUpdateEnrollment(enrollment._id, { status: newStatus, leftReason });
+      await onUpdateEnrollment(enrollment._id, { status: newStatus });
       setShowActionsMenu(null);
     } finally {
       setActionLoading(false);
@@ -361,6 +369,11 @@ const EnrollmentTable = ({
 
                 <td className="px-4 py-3 whitespace-nowrap">
                   {getStatusBadge(enrollment)}
+                  {(enrollment.completedDate || enrollment.droppedDate) && (
+                    <p className="mt-1 text-xs text-gray-500">
+                      {formatDate(enrollment.completedDate || enrollment.droppedDate)}
+                    </p>
+                  )}
                 </td>
 
                 {showFees && (
@@ -412,7 +425,7 @@ const EnrollmentTable = ({
                 <button
                   onClick={() => {
                     const enrollment = enrollments.find(e => e._id === showActionsMenu);
-                    if (enrollment) handleStatusChange(enrollment, 'completed');
+                    if (enrollment) endTraining(enrollment, 'completed');
                   }}
                   disabled={actionLoading}
                   className="flex items-center w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50"
@@ -426,7 +439,7 @@ const EnrollmentTable = ({
                     <button
                       onClick={() => {
                         const enrollment = enrollments.find(e => e._id === showActionsMenu);
-                        if (enrollment) handleStatusChange(enrollment, 'dropped', 'discontinued');
+                        if (enrollment) endTraining(enrollment, 'discontinued');
                       }}
                       disabled={actionLoading}
                       className="flex items-center w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50"
@@ -438,7 +451,7 @@ const EnrollmentTable = ({
                     <button
                       onClick={() => {
                         const enrollment = enrollments.find(e => e._id === showActionsMenu);
-                        if (enrollment) handleStatusChange(enrollment, 'dropped', 'terminated');
+                        if (enrollment) endTraining(enrollment, 'terminated');
                       }}
                       disabled={actionLoading}
                       className="flex items-center w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50"
@@ -463,6 +476,20 @@ const EnrollmentTable = ({
               >
                 <Wallet className="w-4 h-4 mr-3 text-purple-500 flex-shrink-0" />
                 <span>Change fee</span>
+              </button>
+            )}
+
+            {canEnroll && ['completed', 'dropped'].includes(enrollments.find(e => e._id === showActionsMenu)?.status) && (
+              <button
+                onClick={() => {
+                  const enrollment = enrollments.find(e => e._id === showActionsMenu);
+                  endTraining(enrollment, enrollment.status === 'completed' ? 'completed' : enrollment.leftReason || 'discontinued');
+                }}
+                className="flex items-center w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+                role="menuitem"
+              >
+                <CalendarDays className="w-4 h-4 mr-3 text-gray-500 flex-shrink-0" />
+                <span>Change date</span>
               </button>
             )}
 

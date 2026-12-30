@@ -7,7 +7,7 @@ import {
 } from '../../utils/feeFormatter';
 import { studentAPI } from '../../services/studentAPI';
 import { paymentAPI } from '../../services/paymentAPI';
-import { getAdmissionNumber } from '../../utils/admissionNumber';
+import { getAdmissionNumber, getJoinedOn } from '../../utils/admissionNumber';
 
 const StudentFeeDetails = () => {
   const { studentId } = useParams();
@@ -75,8 +75,7 @@ const StudentFeeDetails = () => {
   }
   
   const courses = fees.courses;
-  // The day they joined their first course, not the day they were added to the system
-  const joinedOn = (student.admissionNumbers || []).map(e => e.enrollmentDate).filter(Boolean).sort()[0];
+  const joinedOn = getJoinedOn(student);
   
   return (
     <>

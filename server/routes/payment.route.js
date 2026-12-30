@@ -6,6 +6,7 @@ import {
   updatePayment,
   deletePayment,
   getStudentFeeSummary,
+  getMyFees,
   getPaymentStats,
   exportPayments
 } from '../controllers/payment.controller.js';
@@ -21,6 +22,7 @@ router.post('/', instructorAuth, recordPayment);
 router.get('/', instructorAuth, getPayments);
 router.get('/stats', adminAuth, getPaymentStats);
 router.get('/export', adminAuth, exportPayments);
+router.get('/my-fees', getMyFees); // before /:id
 router.get('/:id', getPayment);
 router.put('/:id', adminAuth, updatePayment);
 router.delete('/:id', adminAuth, deletePayment);

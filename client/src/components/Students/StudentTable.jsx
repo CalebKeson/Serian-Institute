@@ -19,8 +19,7 @@ import {
   ChevronUp,
   MoreVertical
 } from 'lucide-react';
-import { useEnrollmentStore } from '../../stores/enrollmentStore';
-import { getAdmissionNumber } from '../../utils/admissionNumber';
+import { getAdmissionNumber, getJoinedOn, getTrainingStatus } from '../../utils/admissionNumber';
 
 const StudentTable = ({ 
   students, 
@@ -30,8 +29,6 @@ const StudentTable = ({
   onDelete,
   currentUser 
 }) => {
-  const { fetchStudentEnrollments } = useEnrollmentStore();
-  const [studentAdmissionData, setStudentAdmissionData] = useState({});
   const [expandedRows, setExpandedRows] = useState({});
   const [isMobile, setIsMobile] = useState(false);
 
@@ -44,51 +41,6 @@ const StudentTable = ({
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
-
-  // Fetch admission numbers for each student
-  useEffect(() => {
-    const fetchAdmissionNumbers = async () => {
-      const admissionMap = {};
-      for (const student of students) {
-        try {
-          const result = await fetchStudentEnrollments(student._id, 'enrolled');
-          
-          if (result && result.length > 0) {
-            const admissionNumbers = result
-              .filter(e => e.admissionNumber)
-              .map(e => e.admissionNumber);
-            
-            admissionMap[student._id] = {
-              hasEnrollments: admissionNumbers.length > 0,
-              admissionNumbers: admissionNumbers,
-              displayText: admissionNumbers.length > 0 ? 'Enrolled' : 'Not Enrolled',
-              displayNumbers: admissionNumbers.join(', ')
-            };
-          } else {
-            admissionMap[student._id] = {
-              hasEnrollments: false,
-              admissionNumbers: [],
-              displayText: 'Not Enrolled',
-              displayNumbers: 'None'
-            };
-          }
-        } catch (error) {
-          console.error('Error fetching student enrollments:', error);
-          admissionMap[student._id] = {
-            hasEnrollments: false,
-            admissionNumbers: [],
-            displayText: 'Not Enrolled',
-            displayNumbers: 'None'
-          };
-        }
-      }
-      setStudentAdmissionData(admissionMap);
-    };
-
-    if (students.length > 0) {
-      fetchAdmissionNumbers();
-    }
-  }, [students, fetchStudentEnrollments]);
 
   const getStatusBadge = (status) => {
     const statusConfig = {
@@ -109,20 +61,19 @@ const StudentTable = ({
     );
   };
 
-  const getEnrollmentStatusBadge = (admissionData) => {
-    if (!admissionData || !admissionData.hasEnrollments) {
-      return (
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">
-          <AlertCircle className="w-3 h-3 mr-1" />
-          Not Enrolled
-        </span>
-      );
-    }
+  const getEnrollmentStatusBadge = (student) => {
+    const label = getTrainingStatus(student);
+    const [color, Icon] = {
+      Enrolled: ['bg-green-100 text-green-800', GraduationCap],
+      Completed: ['bg-blue-100 text-blue-800', CheckCircle],
+      Terminated: ['bg-red-100 text-red-800', XCircle],
+      Discontinued: ['bg-orange-100 text-orange-800', XCircle]
+    }[label] || ['bg-gray-100 text-gray-600', AlertCircle];
 
     return (
-      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
-        <GraduationCap className="w-3 h-3 mr-1" />
-        Enrolled
+      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${color}`}>
+        <Icon className="w-3 h-3 mr-1" />
+        {label}
       </span>
     );
   };
@@ -202,13 +153,6 @@ const StudentTable = ({
           </thead>
           <tbody className="bg-white divide-y divide-gray-200">
             {students.map((student) => {
-              const admissionData = studentAdmissionData[student._id] || {
-                hasEnrollments: false,
-                admissionNumbers: [],
-                displayText: 'Not Enrolled',
-                displayNumbers: 'None'
-              };
-
               return (
                 <tr key={student._id} className="hover:bg-gray-50 transition-colors">
                   {/* Student Name & Avatar */}
@@ -243,7 +187,7 @@ const StudentTable = ({
                   <td className="px-4 py-3 whitespace-nowrap">
                     <div className="flex items-center text-sm text-gray-600">
                       <Calendar className="w-3.5 h-3.5 mr-1.5 text-gray-400" />
-                      {formatDate(student.enrollmentDate)}
+                      {formatDate(getJoinedOn(student))}
                     </div>
                   </td>
 
@@ -264,7 +208,7 @@ const StudentTable = ({
 
                   {/* Enrollment Status */}
                   <td className="px-4 py-3 whitespace-nowrap">
-                    {getEnrollmentStatusBadge(admissionData)}
+                    {getEnrollmentStatusBadge(student)}
                   </td>
 
                   {/* Status */}
@@ -293,7 +237,7 @@ const StudentTable = ({
                             <Edit className="w-4 h-4" />
                           </button>
                           
-                          {!admissionData.hasEnrollments ? (
+                          {!student.admissionNumbers?.length ? (
                             <button
                               onClick={() => onDelete(student)}
                               className="p-1.5 text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg transition-colors"
@@ -324,12 +268,6 @@ const StudentTable = ({
       {/* Mobile View - Card Layout */}
       <div className="md:hidden space-y-3">
         {students.map((student) => {
-          const admissionData = studentAdmissionData[student._id] || {
-            hasEnrollments: false,
-            admissionNumbers: [],
-            displayText: 'Not Enrolled',
-            displayNumbers: 'None'
-          };
           const isExpanded = expandedRows[student._id];
 
           return (
@@ -355,7 +293,7 @@ const StudentTable = ({
                   </div>
                 </div>
                 <div className="flex items-center space-x-2">
-                  {getEnrollmentStatusBadge(admissionData)}
+                  {getEnrollmentStatusBadge(student)}
                   {isExpanded ? (
                     <ChevronUp className="w-4 h-4 text-gray-400" />
                   ) : (
@@ -384,7 +322,7 @@ const StudentTable = ({
                   {/* Enrollment Date */}
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-gray-500">Enrolled:</span>
-                    <span className="text-sm text-gray-700">{formatDate(student.enrollmentDate)}</span>
+                    <span className="text-sm text-gray-700">{formatDate(getJoinedOn(student))}</span>
                   </div>
                   
                   
@@ -414,7 +352,7 @@ const StudentTable = ({
                           Edit
                         </button>
                         
-                        {!admissionData.hasEnrollments ? (
+                        {!student.admissionNumbers?.length ? (
                           <button
                             onClick={() => onDelete(student)}
                             className="flex-1 px-3 py-2 text-sm font-medium text-red-700 bg-red-50 rounded-lg hover:bg-red-100 transition-colors flex items-center justify-center"

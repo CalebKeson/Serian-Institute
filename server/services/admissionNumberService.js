@@ -106,7 +106,7 @@ export const getStudentAdmissionNumbers = async (studentId) => {
   const enrollments = await Enrollment.find({ student: studentId })
     .sort({ enrollmentDate: 1 })
     .populate('course', 'courseCode name')
-    .select('admissionNumber course status enrollmentDate completedDate');
+    .select('admissionNumber course status leftReason enrollmentDate completedDate');
 
   return enrollments.map(enrollment => ({
     admissionNumber: enrollment.admissionNumber,
@@ -114,6 +114,7 @@ export const getStudentAdmissionNumbers = async (studentId) => {
     courseCode: enrollment.course?.courseCode,
     courseName: enrollment.course?.name,
     status: enrollment.status,
+    leftReason: enrollment.leftReason,
     enrollmentDate: enrollment.enrollmentDate,
     completedAt: enrollment.completedDate
   }));

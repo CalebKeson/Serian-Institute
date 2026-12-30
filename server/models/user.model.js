@@ -12,8 +12,8 @@ const userSchema = new mongoose.Schema(
     },
     email: {
       type: String,
-      required: [true, "Please add an email"],
-      unique: true,
+      // A past student's email may not be known. Without one they cannot log in.
+      required: [function () { return this.role !== "student"; }, "Please add an email"],
       lowercase: true,
       match: [
         /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/,
@@ -77,6 +77,12 @@ const userSchema = new mongoose.Schema(
   {
     timestamps: true,
   }
+);
+
+// No two people share an email, but any number can have none
+userSchema.index(
+  { email: 1 },
+  { unique: true, partialFilterExpression: { email: { $type: "string" } } }
 );
 
 // Encrypt password before save

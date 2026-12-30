@@ -10,6 +10,7 @@ import Referral from '../models/referral.model.js';
 import { errorHandler } from '../utils/error.js';
 import mongoose from 'mongoose';
 import NotificationService from '../services/notificationService.js';
+import { isPastRecord, readPastDate } from '../utils/pastRecords.js';
 import { getCourseFeeRows } from './course.controller.js';
 import { 
   generateAdmissionNumber, 
@@ -19,7 +20,9 @@ import {
   validateAdmissionNumber
 } from '../services/admissionNumberService.js';
 
-// @desc    Enroll student in course (with historical date support and referral tracking)
+// @desc    Enroll student in course (with historical date support and referral tracking).
+//          Someone whose training is over is added in one go: send `status`
+//          (completed or dropped), `leftReason` if dropped, and `endDate`.
 // @route   POST /api/enrollments
 export const enrollStudent = async (req, res, next) => {
   const session = await mongoose.startSession();
@@ -32,7 +35,10 @@ export const enrollStudent = async (req, res, next) => {
       notes, 
       enrollmentDate,
       referralCode,
-      agreedFee
+      agreedFee,
+      status = 'enrolled',
+      leftReason,
+      endDate
     } = req.body;
     const enrolledBy = req.user._id;
 
@@ -49,6 +55,35 @@ export const enrollStudent = async (req, res, next) => {
       session.endSession();
       return next(errorHandler(400, agreed.error));
     }
+
+    const refuse = async (message) => {
+      await session.abortTransaction();
+      session.endSession();
+      return next(errorHandler(400, message));
+    };
+
+    if (!['enrolled', 'completed', 'dropped'].includes(status)) {
+      return refuse('Choose whether the student is still training, completed, terminated or discontinued');
+    }
+    if (status === 'dropped' && !LEFT_REASONS.includes(leftReason)) {
+      return refuse('Choose Terminated or Discontinued');
+    }
+    const joined = readPastDate(enrollmentDate, 'Enrollment date');
+    if (joined.error) return refuse(joined.error);
+    const finalEnrollmentDate = joined.date;
+
+    const isOver = status !== 'enrolled';
+    if (isOver && !endDate) return refuse('Enter the date the training ended');
+    const ended = isOver
+      ? readPastDate(endDate, 'The end date', { notBefore: finalEnrollmentDate, notBeforeLabel: 'the enrollment date' })
+      : {};
+    if (ended.error) return refuse(ended.error);
+    const outcome = {
+      status,
+      completedDate: status === 'completed' ? ended.date : undefined,
+      droppedDate: status === 'dropped' ? ended.date : undefined,
+      leftReason: status === 'dropped' ? leftReason : undefined
+    };
 
     const student = await Student.findById(studentId)
       .populate('user', 'name email')
@@ -70,10 +105,11 @@ export const enrollStudent = async (req, res, next) => {
       return next(errorHandler(404, 'Course not found'));
     }
 
-    if (course.status !== 'active') {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Cannot enroll in inactive course'));
+    if (course.status === 'completed' && !isOver) {
+      return refuse('This course is completed. Say whether the student completed it, was terminated or discontinued');
+    }
+    if (!['active', 'completed'].includes(course.status)) {
+      return refuse('Cannot enroll in inactive course');
     }
 
     const existingEnrollment = await Enrollment.findOne({
@@ -111,22 +147,13 @@ export const enrollStudent = async (req, res, next) => {
     let enrollment;
     let isReenrollment = false;
     let admissionNumber;
-    const finalEnrollmentDate = enrollmentDate ? new Date(enrollmentDate) : new Date();
-    if (isNaN(finalEnrollmentDate)) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Enrollment date is not a valid date'));
-    }
 
     if (existingHistorical) {
       admissionNumber = existingHistorical.admissionNumber;
       isReenrollment = true;
       
-      existingHistorical.status = 'enrolled';
+      existingHistorical.set(outcome);
       existingHistorical.enrollmentDate = finalEnrollmentDate;
-      existingHistorical.droppedDate = undefined;
-      existingHistorical.completedDate = undefined;
-      existingHistorical.leftReason = undefined;
       existingHistorical.notes = notes || existingHistorical.notes;
       existingHistorical.enrolledBy = enrolledBy;
       
@@ -141,7 +168,7 @@ export const enrollStudent = async (req, res, next) => {
       }).session(session);
 
       const maxStudents = course.maxStudents || 20;
-      if (enrolledCount >= maxStudents) {
+      if (!isOver && enrolledCount >= maxStudents) {
         await session.abortTransaction();
         session.endSession();
         return next(errorHandler(400, `Course is full. Maximum capacity is ${maxStudents} students`));
@@ -152,7 +179,7 @@ export const enrollStudent = async (req, res, next) => {
         course: courseId,
         enrolledBy,
         notes,
-        status: 'enrolled',
+        ...outcome,
         enrollmentDate: finalEnrollmentDate,
         admissionNumber
       }], { session });
@@ -168,7 +195,7 @@ export const enrollStudent = async (req, res, next) => {
       id && id.toString() === studentId.toString()
     );
     
-    if (!studentExists) {
+    if (!studentExists && !isOver) {
       course.enrolledStudents.push(studentId);
       await course.save({ session });
     }
@@ -201,8 +228,8 @@ export const enrollStudent = async (req, res, next) => {
       }
     }
 
-    // Back on the course, so any balance counts again
-    if (isReenrollment) await StudentFee.syncCourse(studentId, courseId, session);
+    // Back on the course, or already gone, changes what counts as owed
+    if (isReenrollment || status === 'dropped') await StudentFee.syncCourse(studentId, courseId, session);
     if (agreed) await StudentFee.setCourseFee(studentId, courseId, agreed, enrolledBy, session);
 
     await session.commitTransaction();
@@ -224,7 +251,8 @@ export const enrollStudent = async (req, res, next) => {
       .populate('course', 'courseCode name maxStudents instructor price intakeMonth intakeYear')
       .populate('enrolledBy', 'name email');
 
-    try {
+    // Entering an old record tells nobody
+    if (!isPastRecord(finalEnrollmentDate)) try {
       const studentName = student.user?.name || 'A student';
       const courseName = course.name;
       const courseCode = course.courseCode;
@@ -565,7 +593,7 @@ export const updateEnrollmentStatus = async (req, res, next) => {
   try {
     session.startTransaction();
     const { id } = req.params;
-    const { status, grade, notes, leftReason } = req.body;
+    const { status, grade, notes, leftReason, endDate } = req.body;
 
     if (!id) {
       await session.abortTransaction();
@@ -612,14 +640,24 @@ export const updateEnrollmentStatus = async (req, res, next) => {
     const studentUserId = enrollment.student?.user?._id;
     const admissionNumber = enrollment.admissionNumber;
     
+    // The day the training ended. Sent again for one already over, it corrects the date
+    const isOver = status === 'dropped' || status === 'completed';
+    const ended = isOver && (status !== oldStatus || endDate)
+      ? readPastDate(endDate, 'The end date', { notBefore: enrollment.enrollmentDate, notBeforeLabel: 'the enrollment date' })
+      : {};
+    if (ended.error) {
+      await session.abortTransaction();
+      session.endSession();
+      return next(errorHandler(400, ended.error));
+    }
+
     if (status) enrollment.status = status;
     if (grade !== undefined) enrollment.grade = grade;
     if (notes !== undefined) enrollment.notes = notes;
     
-    if (status === 'dropped' && oldStatus !== 'dropped') {
-      enrollment.droppedDate = new Date();
-    } else if (status === 'completed' && oldStatus !== 'completed') {
-      enrollment.completedDate = new Date();
+    if (ended.date) {
+      enrollment.droppedDate = status === 'dropped' ? ended.date : undefined;
+      enrollment.completedDate = status === 'completed' ? ended.date : undefined;
     }
 
     if (status === 'dropped') {
@@ -627,6 +665,7 @@ export const updateEnrollmentStatus = async (req, res, next) => {
     } else if (status) {
       enrollment.leftReason = undefined;
       enrollment.droppedDate = undefined;
+      if (status === 'enrolled') enrollment.completedDate = undefined;
     }
     
     await enrollment.save({ session });
@@ -663,7 +702,7 @@ export const updateEnrollmentStatus = async (req, res, next) => {
     session.endSession();
 
     try {
-      if (status && status !== oldStatus) {
+      if (status && status !== oldStatus && !isPastRecord(ended.date)) {
         const statusMessages = {
           completed: {
             title: '✅ Course Completed',

@@ -345,6 +345,12 @@ const Sidebar = () => {
   // 6. FINANCIAL MANAGEMENT - Admin only (ALWAYS EXPANDED)
   const financialNavigation = [
     {
+      name: "My Fees",
+      href: "/my-fees",
+      icon: Wallet,
+      roles: ["student"],
+    },
+    {
       name: "Fee Management",
       icon: DollarSign,
       roles: ["admin", "receptionist"],
