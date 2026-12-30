@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { courseAPI } from '../services/courseAPI';
 import toast from 'react-hot-toast';
 
+const EMPTY_TOTALS = { courses: 0, active: 0, enrolled: 0, capacity: 0, courseTypes: [] };
+
 export const useCourseStore = create((set, get) => ({
   // State
   courses: [],
@@ -25,6 +27,9 @@ export const useCourseStore = create((set, get) => ({
   },
 
   // Payment-related state
+  // Totals across every course, not just the page being shown
+  totals: EMPTY_TOTALS,
+
   coursePaymentSummary: null,
   courseStudentsPaymentStatus: [],
   studentCoursePayments: null,
@@ -51,6 +56,7 @@ export const useCourseStore = create((set, get) => ({
           results: 0,
           limit: limit
         },
+        totals: response.data.totals || EMPTY_TOTALS,
         searchTerm: search,
         filters: filters,
         loading: false
@@ -126,18 +132,8 @@ export const useCourseStore = create((set, get) => ({
     }
   },
 
-  // Create course with manual course code validation
   createCourse: async (courseData) => {
     set({ loading: true, error: null });
-    
-    // Validate course code format
-    const courseCodeRegex = /^[A-Z]{3,4}$/;
-    if (!courseCodeRegex.test(courseData.courseCode?.toUpperCase())) {
-      const errorMessage = 'Course code must be 3-4 uppercase letters (e.g., CNA, DRV, PLB, ELC, COM)';
-      set({ error: errorMessage, loading: false });
-      toast.error(errorMessage);
-      return { success: false, message: errorMessage };
-    }
     
     try {
       const response = await courseAPI.createCourse(courseData);
@@ -168,17 +164,6 @@ export const useCourseStore = create((set, get) => ({
 
   updateCourse: async (id, courseData) => {
     set({ loading: true, error: null });
-    
-    // Validate course code format if being updated
-    if (courseData.courseCode) {
-      const courseCodeRegex = /^[A-Z]{3,4}$/;
-      if (!courseCodeRegex.test(courseData.courseCode.toUpperCase())) {
-        const errorMessage = 'Course code must be 3-4 uppercase letters (e.g., CNA, DRV, PLB, ELC, COM)';
-        set({ error: errorMessage, loading: false });
-        toast.error(errorMessage);
-        return { success: false, message: errorMessage };
-      }
-    }
     
     try {
       const response = await courseAPI.updateCourse(id, courseData);
@@ -412,12 +397,6 @@ export const useCourseStore = create((set, get) => ({
     set({ currentCourse: null });
   },
 
-  // Validate course code uniqueness
-  validateCourseCode: async (courseCode, excludeId = null) => {
-    const result = await courseAPI.validateCourseCode(courseCode, excludeId);
-    return result;
-  },
-
   resetCourseStore: () => {
     set({
       courses: [],
@@ -438,6 +417,7 @@ export const useCourseStore = create((set, get) => ({
         results: 0,
         limit: 10
       },
+      totals: EMPTY_TOTALS,
       coursePaymentSummary: null,
       courseStudentsPaymentStatus: [],
       studentCoursePayments: null,

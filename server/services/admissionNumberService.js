@@ -46,7 +46,7 @@ export const parseAdmissionNumber = (admissionNumber) => {
  */
 export const validateAdmissionNumber = async (admissionNumber, checkExists = false) => {
   try {
-    const formatRegex = /^[A-Z]{3,4}\/\d{3}\/\d{2}$/;
+    const formatRegex = /^[A-Z]{2,4}\/\d{3}\/\d{2}$/;
     if (!formatRegex.test(admissionNumber)) {
       return {
         isValid: false,
@@ -92,43 +92,33 @@ export const validateAdmissionNumber = async (admissionNumber, checkExists = fal
 };
 
 /**
- * Generate a sequential admission number for a student enrolling in a course
- * Format: {courseCode}/{sequentialNumber}/{year}
- * Example: CNA/001/26
- * 
+ * Next admission number for a course, such as PLB/001/26.
+ * Counts by course code and year, so every intake and level of a course shares
+ * one sequence. Continues from the highest number issued, including students who
+ * have since dropped, so a number is never reused.
+ *
  * @param {string} courseId - The ID of the course
+ * @param {ClientSession} session - The enrolment's transaction, so students
+ *   enrolled together each get their own number
  * @returns {Promise<string>} - Generated admission number
  */
-export const generateAdmissionNumber = async (courseId) => {
-  try {
-    const course = await Course.findById(courseId);
-    if (!course) {
-      throw new Error('Course not found');
-    }
-
-    const courseCode = course.courseCode;
-    const currentYear = new Date().getFullYear().toString().slice(-2);
-    
-    // Count existing enrollments (including completed and graduated for historical continuity)
-    const enrolledCount = await Enrollment.countDocuments({
-      course: courseId,
-      status: { $in: ['enrolled', 'completed', 'graduated'] }
-    });
-    
-    const sequentialNumber = String(enrolledCount + 1).padStart(3, '0');
-    const admissionNumber = formatAdmissionNumber(courseCode, sequentialNumber, currentYear);
-    
-    const existing = await Enrollment.findOne({ admissionNumber });
-    if (existing) {
-      console.warn(`Duplicate admission number detected: ${admissionNumber}. Retrying...`);
-      return await generateAdmissionNumber(courseId);
-    }
-    
-    return admissionNumber;
-  } catch (error) {
-    console.error('Error generating admission number:', error);
-    throw error;
+export const generateAdmissionNumber = async (courseId, session = null) => {
+  const course = await Course.findById(courseId).session(session);
+  if (!course) {
+    throw new Error('Course not found');
   }
+
+  const year = new Date().getFullYear();
+  const yearShort = String(year).slice(-2);
+  const latest = await Enrollment.findOne({
+    admissionNumber: { $regex: `^${course.courseCode}/\\d{3}/${yearShort}$` }
+  })
+    .sort({ admissionNumber: -1 })
+    .select('admissionNumber')
+    .session(session);
+
+  const next = latest ? parseAdmissionNumber(latest.admissionNumber).sequenceNumber + 1 : 1;
+  return formatAdmissionNumber(course.courseCode, next, year);
 };
 
 /**

@@ -114,7 +114,7 @@ const Sidebar = () => {
     if (user?.role === 'instructor') {
       const fetchInstructorData = async () => {
         try {
-          const response = await api.get('/courses?instructor=true');
+          const response = await api.get('/courses?instructor=true&limit=1000');
           const courses = response.data.data || [];
           setMyCoursesCount(courses.length);
           

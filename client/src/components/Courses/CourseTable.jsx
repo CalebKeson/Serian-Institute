@@ -1,4 +1,4 @@
-// src/components/Courses/CourseTable.jsx - UPDATED WITH CNA
+// src/components/Courses/CourseTable.jsx
 import React from "react";
 import {
   BookOpen,
@@ -12,14 +12,10 @@ import {
   BadgeCheck,
   XCircle,
   Clock,
-  Car,
-  Droplets,
-  Zap,
-  Cpu,
-  Award,
-  HeartPulse // ADD THIS for CNA
+  Award
 } from "lucide-react";
 import { useNavigate } from "react-router";
+import { getCourseTypeStyle } from "../../utils/courseTypes";
 
 const CourseTable = ({
   courses,
@@ -30,42 +26,6 @@ const CourseTable = ({
   currentUser,
 }) => {
   const navigate = useNavigate();
-
-  // UPDATED: Added CNA to course type icons
-  const getCourseTypeIcon = (courseType) => {
-    const icons = {
-      driving: Car,
-      plumbing: Droplets,
-      electrical: Zap,
-      computer: Cpu,
-      cna: HeartPulse // ADDED
-    };
-    return icons[courseType] || BookOpen;
-  };
-
-  // UPDATED: Added CNA to course type labels
-  const getCourseTypeLabel = (courseType) => {
-    const labels = {
-      driving: "Driving",
-      plumbing: "Plumbing",
-      electrical: "Electrical",
-      computer: "Computer",
-      cna: "Nursing Assistant" // ADDED
-    };
-    return labels[courseType] || courseType;
-  };
-
-  // UPDATED: Added CNA to course type colors
-  const getCourseTypeColor = (courseType) => {
-    const colors = {
-      driving: "bg-red-100 text-red-600",
-      plumbing: "bg-blue-100 text-blue-600",
-      electrical: "bg-yellow-100 text-yellow-600",
-      computer: "bg-purple-100 text-purple-600",
-      cna: "bg-pink-100 text-pink-600" // ADDED
-    };
-    return colors[courseType] || "bg-gray-100 text-gray-600";
-  };
 
   const getStatusBadge = (status) => {
     const statusConfig = {
@@ -180,43 +140,43 @@ const CourseTable = ({
   }
 
   return (
-    <div className="overflow-hidden shadow ring-1 ring-black ring-opacity-5 rounded-lg">
+    <div className="overflow-x-auto shadow ring-1 ring-black ring-opacity-5 rounded-lg">
       <table className="min-w-full divide-y divide-gray-300">
         <thead className="bg-blue-50">
           <tr>
             <th
               scope="col"
-              className="px-6 py-3 text-left text-xs font-medium text-blue-900 uppercase tracking-wider"
+              className="px-4 py-3 text-left text-xs font-medium text-blue-900 uppercase tracking-wider"
             >
               Course
             </th>
             <th
               scope="col"
-              className="px-6 py-3 text-left text-xs font-medium text-blue-900 uppercase tracking-wider"
+              className="px-4 py-3 text-left text-xs font-medium text-blue-900 uppercase tracking-wider"
             >
               Details
             </th>
             <th
               scope="col"
-              className="px-6 py-3 text-left text-xs font-medium text-blue-900 uppercase tracking-wider"
+              className="px-4 py-3 text-left text-xs font-medium text-blue-900 uppercase tracking-wider"
             >
               Schedule
             </th>
             <th
               scope="col"
-              className="px-6 py-3 text-left text-xs font-medium text-blue-900 uppercase tracking-wider"
+              className="px-4 py-3 text-left text-xs font-medium text-blue-900 uppercase tracking-wider"
             >
               Enrollment
             </th>
             <th
               scope="col"
-              className="px-6 py-3 text-left text-xs font-medium text-blue-900 uppercase tracking-wider"
+              className="px-4 py-3 text-left text-xs font-medium text-blue-900 uppercase tracking-wider"
             >
               Status
             </th>
             <th
               scope="col"
-              className="px-6 py-3 text-right text-xs font-medium text-blue-900 uppercase tracking-wider"
+              className="px-4 py-3 text-right text-xs font-medium text-blue-900 uppercase tracking-wider"
             >
               Actions
             </th>
@@ -224,15 +184,16 @@ const CourseTable = ({
         </thead>
         <tbody className="bg-white divide-y divide-gray-200">
           {courses.map((course) => {
-            const CourseTypeIcon = getCourseTypeIcon(course.courseType);
-            const typeColorClass = getCourseTypeColor(course.courseType);
+            const { icon: CourseTypeIcon, badge: typeColorClass } = getCourseTypeStyle(
+              course.courseType,
+            );
 
             return (
               <tr
                 key={course._id}
                 className="hover:bg-gray-50 transition-colors"
               >
-                <td className="px-6 py-4 whitespace-nowrap">
+                <td className="px-4 py-4 whitespace-nowrap">
                   <div className="flex items-center">
                     <div
                       className={`h-10 w-10 flex-shrink-0 rounded-lg flex items-center justify-center ${typeColorClass}`}
@@ -243,25 +204,22 @@ const CourseTable = ({
                       <div className="text-sm font-medium text-gray-900">
                         {course.courseCode}
                       </div>
-                      <div className="text-sm text-gray-500">{course.name}</div>
+                      <div className="text-sm text-gray-500 whitespace-normal min-w-40">{course.name}</div>
                       <div className="text-xs text-gray-400 flex items-center mt-1">
                         <Building className="w-3 h-3 mr-1" />
-                        {getCourseTypeLabel(course.courseType)}
+                        {course.courseType}
                       </div>
                     </div>
                   </div>
                 </td>
-                <td className="px-6 py-4">
+                <td className="px-4 py-4 whitespace-nowrap">
                   <div className="text-sm text-gray-900">{course.duration}</div>
                   <div className="text-sm text-gray-500 flex items-center mt-1">
                     <Calendar className="w-4 h-4 mr-2 text-blue-500" />
                     {formatIntakeDate(course)}
                   </div>
-                  <div className="text-xs text-gray-400 mt-1">
-                    Batch: {course.batchNumber}
-                  </div>
                 </td>
-                <td className="px-6 py-4">
+                <td className="px-4 py-4 whitespace-nowrap">
                   <div className="text-sm text-gray-900 flex items-center">
                     <User className="w-4 h-4 mr-2 text-blue-500" />
                     {course.instructor?.name || "Unassigned"}
@@ -270,17 +228,26 @@ const CourseTable = ({
                     <Clock className="w-4 h-4 mr-2 text-blue-500" />
                     {course.schedule?.time || "Not scheduled"}
                   </div>
-                  <div className="text-xs text-gray-400 mt-1">
+                  <div
+                    className="text-xs text-gray-400 mt-1 truncate max-w-40"
+                    title={course.schedule?.days?.join(", ")}
+                  >
                     {course.schedule?.days?.join(", ") || "No days set"}
                   </div>
+                  <div
+                    className="text-xs text-gray-400 mt-1 truncate max-w-40"
+                    title={course.schedule?.room}
+                  >
+                    {course.schedule?.room || "No place set"}
+                  </div>
                 </td>
-                <td className="px-6 py-4 whitespace-nowrap">
+                <td className="px-4 py-4 whitespace-nowrap">
                   {getEnrollmentBadge(course)}
                 </td>
-                <td className="px-6 py-4 whitespace-nowrap">
+                <td className="px-4 py-4 whitespace-nowrap">
                   {getStatusBadge(course.status)}
                 </td>
-                <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                <td className="px-4 py-4 whitespace-nowrap text-right text-sm font-medium">
                   <div className="flex justify-end space-x-2">
                     <button
                       onClick={() => onView(course)}

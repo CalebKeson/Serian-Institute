@@ -95,7 +95,7 @@ const shortCourse = (parent, variant, items) => ({
   variantType: 'short',
   variant,
   duration: '2 months',
-  certification: 'NITA',
+  certification: 'Institutional',
   terms: ['Month 1', 'Month 2'],
   feeLines: [
     fee('Tuition', 5000, 5000),

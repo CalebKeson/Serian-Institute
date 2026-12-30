@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { ArrowLeft } from "lucide-react";
 import toast from "react-hot-toast";
 import FeeLinesEditor from "../../components/CourseList/FeeLinesEditor";
+import { FormSkeleton } from "../../components/CourseList/LoadingSkeletons";
 import OptionSelect from "../../components/CourseList/OptionSelect";
 import { courseListAPI, getErrorMessage } from "../../services/courseListAPI";
 import { formatCurrency } from "../../utils/feeFormatter";
@@ -161,31 +162,40 @@ const CourseListEditor = () => {
     }
   };
 
-  const backLink = (
-    <Link
-      to="/course-list"
-      className="inline-flex items-center text-sm text-gray-600 hover:text-gray-900 mb-4"
-    >
-      <ArrowLeft className="w-4 h-4 mr-1" /> Back to course list
-    </Link>
+  const pageHeader = (
+    <>
+      <Link
+        to="/course-list"
+        className="inline-flex items-center text-sm text-gray-600 hover:text-gray-900 mb-4"
+      >
+        <ArrowLeft className="w-4 h-4 mr-1" /> Back to course list
+      </Link>
+      <h1 className="text-3xl font-bold text-gray-900 mb-6">
+        {id ? "Edit course" : "Add a course to the list"}
+      </h1>
+    </>
   );
 
-  if (loading) return <p className="text-gray-500">Loading...</p>;
+  if (loading) {
+    return (
+      <>
+        {pageHeader}
+        <FormSkeleton sections={[8, 4]} />
+      </>
+    );
+  }
   if (loadError) {
     return (
       <>
-        {backLink}
+        {pageHeader}
         <p className="text-gray-700">{loadError}</p>
       </>
     );
   }
 
   return (
-    <div className="max-w-4xl">
-      {backLink}
-      <h1 className="text-3xl font-bold text-gray-900 mb-6">
-        {id ? "Edit course" : "Add a course to the list"}
-      </h1>
+    <>
+      {pageHeader}
 
       <form onSubmit={handleSubmit}>
         <Section title="Course">
@@ -444,7 +454,7 @@ const CourseListEditor = () => {
           </button>
         </div>
       </form>
-    </div>
+    </>
   );
 };
 
