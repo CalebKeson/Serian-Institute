@@ -115,7 +115,7 @@ export const enrollStudent = async (req, res, next) => {
       await existingHistorical.save({ session });
       enrollment = existingHistorical;
     } else {
-      admissionNumber = await generateAdmissionNumber(courseId);
+      admissionNumber = await generateAdmissionNumber(courseId, session);
       
       const enrolledCount = await Enrollment.countDocuments({
         course: courseId,
@@ -199,7 +199,7 @@ export const enrollStudent = async (req, res, next) => {
           select: 'name email'
         }
       })
-      .populate('course', 'courseCode name maxStudents instructor price batchYear batchNumber')
+      .populate('course', 'courseCode name maxStudents instructor price intakeMonth intakeYear')
       .populate('enrolledBy', 'name email');
 
     try {
@@ -210,7 +210,7 @@ export const enrollStudent = async (req, res, next) => {
 
       await NotificationService.createForRole('admin', {
         title: isReenrollment ? '🔄 Student Re-enrolled' : '🎓 New Course Enrollment',
-        message: `${studentName} has been ${isReenrollment ? 're-enrolled' : 'enrolled'} in ${courseCode} - ${courseName} (${course.batchYear} Batch ${course.batchNumber}). Admission Number: ${admissionNumber}. Course fee: KSh ${coursePrice?.toLocaleString() || '0'}`,
+        message: `${studentName} has been ${isReenrollment ? 're-enrolled' : 'enrolled'} in ${courseCode} - ${courseName} (${course.intakeMonth} ${course.intakeYear}). Admission Number: ${admissionNumber}. Course fee: KSh ${coursePrice?.toLocaleString() || '0'}`,
         type: 'course',
         actionUrl: `/courses/${courseId}/enrollments`
       });
@@ -219,7 +219,7 @@ export const enrollStudent = async (req, res, next) => {
         await NotificationService.createNotification({
           recipientId: course.instructor._id,
           title: '👨‍🎓 New Student Enrolled',
-          message: `${studentName} has enrolled in your course: ${courseCode} - ${courseName} (${course.batchYear} Batch ${course.batchNumber}). Admission Number: ${admissionNumber}`,
+          message: `${studentName} has enrolled in your course: ${courseCode} - ${courseName} (${course.intakeMonth} ${course.intakeYear}). Admission Number: ${admissionNumber}`,
           type: 'course',
           actionUrl: `/courses/${courseId}/enrollments`
         });
@@ -227,8 +227,8 @@ export const enrollStudent = async (req, res, next) => {
 
       if (student.user && student.user._id) {
         const welcomeMessage = isReenrollment 
-          ? `You have been successfully re-enrolled in ${courseCode} - ${courseName} (${course.batchYear} Batch ${course.batchNumber}). Your Admission Number is: ${admissionNumber}. Welcome back! Course fee: KSh ${coursePrice?.toLocaleString() || '0'}`
-          : `You have been successfully enrolled in ${courseCode} - ${courseName} (${course.batchYear} Batch ${course.batchNumber}). Your Admission Number is: ${admissionNumber}. Your journey begins ${course.intakeMonth} ${course.intakeYear}. Course fee: KSh ${coursePrice?.toLocaleString() || '0'}`;
+          ? `You have been successfully re-enrolled in ${courseCode} - ${courseName} (${course.intakeMonth} ${course.intakeYear}). Your Admission Number is: ${admissionNumber}. Welcome back! Course fee: KSh ${coursePrice?.toLocaleString() || '0'}`
+          : `You have been successfully enrolled in ${courseCode} - ${courseName} (${course.intakeMonth} ${course.intakeYear}). Your Admission Number is: ${admissionNumber}. Your journey begins ${course.intakeMonth} ${course.intakeYear}. Course fee: KSh ${coursePrice?.toLocaleString() || '0'}`;
 
         await NotificationService.createNotification({
           recipientId: student.user._id,
@@ -243,7 +243,7 @@ export const enrollStudent = async (req, res, next) => {
     }
 
     const updatedStudentFee = await StudentFee.findOne({ student: studentId })
-      .populate('courses.course', 'courseCode name price batchYear batchNumber');
+      .populate('courses.course', 'courseCode name price intakeMonth intakeYear');
 
     res.status(201).json({
       success: true,
@@ -750,7 +750,7 @@ export const bulkEnrollStudents = async (req, res, next) => {
           continue;
         }
 
-        const admissionNumber = await generateAdmissionNumber(courseId);
+        const admissionNumber = await generateAdmissionNumber(courseId, session);
 
         const [enrollment] = await Enrollment.create([{
           student: studentId,
@@ -823,7 +823,7 @@ export const bulkEnrollStudents = async (req, res, next) => {
 
         await NotificationService.createForRole('admin', {
           title: '📚 Bulk Enrollment Completed',
-          message: `${enrollments.length} students have been enrolled in ${courseCode} - ${courseName} (${course.batchYear} Batch ${course.batchNumber}) by ${req.user.name || 'a staff member'}.`,
+          message: `${enrollments.length} students have been enrolled in ${courseCode} - ${courseName} (${course.intakeMonth} ${course.intakeYear}) by ${req.user.name || 'a staff member'}.`,
           type: 'course',
           actionUrl: `/courses/${courseId}/enrollments`
         });
@@ -832,7 +832,7 @@ export const bulkEnrollStudents = async (req, res, next) => {
           await NotificationService.createNotification({
             recipientId: course.instructor._id,
             title: '👥 Multiple Students Enrolled',
-            message: `${enrollments.length} new students have been enrolled in your course: ${courseCode} - ${courseName} (${course.batchYear} Batch ${course.batchNumber}).`,
+            message: `${enrollments.length} new students have been enrolled in your course: ${courseCode} - ${courseName} (${course.intakeMonth} ${course.intakeYear}).`,
             type: 'course',
             actionUrl: `/courses/${courseId}/enrollments`
           });
@@ -844,7 +844,7 @@ export const bulkEnrollStudents = async (req, res, next) => {
             await NotificationService.createNotification({
               recipientId: studentUser._id,
               title: '🎉 Welcome to the Course!',
-              message: `You have been enrolled in ${courseCode} - ${courseName} (${course.batchYear} Batch ${course.batchNumber}). Your Admission Number is: ${student.admissionNumber}. Your journey begins ${course.intakeMonth} ${course.intakeYear}.`,
+              message: `You have been enrolled in ${courseCode} - ${courseName} (${course.intakeMonth} ${course.intakeYear}). Your Admission Number is: ${student.admissionNumber}. Your journey begins ${course.intakeMonth} ${course.intakeYear}.`,
               type: 'course',
               actionUrl: `/courses/${courseId}`
             });
@@ -864,7 +864,7 @@ export const bulkEnrollStudents = async (req, res, next) => {
           select: 'name email'
         }
       })
-      .populate('course', 'courseCode name batchYear batchNumber');
+      .populate('course', 'courseCode name intakeMonth intakeYear');
 
     res.status(201).json({
       success: true,
@@ -932,8 +932,8 @@ export const getCourseEnrollments = async (req, res, next) => {
           code: course.courseCode,
           name: course.name,
           maxStudents: course.maxStudents,
-          batchYear: course.batchYear,
-          batchNumber: course.batchNumber
+          intakeMonth: course.intakeMonth,
+          intakeYear: course.intakeYear
         },
         stats,
         enrollments,
@@ -966,7 +966,7 @@ export const getStudentEnrollments = async (req, res, next) => {
     })
       .populate({
         path: 'course',
-        select: 'courseCode name instructor schedule price duration batchYear batchNumber',
+        select: 'courseCode name instructor schedule price duration intakeMonth intakeYear',
         populate: {
           path: 'instructor',
           select: 'name email'
@@ -1056,8 +1056,8 @@ export const getEnrollmentStats = async (req, res, next) => {
         $project: {
           courseCode: '$courseInfo.courseCode',
           courseName: '$courseInfo.name',
-          batchYear: '$courseInfo.batchYear',
-          batchNumber: '$courseInfo.batchNumber',
+          intakeMonth: '$courseInfo.intakeMonth',
+          intakeYear: '$courseInfo.intakeYear',
           count: 1
         }
       }
@@ -1138,7 +1138,7 @@ export const validateAdmissionNumberAPI = async (req, res, next) => {
         path: 'student',
         populate: { path: 'user', select: 'name email' }
       });
-      await enrollment.populate('course', 'courseCode name batchYear batchNumber');
+      await enrollment.populate('course', 'courseCode name intakeMonth intakeYear');
       
       res.json({
         success: true,
@@ -1151,8 +1151,8 @@ export const validateAdmissionNumberAPI = async (req, res, next) => {
             studentEmail: enrollment.student?.user?.email,
             courseCode: enrollment.course?.courseCode,
             courseName: enrollment.course?.name,
-            batchYear: enrollment.course?.batchYear,
-            batchNumber: enrollment.course?.batchNumber,
+            intakeMonth: enrollment.course?.intakeMonth,
+            intakeYear: enrollment.course?.intakeYear,
             status: enrollment.status,
             enrollmentDate: enrollment.enrollmentDate
           }
@@ -1184,7 +1184,7 @@ export const getEnrollmentByAdmissionNumber = async (req, res, next) => {
         path: 'student',
         populate: { path: 'user', select: 'name email' }
       })
-      .populate('course', 'courseCode name price duration batchYear batchNumber')
+      .populate('course', 'courseCode name price duration intakeMonth intakeYear')
       .populate('enrolledBy', 'name email');
     
     if (!enrollment) {

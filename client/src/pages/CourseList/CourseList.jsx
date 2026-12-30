@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { Edit, Eye, EyeOff, Library, Plus, Search, Tags } from "lucide-react";
 import toast from "react-hot-toast";
+import { CourseListSkeleton } from "../../components/CourseList/LoadingSkeletons";
 import OptionManager from "../../components/CourseList/OptionManager";
 import { courseListAPI, getErrorMessage } from "../../services/courseListAPI";
 import { formatCurrency } from "../../utils/feeFormatter";
@@ -136,7 +137,7 @@ const CourseList = () => {
         )}
       </div>
 
-      {loading && <p className="text-gray-500">Loading...</p>}
+      {loading && <CourseListSkeleton />}
 
       {!loading && loadError && (
         <div className="bg-white rounded-xl border border-gray-200 p-8 text-center">

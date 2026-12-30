@@ -107,7 +107,7 @@ export const getStudent = async (req, res, next) => {
     })
     .populate({
       path: 'course',
-      select: 'courseCode name price duration intakeMonth intakeYear batchYear batchNumber'
+      select: 'courseCode name price duration intakeMonth intakeYear'
     })
     .select('admissionNumber course enrollmentDate status completedAt grade');
 
@@ -123,8 +123,8 @@ export const getStudent = async (req, res, next) => {
       courseName: e.course.name,
       coursePrice: e.course.price,
       courseDuration: e.course.duration,
-      batchYear: e.course.batchYear,
-      batchNumber: e.course.batchNumber,
+      intakeMonth: e.course.intakeMonth,
+      intakeYear: e.course.intakeYear,
       enrollmentDate: e.enrollmentDate,
       status: e.status,
       completedAt: e.completedAt,
@@ -662,7 +662,7 @@ export const getStudentWithEnrollments = async (req, res, next) => {
     })
     .populate({
       path: 'course',
-      select: 'courseCode name price _id instructor duration batchYear batchNumber',
+      select: 'courseCode name price _id instructor duration intakeMonth intakeYear',
       populate: {
         path: 'instructor',
         select: 'name email'
@@ -678,8 +678,8 @@ export const getStudentWithEnrollments = async (req, res, next) => {
       courseName: e.course.name,
       coursePrice: e.course.price,
       courseDuration: e.course.duration,
-      batchYear: e.course.batchYear,
-      batchNumber: e.course.batchNumber,
+      intakeMonth: e.course.intakeMonth,
+      intakeYear: e.course.intakeYear,
       instructor: e.course.instructor,
       enrollmentDate: e.enrollmentDate,
       status: e.status,
@@ -816,7 +816,7 @@ export const getStudentFees = async (req, res, next) => {
     let studentFee = await StudentFee.findOne({ student: id })
       .populate({
         path: 'courses.course',
-        select: 'courseCode name price duration instructor status batchYear batchNumber'
+        select: 'courseCode name price duration instructor status intakeMonth intakeYear'
       })
       .populate({
         path: 'courses.payments',
@@ -831,7 +831,7 @@ export const getStudentFees = async (req, res, next) => {
     }
 
     const recentPayments = await Payment.find({ student: id })
-      .populate('course', 'courseCode name batchYear batchNumber')
+      .populate('course', 'courseCode name intakeMonth intakeYear')
       .sort({ paymentDate: -1 })
       .limit(5);
 
@@ -847,7 +847,8 @@ export const getStudentFees = async (req, res, next) => {
           date: p.paymentDate,
           course: p.course?.name,
           courseCode: p.course?.courseCode,
-          batchYear: p.course?.batchYear,
+          intakeMonth: p.course?.intakeMonth,
+          intakeYear: p.course?.intakeYear,
           method: p.paymentMethodDisplay || p.paymentMethod,
           purpose: p.paymentForDisplay || p.paymentFor
         }))

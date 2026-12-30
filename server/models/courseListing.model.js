@@ -16,7 +16,7 @@ const wholeAmount = {
   message: 'Amounts must be whole numbers, 0 or more'
 };
 
-const feeLineSchema = new mongoose.Schema({
+export const feeLineSchema = new mongoose.Schema({
   name: {
     type: String,
     required: [true, 'Each fee line needs a name'],

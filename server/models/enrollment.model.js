@@ -19,7 +19,7 @@ const enrollmentSchema = new mongoose.Schema({
     unique: true,
     trim: true,
     uppercase: true,
-    match: [/^[A-Z]{3,4}\/\d{3}\/\d{2}$/, 'Please enter a valid admission number format (e.g., CNA/001/26)']
+    match: [/^[A-Z]{2,4}\/\d{3}\/\d{2}$/, 'Please enter a valid admission number format (e.g., CNA/001/26)']
   },
   enrollmentDate: {
     type: Date,

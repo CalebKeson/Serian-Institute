@@ -36,39 +36,11 @@ export const courseAPI = {
     return api.get(`/courses/${id}`);
   },
 
-  // Create new course (manual course code required)
-  createCourse: (courseData) => {
-    // Validate course code format before sending
-    const courseCodeRegex = /^[A-Z]{3,4}$/;
-    if (!courseCodeRegex.test(courseData.courseCode?.toUpperCase())) {
-      return Promise.reject({ 
-        response: { 
-          data: { 
-            message: 'Course code must be 3-4 uppercase letters (e.g., CNA, DRV, PLB, ELC, COM)' 
-          } 
-        } 
-      });
-    }
-    return api.post('/courses', courseData);
-  },
+  // Open an intake of a course from the course list
+  createCourse: (courseData) => api.post('/courses', courseData),
 
-  // Update course
-  updateCourse: (id, courseData) => {
-    // Validate course code format if being updated
-    if (courseData.courseCode) {
-      const courseCodeRegex = /^[A-Z]{3,4}$/;
-      if (!courseCodeRegex.test(courseData.courseCode.toUpperCase())) {
-        return Promise.reject({ 
-          response: { 
-            data: { 
-              message: 'Course code must be 3-4 uppercase letters (e.g., CNA, DRV, PLB, ELC, COM)' 
-            } 
-          } 
-        });
-      }
-    }
-    return api.put(`/courses/${id}`, courseData);
-  },
+  // Update an intake
+  updateCourse: (id, courseData) => api.put(`/courses/${id}`, courseData),
 
   // Delete course
   deleteCourse: (id) => {
@@ -127,22 +99,6 @@ export const courseAPI = {
       params: { format },
       responseType: 'blob' 
     });
-  },
-
-  // NEW: Validate course code uniqueness
-  validateCourseCode: async (courseCode, excludeId = null) => {
-    try {
-      const response = await api.get('/courses', { 
-        params: { search: courseCode, limit: 1 } 
-      });
-      const existing = response.data.data?.find(c => c.courseCode === courseCode.toUpperCase());
-      if (existing && existing._id !== excludeId) {
-        return { valid: false, message: 'Course code already exists' };
-      }
-      return { valid: true };
-    } catch (error) {
-      return { valid: true }; // Assume valid if check fails
-    }
   }
 };
 

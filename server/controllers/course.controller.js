@@ -1,10 +1,75 @@
 import mongoose from 'mongoose';
 import Course from '../models/course.model.js';
+import CourseListing from '../models/courseListing.model.js';
+import Student from '../models/student.model.js';
 import User from '../models/user.model.js';
 import Enrollment from '../models/enrollment.model.js';
 import { errorHandler } from '../utils/error.js';
 import NotificationService from '../services/notificationService.js';
 import { getCourseEnrollmentStats } from '../services/admissionNumberService.js';
+
+// What can be set on an intake. Everything else is copied from the course list.
+const INTAKE_FIELDS = ['intakeMonth', 'intakeYear', 'instructor', 'schedule', 'maxStudents', 'status'];
+
+const pickIntakeFields = (body = {}) => Object.fromEntries(
+  INTAKE_FIELDS.filter((field) => body[field] !== undefined).map((field) => [field, body[field]])
+);
+
+const copyFromListing = (listing) => ({
+  listing: listing._id,
+  courseCode: listing.code,
+  name: listing.displayName,
+  courseType: listing.courseType.name,
+  duration: listing.duration,
+  certification: listing.certification.name,
+  minimumQualification: listing.minimumQualification,
+  description: listing.description,
+  courseBreakdown: listing.breakdown,
+  requirements: listing.requirements,
+  notes: listing.additionalInfo,
+  workshopRequired: listing.workshopRequired,
+  skillsLabRequired: listing.skillsLabRequired,
+  price: listing.totalFee,
+  terms: [...listing.terms],
+  feeLines: listing.feeLines.map((line) => ({ name: line.name, amounts: [...line.amounts] }))
+});
+
+const intakeExistsMessage = (name, month, year) =>
+  `${name} already has a ${month} ${year} intake`;
+
+const intakeSaveError = (error, course) => {
+  if (error.statusCode) return error;
+  if (error.name === 'ValidationError') {
+    return errorHandler(400, Object.values(error.errors).map((e) => e.message).join(', '));
+  }
+  // Left over from when each course code could be used only once
+  if (error.code === 11000 && error.keyPattern?.courseCode) {
+    return errorHandler(409, `The database still allows only one ${course.courseCode} course. Its old course code index needs removing`);
+  }
+  if (error.code === 11000) {
+    return errorHandler(409, intakeExistsMessage(course.name, course.intakeMonth, course.intakeYear));
+  }
+  return errorHandler(500, error.message);
+};
+
+// Totals across every course, not just the page being viewed
+const getCourseTotals = async () => {
+  const [totals] = await Course.aggregate([
+    {
+      $group: {
+        _id: null,
+        courses: { $sum: 1 },
+        active: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } },
+        enrolled: { $sum: { $size: { $ifNull: ['$enrolledStudents', []] } } },
+        capacity: { $sum: { $ifNull: ['$maxStudents', 0] } },
+        courseTypes: { $addToSet: '$courseType' }
+      }
+    }
+  ]);
+  if (!totals) return { courses: 0, active: 0, enrolled: 0, capacity: 0, courseTypes: [] };
+  const { _id, ...rest } = totals;
+  return { ...rest, courseTypes: rest.courseTypes.sort() };
+};
 
 // @desc    Get all courses with pagination and filters
 // @route   GET /api/courses
@@ -34,7 +99,8 @@ export const getCourses = async (req, res, next) => {
     if (courseType) query.courseType = courseType;
     if (intakeMonth) query.intakeMonth = intakeMonth;
     if (status) query.status = status;
-    if (instructor) query.instructor = instructor;
+    // The sidebar asks for "my courses" with instructor=true
+    if (instructor) query.instructor = instructor === 'true' ? req.user._id : instructor;
 
     const courses = await Course.find(query)
       .populate('instructor', 'name email role')
@@ -61,7 +127,10 @@ export const getCourses = async (req, res, next) => {
       })
     );
 
-    const total = await Course.countDocuments(query);
+    const [total, totals] = await Promise.all([
+      Course.countDocuments(query),
+      getCourseTotals()
+    ]);
 
     res.json({
       success: true,
@@ -72,7 +141,8 @@ export const getCourses = async (req, res, next) => {
         total: Math.ceil(total / limit),
         results: total,
         limit: parseInt(limit)
-      }
+      },
+      totals
     });
   } catch (error) {
     next(errorHandler(500, error.message));
@@ -113,56 +183,35 @@ export const getCourse = async (req, res, next) => {
   }
 };
 
-// @desc    Create new course (MANUAL courseCode entry)
-// @route   POST /api/courses
+// @desc    Open a new intake of a course from the course list
+// @route   POST /api/courses   { listing, intakeMonth, intakeYear, instructor, schedule, maxStudents, status }
 export const createCourse = async (req, res, next) => {
+  let course;
   try {
-    if (!['admin', 'instructor'].includes(req.user.role)) {
-      return next(errorHandler(403, 'Not authorized to create courses'));
+    const { listing: listingId } = req.body || {};
+    const listing = mongoose.isValidObjectId(listingId)
+      ? await CourseListing.findById(listingId).populate('courseType certification', 'name')
+      : null;
+
+    if (!listing) {
+      return next(errorHandler(400, 'Choose a course from the course list'));
+    }
+    if (!listing.isActive) {
+      return next(errorHandler(400, `${listing.displayName} is hidden in the course list`));
+    }
+    // Enrolling cannot ask for an agreed price yet, so students would be charged nothing
+    if (listing.priceMode === 'agreed') {
+      return next(errorHandler(400, `${listing.displayName} has no fixed price, so it cannot be opened yet`));
     }
 
-    const courseData = req.body;
+    course = new Course({ ...pickIntakeFields(req.body), ...copyFromListing(listing) });
+    await course.validate();
 
-    // Validate required fields including courseCode
-    const requiredFields = [
-      'courseCode', 'name', 'courseType', 'duration', 
-      'intakeMonth', 'intakeYear', 'batchNumber', 'instructor',
-      'maxStudents', 'certification', 'price'
-    ];
-
-    for (const field of requiredFields) {
-      if (!courseData[field] && courseData[field] !== 0) {
-        return next(errorHandler(400, `${field} is required`));
-      }
+    const { intakeMonth, intakeYear } = course;
+    if (await Course.exists({ listing: listing._id, intakeMonth, intakeYear })) {
+      return next(errorHandler(409, intakeExistsMessage(course.name, intakeMonth, intakeYear)));
     }
-
-    // Validate courseCode format (3-4 uppercase letters)
-    const courseCodeRegex = /^[A-Z]{3,4}$/;
-    if (!courseCodeRegex.test(courseData.courseCode.toUpperCase())) {
-      return next(errorHandler(400, 'Course code must be 3-4 uppercase letters (e.g., CNA, DRV, PLB, ELC, COM)'));
-    }
-
-    // Check if course code already exists
-    const existingCourse = await Course.findOne({ 
-      courseCode: courseData.courseCode.toUpperCase()
-    });
-    
-    if (existingCourse) {
-      return next(errorHandler(400, 'Course code already exists. Please use a different code.'));
-    }
-
-    // Validate instructor
-    const instructor = await User.findById(courseData.instructor);
-    if (!instructor || !['admin', 'instructor'].includes(instructor.role)) {
-      return next(errorHandler(400, 'Selected instructor is not valid'));
-    }
-
-    // Create course with MANUAL courseCode (NO auto-generation)
-    const course = await Course.create({
-      ...courseData,
-      courseCode: courseData.courseCode.toUpperCase(), // Just convert to uppercase, not generate
-      enrolledStudents: [] // Initialize empty array
-    });
+    await course.save();
 
     const populatedCourse = await Course.findById(course._id)
       .populate('instructor', 'name email role');
@@ -177,7 +226,7 @@ export const createCourse = async (req, res, next) => {
       });
 
       await NotificationService.createNotification({
-        recipientId: courseData.instructor,
+        recipientId: course.instructor,
         title: '📝 New Course Assignment',
         message: `You have been assigned as instructor for "${populatedCourse.name}" (${populatedCourse.courseCode}). The course starts in ${populatedCourse.intakeMonth} ${populatedCourse.intakeYear}.`,
         type: 'course',
@@ -193,25 +242,15 @@ export const createCourse = async (req, res, next) => {
       message: 'Course created successfully'
     });
   } catch (error) {
-    if (error.name === 'ValidationError') {
-      const messages = Object.values(error.errors).map(err => err.message);
-      return next(errorHandler(400, messages.join(', ')));
-    }
-    if (error.code === 11000) {
-      return next(errorHandler(400, 'Course code already exists'));
-    }
-    next(errorHandler(500, error.message));
+    next(intakeSaveError(error, course));
   }
 };
 
 // @desc    Update course
 // @route   PUT /api/courses/:id
 export const updateCourse = async (req, res, next) => {
+  let course;
   try {
-    if (!['admin', 'instructor'].includes(req.user.role)) {
-      return next(errorHandler(403, 'Not authorized to update courses'));
-    }
-
     const existingCourse = await Course.findById(req.params.id);
     if (!existingCourse) {
       return next(errorHandler(404, 'Course not found'));
@@ -220,24 +259,6 @@ export const updateCourse = async (req, res, next) => {
     const isOwner = existingCourse.instructor.toString() === req.user._id.toString();
     if (req.user.role !== 'admin' && !isOwner) {
       return next(errorHandler(403, 'You can only update your own courses'));
-    }
-
-    // If updating courseCode, validate it
-    if (req.body.courseCode && req.body.courseCode !== existingCourse.courseCode) {
-      const courseCodeRegex = /^[A-Z]{3,4}$/;
-      if (!courseCodeRegex.test(req.body.courseCode.toUpperCase())) {
-        return next(errorHandler(400, 'Course code must be 3-4 uppercase letters (e.g., CNA, DRV, PLB, ELC, COM)'));
-      }
-      
-      // Check if new courseCode already exists
-      const codeExists = await Course.findOne({ 
-        courseCode: req.body.courseCode.toUpperCase(),
-        _id: { $ne: req.params.id }
-      });
-      
-      if (codeExists) {
-        return next(errorHandler(400, 'Course code already exists. Please use a different code.'));
-      }
     }
 
     let instructorChanged = false;
@@ -255,14 +276,14 @@ export const updateCourse = async (req, res, next) => {
       instructorChanged = true;
     }
 
-    const updatedCourse = await Course.findByIdAndUpdate(
-      req.params.id,
-      { 
-        ...req.body, 
-        courseCode: req.body.courseCode ? req.body.courseCode.toUpperCase() : existingCourse.courseCode 
-      },
-      { new: true, runValidators: true }
-    )
+    course = await Course.findById(req.params.id);
+    course.set(pickIntakeFields(req.body));
+    if (course.maxStudents < course.enrolledStudents.length) {
+      return next(errorHandler(400, `${course.enrolledStudents.length} students are already enrolled, so the maximum cannot be lower than that`));
+    }
+    await course.save();
+
+    const updatedCourse = await Course.findById(course._id)
       .populate('instructor', 'name email role')
       .populate({
         path: 'enrolledStudents',
@@ -276,11 +297,11 @@ export const updateCourse = async (req, res, next) => {
     // Send notifications
     try {
       const changes = [];
-      if (req.body.name && req.body.name !== existingCourse.name) changes.push('name');
-      if (req.body.duration && req.body.duration !== existingCourse.duration) changes.push('duration');
-      if (req.body.status && req.body.status !== existingCourse.status) changes.push('status');
-      if (req.body.courseCode && req.body.courseCode !== existingCourse.courseCode) changes.push('course code');
-      if (req.body.price && req.body.price !== existingCourse.price) changes.push('price');
+      if (course.intakeDisplay !== existingCourse.intakeDisplay) changes.push('intake');
+      if (instructorChanged) changes.push('instructor');
+      if (course.maxStudents !== existingCourse.maxStudents) changes.push('maximum students');
+      if (course.status !== existingCourse.status) changes.push('status');
+      if (JSON.stringify(course.schedule) !== JSON.stringify(existingCourse.schedule)) changes.push('schedule');
       
       await NotificationService.createForRole('admin', {
         title: '📝 Course Updated',
@@ -339,14 +360,7 @@ export const updateCourse = async (req, res, next) => {
       message: 'Course updated successfully'
     });
   } catch (error) {
-    if (error.name === 'ValidationError') {
-      const messages = Object.values(error.errors).map(err => err.message);
-      return next(errorHandler(400, messages.join(', ')));
-    }
-    if (error.code === 11000) {
-      return next(errorHandler(400, 'Course code already exists'));
-    }
-    next(errorHandler(500, error.message));
+    next(intakeSaveError(error, course));
   }
 };
 
@@ -572,12 +586,7 @@ export const getCourseStats = async (req, res, next) => {
       return next(errorHandler(403, 'Not authorized'));
     }
 
-    const totalCourses = await Course.countDocuments();
-    const activeCourses = await Course.countDocuments({ status: 'active' });
-    const totalEnrolled = await Course.aggregate([
-      { $unwind: '$enrolledStudents' },
-      { $count: 'total' }
-    ]);
+    const totals = await getCourseTotals();
 
     const byCourseType = await Course.aggregate([
       { $group: { _id: '$courseType', count: { $sum: 1 } } }
@@ -587,26 +596,16 @@ export const getCourseStats = async (req, res, next) => {
       { $group: { _id: '$status', count: { $sum: 1 } } }
     ]);
 
-    // Get capacity utilization
-    const courses = await Course.find().select('maxStudents enrolledStudents');
-    let totalCapacity = 0;
-    let totalUtilized = 0;
-    
-    courses.forEach(course => {
-      totalCapacity += course.maxStudents || 0;
-      totalUtilized += (course.enrolledStudents || []).length;
-    });
-
-    const utilizationRate = totalCapacity > 0 ? (totalUtilized / totalCapacity) * 100 : 0;
+    const utilizationRate = totals.capacity > 0 ? (totals.enrolled / totals.capacity) * 100 : 0;
 
     res.json({
       success: true,
       data: {
-        totalCourses,
-        activeCourses,
-        totalEnrolled: totalEnrolled[0]?.total || 0,
-        totalCapacity,
-        totalUtilized,
+        totalCourses: totals.courses,
+        activeCourses: totals.active,
+        totalEnrolled: totals.enrolled,
+        totalCapacity: totals.capacity,
+        totalUtilized: totals.enrolled,
         utilizationRate: Math.round(utilizationRate),
         byCourseType,
         byStatus

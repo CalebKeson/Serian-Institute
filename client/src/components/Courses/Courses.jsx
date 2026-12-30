@@ -7,24 +7,12 @@ import {
   Search,
   Plus,
   Filter,
-  Download,
   Upload,
-  Building,
-  Calendar,
-  User,
   BadgeCheck,
   Trash2,
-  Car,
-  Droplets,
-  Zap,
-  Cpu,
   Users,
   Award,
-  HeartPulse,
-  TrendingUp,
-  DollarSign
 } from "lucide-react";
-import Layout from "../../components/Layout/Layout";
 import CourseTable from "../../components/Courses/CourseTable";
 import { useCourseStore } from "../../stores/courseStore";
 import { useAuthStore } from "../../stores/authStore";
@@ -36,6 +24,7 @@ const Courses = () => {
   const { user } = useAuthStore();
   const {
     courses,
+    totals,
     loading,
     pagination,
     searchTerm,
@@ -118,17 +107,6 @@ const Courses = () => {
     });
   };
 
-  const getCourseTypeLabel = (courseType) => {
-    const labels = {
-      driving: "Driving Classes",
-      plumbing: "Plumbing",
-      electrical: "Electrical Installation",
-      computer: "Computer Packages",
-      cna: "Certified Nursing Assistant"
-    };
-    return labels[courseType] || courseType || 'Unknown';
-  };
-
   // Handle search with debounce
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -178,6 +156,7 @@ const Courses = () => {
       const result = await deleteCourse(deleteConfirm._id);
       if (result.success) {
         setDeleteConfirm(null);
+        fetchCourses(1, pagination.limit, searchTerm, filters);
       }
     }
   };
@@ -192,14 +171,6 @@ const Courses = () => {
   };
 
   // Data options for filters
-  const courseTypes = [
-    { value: "driving", label: "Driving Classes", icon: Car },
-    { value: "plumbing", label: "Plumbing", icon: Droplets },
-    { value: "electrical", label: "Electrical", icon: Zap },
-    { value: "computer", label: "Computer", icon: Cpu },
-    { value: "cna", label: "Nursing Assistant", icon: HeartPulse }
-  ];
-
   const intakeMonths = [
     "January",
     "February",
@@ -216,27 +187,6 @@ const Courses = () => {
   ];
 
   const statusOptions = ["active", "inactive", "completed", "cancelled"];
-
-  const calculateStats = () => {
-    const totalCourses = pagination.results || 0;
-    const activeCourses = courses.filter((c) => c.status === "active").length;
-    const totalEnrolled = courses.reduce((total, course) => {
-      const enrolledCount = course.enrolledCount || course.enrolledStudents?.length || 0;
-      return total + enrolledCount;
-    }, 0);
-    const uniqueCourseTypes = new Set(courses.map((c) => c.courseType)).size;
-    const avgEnrollment = totalCourses > 0 ? Math.round((totalEnrolled / totalCourses) * 10) / 10 : 0;
-
-    return {
-      totalCourses,
-      activeCourses,
-      totalEnrolled,
-      uniqueCourseTypes,
-      avgEnrollment,
-    };
-  };
-
-  const stats = calculateStats();
 
   return (
     <>
@@ -294,7 +244,7 @@ const Courses = () => {
             <div className="ml-4">
               <p className="text-sm font-medium text-gray-600">Total Courses</p>
               <p className="text-2xl font-bold text-gray-900">
-                {stats.totalCourses}
+                {totals.courses}
               </p>
             </div>
           </div>
@@ -310,7 +260,7 @@ const Courses = () => {
                 Active Courses
               </p>
               <p className="text-2xl font-bold text-gray-900">
-                {stats.activeCourses}
+                {totals.active}
               </p>
             </div>
           </div>
@@ -326,7 +276,7 @@ const Courses = () => {
                 Total Enrollment
               </p>
               <p className="text-2xl font-bold text-gray-900">
-                {stats.totalEnrolled}
+                {totals.enrolled}
               </p>
             </div>
           </div>
@@ -340,7 +290,7 @@ const Courses = () => {
             <div className="ml-4">
               <p className="text-sm font-medium text-gray-600">Course Types</p>
               <p className="text-2xl font-bold text-gray-900">
-                {stats.uniqueCourseTypes}
+                {totals.courseTypes.length}
               </p>
             </div>
           </div>
@@ -400,9 +350,9 @@ const Courses = () => {
                     className="block w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-colors"
                   >
                     <option value="">All Course Types</option>
-                    {courseTypes.map((type) => (
-                      <option key={type.value} value={type.value}>
-                        {type.label}
+                    {totals.courseTypes.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
                       </option>
                     ))}
                   </select>
@@ -520,7 +470,7 @@ const Courses = () => {
                 <div className="mt-2">
                   <p className="text-sm text-gray-500">
                     Are you sure you want to delete {deleteConfirm.courseCode} -{" "}
-                    {deleteConfirm.name}? This action cannot be undone.
+                    {deleteConfirm.name} ({deleteConfirm.intakeDisplay})? This action cannot be undone.
                   </p>
                   {deleteConfirm.enrolledStudents?.length > 0 && (
                     <p className="text-sm text-red-500 mt-2">

@@ -20,10 +20,6 @@ import {
   UserPlus,
   Award,
   Hash,
-  Car,
-  Droplets,
-  Zap,
-  Cpu,
   FileText,
   BarChart3,
   CheckCircle,
@@ -34,7 +30,6 @@ import {
   Wrench,
   Award as GradeIcon,
   DollarSign,
-  HeartPulse
 } from 'lucide-react';
 import { useCourseStore } from '../../stores/courseStore';
 import { useEnrollmentStore } from '../../stores/enrollmentStore';
@@ -45,6 +40,7 @@ import GradeTable from '../../components/Grades/GradeTable';
 import GradeEntryModal from '../../components/Grades/GradeEntryModal';
 import GradeStatistics from '../../components/Grades/GradeStatistics';
 import { formatCurrency } from '../../utils/feeFormatter';
+import { getCourseTypeStyle } from '../../utils/courseTypes';
 import toast from 'react-hot-toast';
 
 const CourseDetails = () => {
@@ -241,62 +237,9 @@ const CourseDetails = () => {
     return configs[status] || configs.inactive;
   };
 
-  const getCourseTypeConfig = (courseType) => {
-    const configs = {
-      driving: {
-        color: 'bg-red-100 text-red-800',
-        icon: Car,
-        label: 'Driving Classes',
-        bgColor: 'bg-red-50',
-        iconColor: 'text-red-600',
-        borderColor: 'border-red-200'
-      },
-      plumbing: {
-        color: 'bg-blue-100 text-blue-800',
-        icon: Droplets,
-        label: 'Plumbing',
-        bgColor: 'bg-blue-50',
-        iconColor: 'text-blue-600',
-        borderColor: 'border-blue-200'
-      },
-      electrical: {
-        color: 'bg-yellow-100 text-yellow-800',
-        icon: Zap,
-        label: 'Electrical Installation',
-        bgColor: 'bg-yellow-50',
-        iconColor: 'text-yellow-600',
-        borderColor: 'border-yellow-200'
-      },
-      computer: {
-        color: 'bg-purple-100 text-purple-800',
-        icon: Cpu,
-        label: 'Computer Packages',
-        bgColor: 'bg-purple-50',
-        iconColor: 'text-purple-600',
-        borderColor: 'border-purple-200'
-      },
-      cna: {
-        color: 'bg-pink-100 text-pink-800',
-        icon: HeartPulse,
-        label: 'Certified Nursing Assistant',
-        bgColor: 'bg-pink-50',
-        iconColor: 'text-pink-600',
-        borderColor: 'border-pink-200'
-      }
-    };
-    return configs[courseType] || { 
-      color: 'bg-gray-100 text-gray-800', 
-      icon: BookOpen, 
-      label: courseType,
-      bgColor: 'bg-gray-50',
-      iconColor: 'text-gray-600',
-      borderColor: 'border-gray-200'
-    };
-  };
-
   const getCertificationConfig = (certification) => {
     const configs = {
-      'NTSA License': { 
+      'NTSA Certification': { 
         color: 'bg-blue-100 text-blue-800', 
         icon: Shield,
         bgColor: 'bg-blue-50'
@@ -306,7 +249,7 @@ const CourseDetails = () => {
         icon: Award,
         bgColor: 'bg-green-50'
       },
-      'Institutional Certificate': { 
+      'Institutional': { 
         color: 'bg-purple-100 text-purple-800', 
         icon: FileText,
         bgColor: 'bg-purple-50'
@@ -315,16 +258,6 @@ const CourseDetails = () => {
         color: 'bg-gray-100 text-gray-800', 
         icon: Award,
         bgColor: 'bg-gray-50'
-      },
-      'CNA Certification': {
-        color: 'bg-pink-100 text-pink-800',
-        icon: Award,
-        bgColor: 'bg-pink-50'
-      },
-      'NCLEX Preparation': {
-        color: 'bg-indigo-100 text-indigo-800',
-        icon: Award,
-        bgColor: 'bg-indigo-50'
       },
       'State Board Approved': {
         color: 'bg-teal-100 text-teal-800',
@@ -385,12 +318,12 @@ const CourseDetails = () => {
   const enrollmentPercentage = maxStudents > 0 ? Math.min(100, Math.round((enrolledCount / maxStudents) * 100)) : 0;
 
   const statusConfig = getStatusConfig(currentCourse?.status);
-  const courseTypeConfig = getCourseTypeConfig(currentCourse?.courseType);
+  const courseTypeStyle = getCourseTypeStyle(currentCourse?.courseType);
   const certificationConfig = getCertificationConfig(currentCourse?.certification);
   const enrollmentStatus = getEnrollmentStatus();
   
   const StatusIcon = statusConfig.icon;
-  const CourseTypeIcon = courseTypeConfig.icon;
+  const CourseTypeIcon = courseTypeStyle.icon;
   const CertificationIcon = certificationConfig.icon;
   const EnrollmentStatusIcon = enrollmentStatus.icon;
 
@@ -585,7 +518,7 @@ const CourseDetails = () => {
                         <FileText className="w-4 h-4 mr-1 text-gray-500" />
                         Requirements
                       </h3>
-                      <p className="text-gray-600 bg-gray-50 p-4 rounded-lg">
+                      <p className="whitespace-pre-line text-gray-600 bg-gray-50 p-4 rounded-lg">
                         {currentCourse.requirements}
                       </p>
                     </div>
@@ -597,7 +530,7 @@ const CourseDetails = () => {
                         <BookOpen className="w-4 h-4 mr-1 text-gray-500" />
                         Course Breakdown
                       </h3>
-                      <p className="text-gray-600 bg-gray-50 p-4 rounded-lg whitespace-pre-line">
+                      <p className="whitespace-pre-line text-gray-600 bg-gray-50 p-4 rounded-lg whitespace-pre-line">
                         {currentCourse.courseBreakdown}
                       </p>
                     </div>
@@ -609,7 +542,7 @@ const CourseDetails = () => {
                         <FileText className="w-4 h-4 mr-1 text-gray-500" />
                         Additional Notes
                       </h3>
-                      <p className="text-gray-600 bg-gray-50 p-4 rounded-lg">
+                      <p className="whitespace-pre-line text-gray-600 bg-gray-50 p-4 rounded-lg">
                         {currentCourse.notes}
                       </p>
                     </div>
@@ -721,15 +654,12 @@ const CourseDetails = () => {
                   </h3>
                 </div>
                 <div className="p-6">
-                  <div className={`p-4 rounded-lg ${courseTypeConfig.bgColor}`}>
+                  <div className={`p-4 rounded-lg ${courseTypeStyle.panel}`}>
                     <div className="flex items-center space-x-3">
-                      <CourseTypeIcon className={`w-8 h-8 ${courseTypeConfig.iconColor}`} />
+                      <CourseTypeIcon className={`w-8 h-8 ${courseTypeStyle.iconText}`} />
                       <div>
-                        <p className={`text-lg font-bold ${courseTypeConfig.iconColor}`}>
-                          {courseTypeConfig.label}
-                        </p>
-                        <p className="text-sm text-gray-600 mt-1">
-                          {currentCourse?.courseType === 'cna' ? 'Healthcare Program' : 'Technical Program'}
+                        <p className={`text-lg font-bold ${courseTypeStyle.iconText}`}>
+                          {currentCourse?.courseType}
                         </p>
                       </div>
                     </div>
@@ -746,6 +676,11 @@ const CourseDetails = () => {
                       {formatCurrency(currentCourse?.price || 0)}
                     </p>
                     <p className="text-xs text-gray-500 mt-1">per student</p>
+                    {currentCourse?.terms?.length > 1 && currentCourse.terms.map((term, i) => (
+                      <p key={term} className="text-sm text-gray-600 mt-1">
+                        {term}: {formatCurrency(currentCourse.feeLines.reduce((sum, line) => sum + line.amounts[i], 0))}
+                      </p>
+                    ))}
                   </div>
                   <div className="p-3 bg-green-100 rounded-lg">
                     <DollarSign className="w-6 h-6 text-green-600" />
@@ -851,7 +786,6 @@ const CourseDetails = () => {
                       <p className="text-lg font-bold text-gray-900 mt-2 truncate max-w-[150px]" title={currentCourse?.certification}>
                         {currentCourse?.certification}
                       </p>
-                      <p className="text-xs text-gray-500 mt-1">Batch: {currentCourse?.batchNumber}</p>
                     </div>
                     <div className={`p-3 rounded-lg ${certificationConfig.bgColor || 'bg-gray-100'}`}>
                       <CertificationIcon className={`w-6 h-6 ${certificationConfig.color.split(' ')[1] || 'text-gray-600'}`} />
