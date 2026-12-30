@@ -29,6 +29,8 @@ const generateResetToken = () => {
 export const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
+    // Without this, a blank email would match a student who has none
+    if (!email || !password) return next(errorHandler(400, 'Enter your email and password'));
 
     const user = await User.findOne({ email }).select('+password');
     
@@ -60,6 +62,7 @@ export const login = async (req, res, next) => {
 export const forgotPassword = async (req, res, next) => {
   try {
     const { email } = req.body;
+    if (!email) return next(errorHandler(400, 'Enter your email'));
 
     const user = await User.findOne({ email });
     if (!user) {

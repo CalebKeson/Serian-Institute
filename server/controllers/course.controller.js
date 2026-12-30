@@ -6,6 +6,7 @@ import User from '../models/user.model.js';
 import Enrollment from '../models/enrollment.model.js';
 import { errorHandler } from '../utils/error.js';
 import NotificationService from '../services/notificationService.js';
+import { isPastIntake } from '../utils/pastRecords.js';
 import { getCourseEnrollmentStats } from '../services/admissionNumberService.js';
 import { FEE_STATUS_LABELS, getCourseFee, getLeftReason } from '../utils/feeStatus.js';
 
@@ -259,8 +260,8 @@ export const createCourse = async (req, res, next) => {
     const populatedCourse = await Course.findById(course._id)
       .populate('instructor', 'name email role');
 
-    // Send notifications
-    try {
+    // Send notifications, unless an old intake is being entered
+    if (!isPastIntake(course)) try {
       await NotificationService.createForRole('admin', {
         title: '📚 New Course Created',
         message: `Course "${populatedCourse.name}" (${populatedCourse.courseCode}) has been created by ${req.user.name || 'an instructor'}.`,
@@ -337,8 +338,8 @@ export const updateCourse = async (req, res, next) => {
         }
       });
 
-    // Send notifications
-    try {
+    // Send notifications, unless it is an old intake that has finished
+    if (!(course.status === 'completed' && isPastIntake(course))) try {
       const changes = [];
       if (course.intakeDisplay !== existingCourse.intakeDisplay) changes.push('intake');
       if (instructorChanged) changes.push('instructor');

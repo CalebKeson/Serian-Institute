@@ -57,6 +57,9 @@ const EditStudent = () => {
 
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Less may be known about a past student
+  const isPast = Boolean(currentStudent?.isHistoricalRecord);
+  const star = isPast ? ' (optional)' : ' *';
 
   if (user?.role !== "admin") {
     navigate("/students");
@@ -78,11 +81,11 @@ const EditStudent = () => {
       const formattedData = formatStudentForForm({
         name: currentStudent.user?.name || "",
         email: currentStudent.user?.email || "",
-        dateOfBirth: currentStudent.dateOfBirth,
+        dateOfBirth: currentStudent.dateOfBirth || "",
         gender: currentStudent.gender || "",
         phone: currentStudent.phone || "",
-        address: currentStudent.address || {},
-        emergencyContact: currentStudent.emergencyContact || {},
+        address: { street: "", city: "", state: "", zipCode: "", ...currentStudent.address },
+        emergencyContact: { name: "", relationship: "", phone: "", ...currentStudent.emergencyContact },
         status: currentStudent.status || "active",
       });
       setFormData(formattedData);
@@ -129,17 +132,21 @@ const EditStudent = () => {
     const newErrors = {};
 
     if (!formData.name.trim()) newErrors.name = "Full name is required";
-    if (!formData.email.trim()) newErrors.email = "Email is required";
-    if (!formData.dateOfBirth) newErrors.dateOfBirth = "Date of birth is required";
+    if (!isPast) {
+      if (!formData.email.trim()) newErrors.email = "Email is required";
+      if (!formData.dateOfBirth) newErrors.dateOfBirth = "Date of birth is required";
+    }
     if (!formData.gender) newErrors.gender = "Gender is required";
     if (!formData.phone.trim()) newErrors.phone = "Phone number is required";
-    if (!formData.address.street.trim()) newErrors["address.street"] = "Street address is required";
-    if (!formData.address.city.trim()) newErrors["address.city"] = "City is required";
-    if (!formData.address.state.trim()) newErrors["address.state"] = "State is required";
-    if (!formData.address.zipCode.trim()) newErrors["address.zipCode"] = "Zip code is required";
-    if (!formData.emergencyContact.name.trim()) newErrors["emergencyContact.name"] = "Emergency contact name is required";
-    if (!formData.emergencyContact.relationship.trim()) newErrors["emergencyContact.relationship"] = "Relationship is required";
-    if (!formData.emergencyContact.phone.trim()) newErrors["emergencyContact.phone"] = "Emergency contact phone is required";
+    if (!isPast) {
+      if (!formData.address.street.trim()) newErrors["address.street"] = "Street address is required";
+      if (!formData.address.city.trim()) newErrors["address.city"] = "City is required";
+      if (!formData.address.state.trim()) newErrors["address.state"] = "State is required";
+      if (!formData.address.zipCode.trim()) newErrors["address.zipCode"] = "Zip code is required";
+      if (!formData.emergencyContact.name.trim()) newErrors["emergencyContact.name"] = "Emergency contact name is required";
+      if (!formData.emergencyContact.relationship.trim()) newErrors["emergencyContact.relationship"] = "Relationship is required";
+      if (!formData.emergencyContact.phone.trim()) newErrors["emergencyContact.phone"] = "Emergency contact phone is required";
+    }
 
     if (formData.email && !/^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/.test(formData.email)) {
       newErrors.email = "Please enter a valid email address";
@@ -284,7 +291,7 @@ const EditStudent = () => {
 
                 <div>
                   <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">
-                    Email Address *
+                    Email Address{star}
                   </label>
                   <div className="relative">
                     <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -310,7 +317,7 @@ const EditStudent = () => {
 
                 <div>
                   <label htmlFor="dateOfBirth" className="block text-sm font-medium text-gray-700 mb-2">
-                    Date of Birth *
+                    Date of Birth{star}
                   </label>
                   <div className="relative">
                     <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -415,7 +422,7 @@ const EditStudent = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="md:col-span-2">
                   <label htmlFor="address.street" className="block text-sm font-medium text-gray-700 mb-2">
-                    Street Address *
+                    Street Address{star}
                   </label>
                   <input
                     type="text"
@@ -438,7 +445,7 @@ const EditStudent = () => {
 
                 <div>
                   <label htmlFor="address.city" className="block text-sm font-medium text-gray-700 mb-2">
-                    City *
+                    City{star}
                   </label>
                   <input
                     type="text"
@@ -461,7 +468,7 @@ const EditStudent = () => {
 
                 <div>
                   <label htmlFor="address.state" className="block text-sm font-medium text-gray-700 mb-2">
-                    State/Province *
+                    State/Province{star}
                   </label>
                   <input
                     type="text"
@@ -484,7 +491,7 @@ const EditStudent = () => {
 
                 <div>
                   <label htmlFor="address.zipCode" className="block text-sm font-medium text-gray-700 mb-2">
-                    ZIP/Postal Code *
+                    ZIP/Postal Code{star}
                   </label>
                   <input
                     type="text"
@@ -516,7 +523,7 @@ const EditStudent = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                   <label htmlFor="emergencyContact.name" className="block text-sm font-medium text-gray-700 mb-2">
-                    Contact Name *
+                    Contact Name{star}
                   </label>
                   <input
                     type="text"
@@ -539,7 +546,7 @@ const EditStudent = () => {
 
                 <div>
                   <label htmlFor="emergencyContact.relationship" className="block text-sm font-medium text-gray-700 mb-2">
-                    Relationship *
+                    Relationship{star}
                   </label>
                   <input
                     type="text"
@@ -562,7 +569,7 @@ const EditStudent = () => {
 
                 <div className="md:col-span-2">
                   <label htmlFor="emergencyContact.phone" className="block text-sm font-medium text-gray-700 mb-2">
-                    Contact Phone Number *
+                    Contact Phone Number{star}
                   </label>
                   <div className="relative">
                     <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />

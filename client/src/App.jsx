@@ -61,6 +61,7 @@ import InstructorProfile from "./components/Instructors/InstructorProfile";
 // Instructor Fee Views (Read-only)
 import CourseFeeDetails from "./pages/Instructor/CourseFeeDetails";
 import StudentFeeDetails from "./pages/Instructor/StudentFeeDetails";
+import MyFees from "./pages/Student/MyFees";
 
 // Event Components
 import Events from "./pages/Events/Events";
@@ -555,6 +556,18 @@ const router = createBrowserRouter(
                 ]}
               >
                 <GradesOverview />
+              </RoleRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        {/* ============= A STUDENT'S OWN FEES ============= */}
+        <Route
+          path="/my-fees"
+          element={
+            <ProtectedRoute>
+              <RoleRoute allowedRoles={["student"]}>
+                <MyFees />
               </RoleRoute>
             </ProtectedRoute>
           }

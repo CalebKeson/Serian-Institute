@@ -14,17 +14,15 @@ import {
   UserX,
   GraduationCap,
   Award,
-  Loader
 } from "lucide-react";
 import Layout from "../../components/Layout/Layout";
 import StudentTable from "../../components/Students/StudentTable";
 import { useStudentStore } from "../../stores/studentStore";
-import { useEnrollmentStore } from "../../stores/enrollmentStore";
 import { useAuthStore } from "../../stores/authStore";
 import ExportButtons from "../../components/Fees/ExportButtons";
 import { studentExportConfig } from "../../utils/exportConfigs";
 import toast from "react-hot-toast";
-import { getAdmissionNumber } from "../../utils/admissionNumber";
+import { getAdmissionNumber, getJoinedOn, getTrainingStatus } from "../../utils/admissionNumber";
 
 const Students = () => {
   const { user } = useAuthStore();
@@ -38,7 +36,6 @@ const Students = () => {
     setSearchTerm,
   } = useStudentStore();
 
-  const { fetchStudentEnrollments } = useEnrollmentStore();
 
   const [localSearch, setLocalSearch] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -50,9 +47,6 @@ const Students = () => {
     notEnrolledStudents: 0,
     graduatedStudents: 0
   });
-  const [studentEnrollmentStatus, setStudentEnrollmentStatus] = useState({});
-  const [loadingEnrollments, setLoadingEnrollments] = useState(false);
-  const [exportReady, setExportReady] = useState(false);
 
   const navigate = useNavigate();
 
@@ -61,78 +55,20 @@ const Students = () => {
     fetchStudents();
   }, []);
 
-  // Fetch enrollment status for each student
-  useEffect(() => {
-    const fetchEnrollmentStatuses = async () => {
-      if (students.length === 0) {
-        setExportReady(true);
-        return;
-      }
-      
-      setLoadingEnrollments(true);
-      const statusMap = {};
-      
-      // Use Promise.all to fetch all enrollments in parallel
-      const promises = students.map(async (student) => {
-        try {
-          const enrollments = await fetchStudentEnrollments(student._id, 'enrolled');
-          const hasEnrollments = enrollments && enrollments.length > 0;
-          
-          // Get all admission numbers from enrollments
-          const admissionNumbers = enrollments
-            ?.filter(e => e && e.admissionNumber)
-            .map(e => e.admissionNumber) || [];
-          
-          statusMap[student._id] = {
-            hasEnrollments,
-            admissionNumbers,
-            admissionNumbersDisplay: admissionNumbers.length > 0 ? admissionNumbers.join(', ') : 'None',
-            enrolledCourses: enrollments?.length || 0,
-            enrollmentStatus: hasEnrollments ? 'Enrolled' : 'Not Enrolled'
-          };
-        } catch (error) {
-          console.error(`Error fetching enrollments for student ${student._id}:`, error);
-          statusMap[student._id] = {
-            hasEnrollments: false,
-            admissionNumbers: [],
-            admissionNumbersDisplay: 'None',
-            enrolledCourses: 0,
-            enrollmentStatus: 'Not Enrolled'
-          };
-        }
-      });
-      
-      await Promise.all(promises);
-      setStudentEnrollmentStatus(statusMap);
-      setLoadingEnrollments(false);
-      setExportReady(true); // Mark export as ready after enrollment data is loaded
-    };
-
-    fetchEnrollmentStatuses();
-  }, [students, fetchStudentEnrollments]);
-
-  // Prepare data for export - only when enrollment status is ready
+  // Prepare data for export
   const prepareExportData = useCallback(() => {
-    if (!exportReady || students.length === 0) return;
+    if (students.length === 0) return;
     
     // Format students for export
     const formattedStudents = students.map(student => {
-      const enrollmentInfo = studentEnrollmentStatus[student._id] || {
-        hasEnrollments: false,
-        admissionNumbers: [],
-        admissionNumbersDisplay: 'None',
-        enrolledCourses: 0,
-        enrollmentStatus: 'Not Enrolled'
-      };
-
       return {
         studentName: student.user?.name || 'N/A',
         admissionNumber: getAdmissionNumber(student),
         email: student.user?.email || 'N/A',
         phone: student.phone || 'N/A',
-        enrollmentStatus: enrollmentInfo.enrollmentStatus,
-        enrolledCourses: enrollmentInfo.enrolledCourses,
-        enrollmentDate: student.enrollmentDate ? new Date(student.enrollmentDate).toLocaleDateString() : 'N/A',
+        enrollmentStatus: getTrainingStatus(student),
+        enrolledCourses: (student.admissionNumbers || []).filter(n => n.status === 'enrolled').length,
+        enrollmentDate: getJoinedOn(student) ? new Date(getJoinedOn(student)).toLocaleDateString() : 'N/A',
         status: student.status || 'active',
         gender: student.gender || 'N/A',
         dateOfBirth: student.dateOfBirth ? new Date(student.dateOfBirth).toLocaleDateString() : 'N/A'
@@ -146,11 +82,8 @@ const Students = () => {
     const activeStudents = students.filter(s => s.status === 'active').length;
     const graduatedStudents = students.filter(s => s.status === 'graduated').length;
     
-    // Count enrolled students (those with at least one enrollment)
-    const enrolledStudents = Object.values(studentEnrollmentStatus).filter(
-      status => status.hasEnrollments === true
-    ).length;
-    const notEnrolledStudents = totalStudents - enrolledStudents;
+    const enrolledStudents = students.filter(s => getTrainingStatus(s) === 'Enrolled').length;
+    const notEnrolledStudents = students.filter(s => getTrainingStatus(s) === 'Not Enrolled').length;
 
     setExportSummary({
       totalStudents,
@@ -159,14 +92,11 @@ const Students = () => {
       notEnrolledStudents,
       graduatedStudents
     });
-  }, [students, studentEnrollmentStatus, exportReady]);
+  }, [students]);
 
-  // Update export data when enrollment status changes
   useEffect(() => {
-    if (exportReady && Object.keys(studentEnrollmentStatus).length === students.length) {
-      prepareExportData();
-    }
-  }, [exportReady, studentEnrollmentStatus, students, prepareExportData]);
+    prepareExportData();
+  }, [prepareExportData]);
 
   // Handle search with debounce
   useEffect(() => {
@@ -174,7 +104,6 @@ const Students = () => {
       if (localSearch !== searchTerm) {
         setSearchTerm(localSearch);
         fetchStudents(1, pagination.limit, localSearch);
-        setExportReady(false); // Reset export ready when fetching new students
       }
     }, 500);
 
@@ -183,7 +112,6 @@ const Students = () => {
 
   const handlePageChange = (newPage) => {
     fetchStudents(newPage, pagination.limit, searchTerm);
-    setExportReady(false); // Reset export ready when changing page
   };
 
   const handleViewStudent = (student) => {
@@ -220,8 +148,8 @@ const Students = () => {
   const dashboardStats = {
     totalStudents: pagination.results || 0,
     activeStudents: students.filter(s => s.status === 'active').length,
-    enrolledStudents: Object.values(studentEnrollmentStatus).filter(s => s.hasEnrollments).length,
-    notEnrolledStudents: students.length - Object.values(studentEnrollmentStatus).filter(s => s.hasEnrollments).length,
+    enrolledStudents: students.filter(s => getTrainingStatus(s) === 'Enrolled').length,
+    notEnrolledStudents: students.filter(s => getTrainingStatus(s) === 'Not Enrolled').length,
     graduatedStudents: students.filter(s => s.status === 'graduated').length
   };
 
@@ -251,7 +179,7 @@ const Students = () => {
               buttonStyle="default"
               buttonText="Export Students"
               customSummaryData={exportSummary}
-              loading={loadingEnrollments || !exportReady}
+              loading={loading}
             />
 
             <button className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors shadow-sm">
@@ -271,14 +199,6 @@ const Students = () => {
           </div>
         </div>
       </div>
-
-      {/* Loading indicator while fetching enrollments */}
-      {loadingEnrollments && (
-        <div className="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-700 flex items-center">
-          <Loader className="w-4 h-4 mr-2 animate-spin" />
-          Loading enrollment data...
-        </div>
-      )}
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-5 gap-6 mb-8">
@@ -382,7 +302,7 @@ const Students = () => {
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         <StudentTable
           students={students}
-          loading={loading || loadingEnrollments}
+          loading={loading}
           onView={handleViewStudent}
           onEdit={handleEditStudent}
           onDelete={handleDeleteStudent}

@@ -9,6 +9,8 @@ import { errorHandler } from '../utils/error.js';
 import { getAdmissionNumber } from '../utils/admissionNumbers.js';
 import mongoose from 'mongoose';
 import NotificationService from '../services/notificationService.js';
+import { isPastRecord } from '../utils/pastRecords.js';
+import { getStudentAdmissionNumbers } from '../services/admissionNumberService.js';
 import { createIncomeFromPayment, syncIncomeWithPayment } from '../services/incomeService.js';
 
 const cleanCode = (value) => value?.toString().toUpperCase().trim() || undefined;
@@ -186,7 +188,8 @@ export const recordPayment = async (req, res, next) => {
     session.endSession();
   }
 
-  try {
+  // Entering an old payment tells nobody
+  if (!isPastRecord(paymentDate)) try {
     for (const { payment, student, course } of saved) {
       const studentName = student.user?.name || 'Student';
       const formattedAmount = `KSh ${payment.amount.toLocaleString()}`;
@@ -195,7 +198,7 @@ export const recordPayment = async (req, res, next) => {
         title: '💰 New Payment Received',
         message: `Payment of ${formattedAmount} received from ${studentName} for ${course.name}. Payer: ${payment.payerName} (${payment.payerRelationshipDisplay}). Receipt: ${receiptNumber}`,
         type: 'payment',
-        actionUrl: `/payments/${payment._id}`
+        actionUrl: `/fees/student/${student._id}`
       });
 
       if (student.user) {
@@ -204,7 +207,7 @@ export const recordPayment = async (req, res, next) => {
           title: '✅ Payment Confirmed',
           message: `Your payment of ${formattedAmount} via ${payment.paymentMethodDisplay} has been received for ${course.name}. Receipt Number: ${receiptNumber}. Thank you for your payment!`,
           type: 'payment',
-          actionUrl: `/fees`
+          actionUrl: '/my-fees'
         });
       }
 
@@ -464,19 +467,22 @@ export const updatePayment = async (req, res, next) => {
     // Send notifications for updates
     if (changes.length > 0 && payment.student?.user) {
       try {
-        await NotificationService.createNotification({
-          recipientId: payment.student.user._id,
-          title: '📝 Payment Updated',
-          message: `Your payment record has been updated. Changes: ${changes.join(', ')}. If you have questions, please contact the finance office.`,
-          type: 'payment',
-          actionUrl: `/fees`
-        });
+        // Correcting an old payment is not news to the student
+        if (!isPastRecord(payment.paymentDate)) {
+          await NotificationService.createNotification({
+            recipientId: payment.student.user._id,
+            title: '📝 Payment Updated',
+            message: `Your payment record has been updated. Changes: ${changes.join(', ')}. If you have questions, please contact the finance office.`,
+            type: 'payment',
+            actionUrl: '/my-fees'
+          });
+        }
 
         await NotificationService.createForRole('admin', {
           title: '📝 Payment Record Updated',
           message: `Payment record for ${payment.student.user.name} was updated by ${req.user.name || 'an admin'}. Changes: ${changes.join(', ')}`,
           type: 'payment',
-          actionUrl: `/payments/${payment._id}`
+          actionUrl: `/fees/student/${payment.student._id}`
         });
       } catch (notificationError) {
         console.error('Failed to send update notifications:', notificationError);
@@ -539,6 +545,58 @@ export const getStudentFeeSummary = async (req, res, next) => {
   }
 };
 
+// @desc    The signed-in student's own fees and payments
+// @route   GET /api/payments/my-fees
+// @access  Private (Student only)
+export const getMyFees = async (req, res, next) => {
+  try {
+    if (req.user.role !== 'student') {
+      return next(errorHandler(403, 'Access denied'));
+    }
+
+    // Always the student who is signed in, never one named in the request
+    const student = await Student.findOne({ user: req.user._id });
+    if (!student) {
+      return next(errorHandler(404, 'Your student record was not found. Please contact the office.'));
+    }
+
+    const [summary, admissionNumbers, payments] = await Promise.all([
+      Payment.getStudentPaymentSummary(student._id),
+      getStudentAdmissionNumbers(student._id),
+      Payment.find({ student: student._id, status: 'completed' })
+        .select('amount paymentDate paymentMethod transactionId receiptNumber course')
+        .populate('course', 'name')
+        .sort({ paymentDate: -1, createdAt: -1 })
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        totalFees: summary.totalFees,
+        totalPaid: summary.totalPaid,
+        totalBalance: summary.totalBalance,
+        // The normal price and the reason for a different one are for staff only
+        courses: summary.courses.map(({ normalPrice: _normalPrice, feeReason: _feeReason, ...course }) => ({
+          ...course,
+          admissionNumber: admissionNumbers.find(n => String(n.course) === String(course.courseId))?.admissionNumber
+        })),
+        payments: payments.map(p => ({
+          _id: p._id,
+          amount: p.amount,
+          paymentDate: p.paymentDate,
+          paymentMethod: p.paymentMethod,
+          transactionId: p.transactionId,
+          receiptNumber: p.receiptNumber,
+          courseName: p.course?.name
+        }))
+      }
+    });
+  } catch (error) {
+    console.error('Get my fees error:', error);
+    next(errorHandler(500, error.message));
+  }
+};
+
 // @desc    Delete a payment
 // @route   DELETE /api/payments/:id
 // @access  Private (Admin only)
@@ -583,16 +641,16 @@ export const deletePayment = async (req, res, next) => {
         title: '🗑️ Payment Record Deleted',
         message: `Payment of KSh ${amount.toLocaleString()} (Receipt: ${receiptNumber}) from ${studentName} for ${courseName} was deleted by ${req.user.name || 'an admin'}.`,
         type: 'payment',
-        actionUrl: '/payments'
+        actionUrl: '/fees/history'
       });
 
-      if (payment.student?.user) {
+      if (payment.student?.user && !isPastRecord(payment.paymentDate)) {
         await NotificationService.createNotification({
           recipientId: payment.student.user._id,
           title: '⚠️ Payment Record Removed',
           message: `Your payment record of KSh ${amount.toLocaleString()} (Receipt: ${receiptNumber}) for ${courseName} has been removed from the system. If you believe this is an error, please contact the finance office immediately.`,
           type: 'alert',
-          actionUrl: `/fees`
+          actionUrl: '/my-fees'
         });
       }
     } catch (notificationError) {
@@ -753,7 +811,7 @@ export const sendOverdueReminder = async (req, res, next) => {
       title: '💰 Fee Payment Reminder',
       message: message,
       type: 'alert',
-      actionUrl: `/fees`
+      actionUrl: '/my-fees'
     });
 
     await NotificationService.createForRole('admin', {

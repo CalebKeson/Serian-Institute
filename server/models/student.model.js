@@ -14,9 +14,9 @@ const studentSchema = new mongoose.Schema({
     course: { type: mongoose.Schema.Types.ObjectId, ref: 'Course', required: true },
     admissionNumber: { type: String, required: true }
   }],
+  // Needed for new students. May not be known for past ones, so the controller checks it.
   dateOfBirth: {
-    type: Date,
-    required: true
+    type: Date
   },
   gender: {
     type: String,

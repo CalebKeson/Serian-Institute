@@ -1,6 +1,7 @@
 // src/components/Courses/CourseFormSteps.jsx
 // The five steps of the add and edit course form. CourseForm.jsx holds the data.
 import React from "react";
+import { hasIntakePassed } from "../../utils/pastRecords";
 import { formatCurrency } from "../../utils/feeFormatter";
 
 const MONTHS = [
@@ -158,6 +159,12 @@ export const CourseStep = ({ form, details, isEditing, listings, onInput, onChan
           />
         </Field>
       </div>
+      {!isEditing && hasIntakePassed(form) && (
+        <p className="mt-2 text-sm text-gray-600">
+          This is an earlier intake. If the course has finished, choose the status Completed in
+          step 4. You can still add the students who trained on it.
+        </p>
+      )}
     </>
   );
 };

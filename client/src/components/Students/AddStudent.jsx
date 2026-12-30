@@ -62,9 +62,9 @@ const AddStudent = () => {
   // Referral state
   const [referralData, setReferralData] = useState(null);
   
-  // Historical record state
-  const [isHistoricalRecord, setIsHistoricalRecord] = useState(false);
-  const [historicalEnrollmentDate, setHistoricalEnrollmentDate] = useState('');
+  // A past student: less may be known about them, and nobody is notified
+  const [isPast, setIsPast] = useState(false);
+  const star = isPast ? ' (optional)' : ' *';
 
   if (user?.role !== 'admin') {
     navigate('/students');
@@ -111,19 +111,23 @@ const AddStudent = () => {
     const newErrors = {};
 
     if (!formData.name.trim()) newErrors.name = 'Full name is required';
-    if (!formData.email.trim()) newErrors.email = 'Email is required';
-    if (!formData.password) newErrors.password = 'Password is required';
-    if (!formData.confirmPassword) newErrors.confirmPassword = 'Please confirm password';
-    if (!formData.dateOfBirth) newErrors.dateOfBirth = 'Date of birth is required';
+    if (!isPast) {
+      if (!formData.email.trim()) newErrors.email = 'Email is required';
+      if (!formData.password) newErrors.password = 'Password is required';
+      if (!formData.confirmPassword) newErrors.confirmPassword = 'Please confirm password';
+      if (!formData.dateOfBirth) newErrors.dateOfBirth = 'Date of birth is required';
+    }
     if (!formData.gender) newErrors.gender = 'Gender is required';
     if (!formData.phone.trim()) newErrors.phone = 'Phone number is required';
-    if (!formData.address.street.trim()) newErrors['address.street'] = 'Street address is required';
-    if (!formData.address.city.trim()) newErrors['address.city'] = 'City is required';
-    if (!formData.address.state.trim()) newErrors['address.state'] = 'State is required';
-    if (!formData.address.zipCode.trim()) newErrors['address.zipCode'] = 'Zip code is required';
-    if (!formData.emergencyContact.name.trim()) newErrors['emergencyContact.name'] = 'Emergency contact name is required';
-    if (!formData.emergencyContact.relationship.trim()) newErrors['emergencyContact.relationship'] = 'Relationship is required';
-    if (!formData.emergencyContact.phone.trim()) newErrors['emergencyContact.phone'] = 'Emergency contact phone is required';
+    if (!isPast) {
+      if (!formData.address.street.trim()) newErrors['address.street'] = 'Street address is required';
+      if (!formData.address.city.trim()) newErrors['address.city'] = 'City is required';
+      if (!formData.address.state.trim()) newErrors['address.state'] = 'State is required';
+      if (!formData.address.zipCode.trim()) newErrors['address.zipCode'] = 'Zip code is required';
+      if (!formData.emergencyContact.name.trim()) newErrors['emergencyContact.name'] = 'Emergency contact name is required';
+      if (!formData.emergencyContact.relationship.trim()) newErrors['emergencyContact.relationship'] = 'Relationship is required';
+      if (!formData.emergencyContact.phone.trim()) newErrors['emergencyContact.phone'] = 'Emergency contact phone is required';
+    }
 
     if (formData.email && !/^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/.test(formData.email)) {
       newErrors.email = 'Please enter a valid email address';
@@ -166,10 +170,7 @@ const AddStudent = () => {
       const dataToSend = {
         ...formatStudentForAPI(submitData, true),
         ...(referralData?.referrerCode && { referralCode: referralData.referrerCode }),
-        ...(isHistoricalRecord && { 
-          isHistoricalRecord: true,
-          historicalEnrollmentDate: historicalEnrollmentDate || null
-        })
+        ...(isPast && { isHistoricalRecord: true, password: undefined })
       };
       
       const result = await createStudent(dataToSend);
@@ -181,11 +182,7 @@ const AddStudent = () => {
           successMessage += ` Referred by: ${referralData.referrerName}.`;
         }
         
-        if (isHistoricalRecord) {
-          successMessage += ` Historical record created with enrollment date ${historicalEnrollmentDate || 'Not specified'}.`;
-        } else {
-          successMessage += ` They get an admission number when you enroll them in a course.`;
-        }
+        successMessage += ` They get an admission number when you enroll them in a course.`;
         
         toast.success(successMessage);
         navigate(`/students/${result.data._id}`);
@@ -237,6 +234,27 @@ const AddStudent = () => {
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
           <form onSubmit={handleSubmit} className="p-6 space-y-8">
+            {/* Past student */}
+            <div className="border border-gray-200 rounded-lg p-4">
+              <label className="flex items-center text-sm font-medium text-gray-900">
+                <input
+                  type="checkbox"
+                  checked={isPast}
+                  onChange={(e) => {
+                    setIsPast(e.target.checked);
+                    setErrors({});
+                  }}
+                  className="mr-2 h-4 w-4 accent-blue-600"
+                />
+                This is a past student
+              </label>
+              <p className="mt-1 ml-6 text-sm text-gray-600">
+                {isPast
+                  ? 'Only the name, gender and phone are needed. Nobody is notified and no password is set. If you add their email, they can set a password with "Forgot password". Give the date they joined when you enroll them.'
+                  : 'Tick this when entering someone from before the system was in use.'}
+              </p>
+            </div>
+
             {/* Personal Information Section */}
             <div>
               <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
@@ -269,7 +287,7 @@ const AddStudent = () => {
 
                 <div>
                   <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">
-                    Email Address *
+                    Email Address{star}
                   </label>
                   <div className="relative">
                     <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -295,7 +313,7 @@ const AddStudent = () => {
 
                 <div>
                   <label htmlFor="dateOfBirth" className="block text-sm font-medium text-gray-700 mb-2">
-                    Date of Birth *
+                    Date of Birth{star}
                   </label>
                   <div className="relative">
                     <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -381,7 +399,7 @@ const AddStudent = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="md:col-span-2">
                   <label htmlFor="address.street" className="block text-sm font-medium text-gray-700 mb-2">
-                    Street Address *
+                    Street Address{star}
                   </label>
                   <input
                     type="text"
@@ -404,7 +422,7 @@ const AddStudent = () => {
 
                 <div>
                   <label htmlFor="address.city" className="block text-sm font-medium text-gray-700 mb-2">
-                    City *
+                    City{star}
                   </label>
                   <input
                     type="text"
@@ -427,7 +445,7 @@ const AddStudent = () => {
 
                 <div>
                   <label htmlFor="address.state" className="block text-sm font-medium text-gray-700 mb-2">
-                    State/Province *
+                    State/Province{star}
                   </label>
                   <input
                     type="text"
@@ -450,7 +468,7 @@ const AddStudent = () => {
 
                 <div>
                   <label htmlFor="address.zipCode" className="block text-sm font-medium text-gray-700 mb-2">
-                    ZIP/Postal Code *
+                    ZIP/Postal Code{star}
                   </label>
                   <input
                     type="text"
@@ -482,7 +500,7 @@ const AddStudent = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                   <label htmlFor="emergencyContact.name" className="block text-sm font-medium text-gray-700 mb-2">
-                    Contact Name *
+                    Contact Name{star}
                   </label>
                   <input
                     type="text"
@@ -505,7 +523,7 @@ const AddStudent = () => {
 
                 <div>
                   <label htmlFor="emergencyContact.relationship" className="block text-sm font-medium text-gray-700 mb-2">
-                    Relationship *
+                    Relationship{star}
                   </label>
                   <input
                     type="text"
@@ -528,7 +546,7 @@ const AddStudent = () => {
 
                 <div className="md:col-span-2">
                   <label htmlFor="emergencyContact.phone" className="block text-sm font-medium text-gray-700 mb-2">
-                    Contact Phone Number *
+                    Contact Phone Number{star}
                   </label>
                   <div className="relative">
                     <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -581,48 +599,8 @@ const AddStudent = () => {
               </div>
             </div>
 
-            {/* Historical Record Section (Admin only) */}
-            {user?.role === 'admin' && (
-              <div className="border-t border-gray-200 pt-4">
-                <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
-                  <Calendar className="w-5 h-5 mr-2 text-blue-600" />
-                  Historical Record (Optional)
-                </h2>
-                
-                <div className="space-y-4">
-                  <label className="flex items-center space-x-2">
-                    <input
-                      type="checkbox"
-                      checked={isHistoricalRecord}
-                      onChange={(e) => setIsHistoricalRecord(e.target.checked)}
-                      className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span className="text-sm text-gray-700">This is a historical student record (past student)</span>
-                  </label>
-                  
-                  {isHistoricalRecord && (
-                    <div>
-                      <label htmlFor="historicalEnrollmentDate" className="block text-sm font-medium text-gray-700 mb-2">
-                        Historical Enrollment Date
-                      </label>
-                      <input
-                        type="date"
-                        id="historicalEnrollmentDate"
-                        name="historicalEnrollmentDate"
-                        value={historicalEnrollmentDate}
-                        onChange={(e) => setHistoricalEnrollmentDate(e.target.value)}
-                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                      />
-                      <p className="mt-1 text-xs text-gray-500">
-                        Set the original enrollment date for this historical student
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
             {/* Account Security Section */}
+            {!isPast && (
             <div>
               <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
                 <Lock className="w-5 h-5 mr-2 text-blue-600" />
@@ -708,6 +686,7 @@ const AddStudent = () => {
                 </div>
               </div>
             </div>
+            )}
 
             {/* Form Actions */}
             <div className="flex justify-end space-x-4 pt-6 border-t border-gray-200">

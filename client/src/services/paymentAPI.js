@@ -49,6 +49,11 @@ export const paymentAPI = {
     return api.delete(`/payments/${id}`);
   },
   
+  // The signed-in student's own fees
+  getMyFees: () => {
+    return api.get('/payments/my-fees');
+  },
+  
   getStudentFeeSummary: (studentId) => {
     return api.get(`/payments/student/${studentId}/summary`);
   },

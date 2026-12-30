@@ -37,7 +37,7 @@ import GradeTable from '../../components/Grades/GradeTable';
 import GradeStatistics from '../../components/Grades/GradeStatistics';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
-import { getAdmissionNumber } from '../../utils/admissionNumber';
+import { getAdmissionNumber, getJoinedOn, getTrainingStatus } from '../../utils/admissionNumber';
 
 const StudentProfile = () => {
   const navigate = useNavigate();
@@ -133,7 +133,8 @@ const StudentProfile = () => {
           courseName: e.course?.name,
           courseId: e.course?._id,
           enrollmentDate: e.enrollmentDate,
-          status: e.status
+          status: e.status,
+          leftReason: e.leftReason
         }));
       setAdmissionNumbers(admissions);
     } else {
@@ -151,7 +152,7 @@ const StudentProfile = () => {
   const loadStudentData = async () => {
     await Promise.all([
       fetchStudentWithEnrollments(id),
-      fetchStudentEnrollments(id),
+      fetchStudentEnrollments(id, 'all'),
       fetchStudentFeeSummary(id)
     ]);
   };
@@ -285,8 +286,8 @@ const StudentProfile = () => {
   const statusConfig = getStatusConfig(currentStudent?.status);
   const stats = getEnrollmentStats();
   const gpa = calculateGPA();
-  const enrollmentsArray = Array.isArray(studentEnrollments) ? studentEnrollments : [];
-  const hasEnrollments = enrollmentsArray.length > 0;
+  const joinedOn = getJoinedOn({ admissionNumbers });
+  const trainingStatus = getTrainingStatus({ admissionNumbers });
 
   return (
     <>
@@ -362,7 +363,7 @@ const StudentProfile = () => {
                     <statusConfig.icon className="w-3 h-3 mr-1" />
                     {statusConfig.label}
                   </span>
-                  {hasEnrollments ? (
+                  {trainingStatus === 'Enrolled' ? (
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
                       <GraduationCap className="w-3 h-3 mr-1" />
                       Enrolled in {stats.enrolled} course(s)
@@ -370,7 +371,7 @@ const StudentProfile = () => {
                   ) : (
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">
                       <AlertCircle className="w-3 h-3 mr-1" />
-                      Not Enrolled
+                      {trainingStatus}
                     </span>
                   )}
                 </div>
@@ -538,7 +539,7 @@ const StudentProfile = () => {
                     </label>
                     <div className="flex items-center text-gray-900">
                       <Mail className="w-4 h-4 mr-2 text-blue-500" />
-                      {currentStudent?.user?.email}
+                      {currentStudent?.user?.email || 'Not given'}
                     </div>
                   </div>
 
@@ -558,7 +559,7 @@ const StudentProfile = () => {
                     </label>
                     <div className="flex items-center text-gray-900">
                       <Calendar className="w-4 h-4 mr-2 text-blue-500" />
-                      {formatDate(currentStudent?.dateOfBirth)}
+                      {currentStudent?.dateOfBirth ? formatDate(currentStudent.dateOfBirth) : 'Not given'}
                     </div>
                   </div>
 
@@ -578,7 +579,7 @@ const StudentProfile = () => {
                     </label>
                     <div className="flex items-center text-gray-900">
                       <Clock className="w-4 h-4 mr-2 text-blue-500" />
-                      {formatDate(currentStudent?.enrollmentDate)}
+                      {formatDate(joinedOn)}
                     </div>
                   </div>
 
@@ -605,9 +606,11 @@ const StudentProfile = () => {
                   <div className="flex items-start">
                     <MapPin className="w-5 h-5 mr-3 text-blue-500 mt-0.5" />
                     <div>
-                      <p className="font-medium text-gray-900">{currentStudent?.address?.street}</p>
+                      <p className="font-medium text-gray-900">
+                        {currentStudent?.address?.street || (!currentStudent?.address?.city && 'Not given')}
+                      </p>
                       <p className="text-gray-600">
-                        {currentStudent?.address?.city}, {currentStudent?.address?.state} {currentStudent?.address?.zipCode}
+                        {[currentStudent?.address?.city, [currentStudent?.address?.state, currentStudent?.address?.zipCode].filter(Boolean).join(' ')].filter(Boolean).join(', ')}
                       </p>
                     </div>
                   </div>
@@ -627,7 +630,7 @@ const StudentProfile = () => {
                       Contact Name
                     </label>
                     <p className="text-gray-900 font-medium">
-                      {currentStudent?.emergencyContact?.name}
+                      {currentStudent?.emergencyContact?.name || 'Not given'}
                     </p>
                   </div>
 
@@ -636,7 +639,7 @@ const StudentProfile = () => {
                       Relationship
                     </label>
                     <p className="text-gray-900 font-medium">
-                      {currentStudent?.emergencyContact?.relationship}
+                      {currentStudent?.emergencyContact?.relationship || 'Not given'}
                     </p>
                   </div>
 
@@ -646,7 +649,7 @@ const StudentProfile = () => {
                     </label>
                     <div className="flex items-center text-gray-900">
                       <Phone className="w-4 h-4 mr-2 text-blue-500" />
-                      {currentStudent?.emergencyContact?.phone}
+                      {currentStudent?.emergencyContact?.phone || 'Not given'}
                     </div>
                   </div>
                 </div>
@@ -679,14 +682,16 @@ const StudentProfile = () => {
                   <div className="flex justify-between items-center">
                     <span className="text-sm text-gray-500">Student Since</span>
                     <span className="text-sm font-medium text-gray-900">
-                      {formatDate(currentStudent?.enrollmentDate)}
+                      {formatDate(joinedOn)}
                     </span>
                   </div>
                   
                   <div className="flex justify-between items-center">
                     <span className="text-sm text-gray-500">Enrollment Length</span>
                     <span className="text-sm font-medium text-gray-900">
-                      {Math.floor((new Date() - new Date(currentStudent?.enrollmentDate)) / (1000 * 60 * 60 * 24))} days
+                      {joinedOn
+                        ? `${Math.floor((new Date() - new Date(joinedOn)) / (1000 * 60 * 60 * 24))} days`
+                        : 'N/A'}
                     </span>
                   </div>
                   
@@ -831,6 +836,12 @@ const StudentProfile = () => {
                     <GraduationCap className="w-3 h-3 mr-1" />
                     {stats.completed} Completed
                   </span>
+                  {stats.dropped > 0 && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800">
+                      <XCircle className="w-3 h-3 mr-1" />
+                      {stats.dropped} Terminated or Discontinued
+                    </span>
+                  )}
                 </div>
               </div>
             </div>

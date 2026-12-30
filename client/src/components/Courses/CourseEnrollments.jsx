@@ -18,6 +18,7 @@ import { useEnrollmentStore } from '../../stores/enrollmentStore';
 import { useAuthStore } from '../../stores/authStore';
 import EnrollmentTable from '../../components/Enrollment/EnrollmentTable';
 import AddStudentModal from '../../components/Enrollment/AddStudentModal';
+import EndTrainingModal from '../../components/Enrollment/EndTrainingModal';
 import ChangeFeeModal from '../../components/Fees/ChangeFeeModal';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
@@ -72,6 +73,7 @@ const CourseEnrollments = () => {
   const [listSearch, setListSearch] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [feeEnrollment, setFeeEnrollment] = useState(null);
+  const [ending, setEnding] = useState(null); // { enrollment, outcome }
   const [searchTerm, setSearchTerm] = useState('');
   const [enrolling, setEnrolling] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -137,8 +139,11 @@ const CourseEnrollments = () => {
     try {
       const result = await updateEnrollment(enrollmentId, data);
       if (!result.success) return; // the store has shown why
+      setEnding(null);
       await loadData();
-      toast.success(`Student marked as ${data.leftReason || data.status}`);
+      toast.success(ending && ending.enrollment.status !== 'enrolled'
+        ? 'Date changed'
+        : `Student marked as ${data.leftReason || data.status}`);
     } catch (error) {
       console.error('Update status error:', error);
       toast.error('Failed to update status');
@@ -167,7 +172,7 @@ const CourseEnrollments = () => {
 
   const handleExport = () => {
     const headers = [
-      'Admission Number', 'Student Name', 'Email', 'Enrollment Date', 'Status', 'Grade',
+      'Admission Number', 'Student Name', 'Email', 'Enrollment Date', 'Status', 'Date Completed/Terminated/Discontinued', 'Grade',
       ...(canSeeFees ? ['Fee', 'Normal Fee', 'Reason for Different Fee', 'Paid', 'Balance', 'Owed When Terminated/Discontinued'] : [])
     ];
     const rows = shown.map(e => [
@@ -176,6 +181,7 @@ const CourseEnrollments = () => {
       e.student?.user?.email || 'N/A',
       new Date(e.enrollmentDate).toLocaleDateString(),
       VIEWS.find(v => v.id === getView(e))?.label || e.status,
+      e.completedDate || e.droppedDate ? new Date(e.completedDate || e.droppedDate).toLocaleDateString() : '',
       e.grade || 'Not graded',
       ...(canSeeFees
         ? [e.fee?.price || 0, e.fee?.normalPrice ?? e.fee?.price ?? 0, e.fee?.feeReason || '', e.fee?.paid || 0, e.fee?.balance || 0, e.fee?.unpaidOnLeaving || 0]
@@ -257,7 +263,7 @@ const CourseEnrollments = () => {
               <Download className="w-4 h-4 mr-2" />
               Export
             </button>
-            {loaded && canEnroll && !isFull && addButton}
+            {loaded && canEnroll && addButton}
           </div>
         </div>
 
@@ -339,7 +345,7 @@ const CourseEnrollments = () => {
               <Users className="mx-auto h-10 w-10 text-gray-300" />
               <h3 className="mt-3 text-base font-medium text-gray-900">No students yet</h3>
               <p className="mt-1 mb-5 text-sm text-gray-500">Students you add to this course appear here.</p>
-              {canEnroll && !isFull && addButton}
+              {canEnroll && addButton}
             </div>
           ) : loaded && shown.length === 0 ? (
             <p className="text-center py-12 px-4 text-sm text-gray-500">
@@ -353,6 +359,7 @@ const CourseEnrollments = () => {
               loading={!loaded || refreshing}
               onUpdateEnrollment={handleUpdateStatus}
               onChangeFee={canEnroll ? setFeeEnrollment : undefined}
+              onEndTraining={(enrollment, outcome) => setEnding({ enrollment, outcome })}
               currentUser={user}
               view="course"
             />
@@ -370,6 +377,15 @@ const CourseEnrollments = () => {
           onEnrollStudent={handleEnrollStudent}
           onClose={closeAddModal}
           loading={enrolling}
+        />
+      )}
+
+      {ending && (
+        <EndTrainingModal
+          enrollment={ending.enrollment}
+          outcome={ending.outcome}
+          onSave={handleUpdateStatus}
+          onClose={() => setEnding(null)}
         />
       )}
 

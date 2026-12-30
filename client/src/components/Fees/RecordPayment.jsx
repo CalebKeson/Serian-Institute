@@ -35,6 +35,7 @@ import { courseAPI } from '../../services/courseAPI';
 import { enrollmentAPI } from '../../services/enrollmentAPI';
 import { amountLeftToShare, newSplitLine } from '../../utils/splitPayment';
 import SplitPaymentLines from './SplitPaymentLines';
+import { OLD_RECORD_NOTE, isPastRecord } from '../../utils/pastRecords';
 import toast from 'react-hot-toast';
 import { getAdmissionNumber } from '../../utils/admissionNumber';
 
@@ -1144,6 +1145,9 @@ const RecordPayment = () => {
                     <AlertCircle className="w-4 h-4 mr-1" />
                     {errors.paymentDate}
                   </p>
+                )}
+                {isPastRecord(formData.paymentDate) && (
+                  <p className="mt-1 text-sm text-gray-500">{OLD_RECORD_NOTE}</p>
                 )}
               </div>
 

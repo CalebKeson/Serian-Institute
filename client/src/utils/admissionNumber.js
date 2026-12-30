@@ -18,6 +18,26 @@ export const getAdmissionNumber = (student, course = null) => {
 };
 
 /**
+ * The day the student joined their first course, or undefined if not enrolled yet.
+ * Their own enrollmentDate is only the day they were added to the system.
+ */
+export const getJoinedOn = (student) =>
+  (student?.admissionNumbers || []).map(n => n.enrollmentDate).filter(Boolean).sort()[0];
+
+/**
+ * Where the student's training stands across all their courses.
+ * Someone still on a course counts as Enrolled, whatever happened on the others.
+ * If they are on none, a course they completed counts before one they stopped.
+ */
+export const getTrainingStatus = (student) => {
+  const courses = student?.admissionNumbers || [];
+  if (!courses.length) return 'Not Enrolled';
+  if (courses.some(c => c.status === 'enrolled')) return 'Enrolled';
+  if (courses.some(c => c.status === 'completed')) return 'Completed';
+  return courses[courses.length - 1].leftReason === 'terminated' ? 'Terminated' : 'Discontinued';
+};
+
+/**
  * The student's number for the course a payment was for.
  * Reports send the numbers on the payment itself, other lists on payment.student.
  */

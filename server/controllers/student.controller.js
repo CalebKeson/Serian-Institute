@@ -1,5 +1,7 @@
 // backend/controllers/student.controller.js - COMPLETE UPDATED VERSION
 
+import crypto from 'crypto';
+
 import Student from '../models/student.model.js';
 import User from '../models/user.model.js';
 import Enrollment from '../models/enrollment.model.js';
@@ -109,7 +111,7 @@ export const getStudent = async (req, res, next) => {
       path: 'course',
       select: 'courseCode name price duration intakeMonth intakeYear'
     })
-    .select('admissionNumber course enrollmentDate status completedAt grade');
+    .select('admissionNumber course enrollmentDate status completedDate grade');
 
     const allAdmissionNumbers = await getStudentAdmissionNumbers(student._id);
     const activeEnrollments = enrollments.filter(e => e.status === 'enrolled');
@@ -127,7 +129,7 @@ export const getStudent = async (req, res, next) => {
       intakeYear: e.course.intakeYear,
       enrollmentDate: e.enrollmentDate,
       status: e.status,
-      completedAt: e.completedAt,
+      completedAt: e.completedDate,
       grade: e.grade
     }));
     studentWithEnrollments.admissionNumbers = allAdmissionNumbers;
@@ -163,8 +165,6 @@ export const createStudent = async (req, res, next) => {
   try {
     const { 
       name, 
-      email, 
-      password, 
       role, 
       referralCode,
       isHistoricalRecord,
@@ -173,19 +173,31 @@ export const createStudent = async (req, res, next) => {
     } = req.body;
     delete studentData.admissionNumbers; // only enrolling gives a number
 
-    if (!name || !email || !password) {
+    // A past student's email and date of birth may not be known. They get a
+    // password nobody has seen; with an email, they can set their own through
+    // "Forgot password".
+    const email = studentData.email?.trim() || undefined;
+    const password = studentData.password ||
+      (isHistoricalRecord ? crypto.randomBytes(24).toString('hex') : undefined);
+    delete studentData.email;
+    delete studentData.password;
+    if (!studentData.dateOfBirth) delete studentData.dateOfBirth;
+
+    if (!name || !password || (!email && !isHistoricalRecord)) {
       await session.abortTransaction();
       session.endSession();
       return next(errorHandler(400, 'Name, email, and password are required'));
     }
 
-    if (!studentData.dateOfBirth || !studentData.gender || !studentData.phone) {
+    if (!studentData.gender || !studentData.phone || (!studentData.dateOfBirth && !isHistoricalRecord)) {
       await session.abortTransaction();
       session.endSession();
-      return next(errorHandler(400, 'Date of birth, gender, and phone are required'));
+      return next(errorHandler(400, isHistoricalRecord
+        ? 'Gender and phone are required'
+        : 'Date of birth, gender, and phone are required'));
     }
 
-    const existingUser = await User.findOne({ email }).session(session);
+    const existingUser = email && await User.findOne({ email }).session(session);
     if (existingUser) {
       await session.abortTransaction();
       session.endSession();
@@ -238,10 +250,11 @@ export const createStudent = async (req, res, next) => {
       .populate('user', 'name email role')
       .populate('referredBy', 'referrerName referrerType');
 
-    try {
+    // Entering a past student tells nobody
+    if (!isHistoricalRecord) try {
       await NotificationService.createForRole('admin', {
-        title: isHistoricalRecord ? '📜 Historical Student Record Added' : '🎓 New Student Created',
-        message: `${name} has been registered. They get an admission number when enrolled in a course.${isHistoricalRecord ? ' (Historical Record)' : ''}`,
+        title: '🎓 New Student Created',
+        message: `${name} has been registered. They get an admission number when enrolled in a course.`,
         type: 'student',
         actionUrl: `/students/${populatedStudent._id}`
       });
@@ -253,18 +266,10 @@ export const createStudent = async (req, res, next) => {
         day: 'numeric' 
       });
       
-      let welcomeMessage = `Hello ${name}! Your student account has been successfully created on ${currentDate}.`;
-      
-      if (isHistoricalRecord) {
-        welcomeMessage = `Hello ${name}! A historical student record has been created for you on ${currentDate}. This record represents your past enrollment at Serian Institute.`;
-      } else {
-        welcomeMessage += ` You are currently not enrolled in any course. You will receive an admission number when you are enrolled in a course. Welcome to our learning community! 🚀`;
-      }
-      
       await NotificationService.createNotification({
         recipientId: user._id,
-        title: isHistoricalRecord ? '📜 Historical Record Created' : '🎉 Welcome to Serian Institute!',
-        message: welcomeMessage,
+        title: '🎉 Welcome to Serian Institute!',
+        message: `Hello ${name}! Your student account has been successfully created on ${currentDate}. You are currently not enrolled in any course. You will receive an admission number when you are enrolled in a course. Welcome to our learning community! 🚀`,
         type: 'student',
         actionUrl: '/dashboard'
       });
@@ -308,6 +313,12 @@ export const updateStudent = async (req, res, next) => {
 
     const { name, email, status, studentCategory, graduationDate, ...studentData } = req.body;
     delete studentData.admissionNumbers; // only enrolling gives a number
+    if (!studentData.dateOfBirth) {
+      if ('dateOfBirth' in studentData && !student.isHistoricalRecord) {
+        return next(errorHandler(400, 'Date of birth is required'));
+      }
+      delete studentData.dateOfBirth;
+    }
 
     const changes = [];
     let wasMarkedGraduated = false;
@@ -379,7 +390,7 @@ export const updateStudent = async (req, res, next) => {
       );
     }
 
-    if (changes.length > 0) {
+    if (changes.length > 0 && !student.isHistoricalRecord) {
       try {
         await NotificationService.createForRole('admin', {
           title: '📝 Student Profile Updated',
@@ -670,7 +681,7 @@ export const getStudentWithEnrollments = async (req, res, next) => {
         select: 'name email'
       }
     })
-    .select('admissionNumber course enrollmentDate status completedAt grade');
+    .select('admissionNumber course enrollmentDate status completedDate grade');
 
     const studentWithEnrollments = student.toObject();
     studentWithEnrollments.enrollments = enrollments.map(e => ({
@@ -685,7 +696,7 @@ export const getStudentWithEnrollments = async (req, res, next) => {
       instructor: e.course.instructor,
       enrollmentDate: e.enrollmentDate,
       status: e.status,
-      completedAt: e.completedAt,
+      completedAt: e.completedDate,
       grade: e.grade
     }));
     studentWithEnrollments.hasEnrollments = enrollments.length > 0;
