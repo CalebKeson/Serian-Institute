@@ -8,8 +8,14 @@ import { errorHandler } from '../utils/error.js';
 import NotificationService from '../services/notificationService.js';
 import { getCourseEnrollmentStats } from '../services/admissionNumberService.js';
 
-// What can be set on an intake. Everything else is copied from the course list.
-const INTAKE_FIELDS = ['intakeMonth', 'intakeYear', 'instructor', 'schedule', 'maxStudents', 'status'];
+// What can be set on an intake. Everything else, including the price, is copied
+// from the course list. The details start as a copy and can then be changed.
+const DETAIL_FIELDS = [
+  'description', 'courseBreakdown', 'requirements', 'notes', 'workshopRequired', 'skillsLabRequired'
+];
+const INTAKE_FIELDS = [
+  'intakeMonth', 'intakeYear', 'instructor', 'schedule', 'maxStudents', 'status', ...DETAIL_FIELDS
+];
 
 const pickIntakeFields = (body = {}) => Object.fromEntries(
   INTAKE_FIELDS.filter((field) => body[field] !== undefined).map((field) => [field, body[field]])
@@ -204,7 +210,7 @@ export const createCourse = async (req, res, next) => {
       return next(errorHandler(400, `${listing.displayName} has no fixed price, so it cannot be opened yet`));
     }
 
-    course = new Course({ ...pickIntakeFields(req.body), ...copyFromListing(listing) });
+    course = new Course({ ...copyFromListing(listing), ...pickIntakeFields(req.body) });
     await course.validate();
 
     const { intakeMonth, intakeYear } = course;
@@ -302,6 +308,7 @@ export const updateCourse = async (req, res, next) => {
       if (course.maxStudents !== existingCourse.maxStudents) changes.push('maximum students');
       if (course.status !== existingCourse.status) changes.push('status');
       if (JSON.stringify(course.schedule) !== JSON.stringify(existingCourse.schedule)) changes.push('schedule');
+      if (DETAIL_FIELDS.some((field) => course[field] !== existingCourse[field])) changes.push('details');
       
       await NotificationService.createForRole('admin', {
         title: '📝 Course Updated',
