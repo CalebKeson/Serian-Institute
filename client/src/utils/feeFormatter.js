@@ -448,3 +448,6 @@ export default {
   prepareMonthlyTrendData,
   groupPaymentsByDate
 };
+// An agreed fee can be saved once it is a whole amount with a reason
+export const isAgreedFeeReady = (fee, reason) =>
+  String(fee).trim() !== '' && Number.isInteger(Number(fee)) && Number(fee) >= 0 && reason.trim() !== '';

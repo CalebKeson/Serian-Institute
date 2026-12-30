@@ -1,9 +1,12 @@
 // frontend/src/pages/Instructor/StudentFeeDetails.jsx
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { ArrowLeft, DollarSign, Calendar, CreditCard, User, Mail, Phone } from 'lucide-react';
-import { formatCurrency } from '../../utils/feeFormatter';
-import toast from 'react-hot-toast';
+import { ArrowLeft, DollarSign, Calendar, CreditCard, Mail, Phone } from 'lucide-react';
+import {
+  formatCurrency, formatDate, getFeeStatusBadge, getOwedLabel, getPaymentMethodInfo
+} from '../../utils/feeFormatter';
+import { studentAPI } from '../../services/studentAPI';
+import { paymentAPI } from '../../services/paymentAPI';
 import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const StudentFeeDetails = () => {
@@ -11,103 +14,69 @@ const StudentFeeDetails = () => {
   const navigate = useNavigate();
   
   const [student, setStudent] = useState(null);
-  const [feeSummary, setFeeSummary] = useState(null);
-  const [courseBreakdown, setCourseBreakdown] = useState([]);
-  const [recentPayments, setRecentPayments] = useState([]);
+  const [fees, setFees] = useState(null);
+  const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   
   useEffect(() => {
-    loadStudentFeeDetails();
-  }, [studentId]);
-  
-  const loadStudentFeeDetails = async () => {
+    let current = true;
     setLoading(true);
-    try {
-      // Fetch student details
-      const studentRes = await fetch(`/api/students/${studentId}`);
-      const studentData = await studentRes.json();
-      
-      // Fetch student fee summary
-      const feeRes = await fetch(`/api/payments/student/${studentId}/summary`);
-      const feeData = await feeRes.json();
-      
-      if (studentData.success) {
-        setStudent(studentData.data);
-      }
-      
-      if (feeData.success) {
-        setFeeSummary(feeData.data.summary);
-        setCourseBreakdown(feeData.data.courseBreakdown || []);
-        setRecentPayments(feeData.data.recentPayments || []);
-      }
-    } catch (error) {
-      console.error('Failed to load student fee details:', error);
-      toast.error('Failed to load fee details');
-      
-      // Set mock data for demonstration
-      setStudent({
-        user: { name: 'John Doe', email: 'john.doe@example.com' },
-        studentId: 'STU-001',
-        phone: '0712345678'
-      });
-      setFeeSummary({
-        totalFees: 150000,
-        totalPaid: 75000,
-        outstandingBalance: 75000,
-        paymentPercentage: 50
-      });
-      setCourseBreakdown([
-        {
-          course: { courseCode: 'CNA101', name: 'Introduction to Nursing', price: 75000 },
-          totalPaid: 50000,
-          remainingBalance: 25000,
-          paymentPercentage: 67
-        },
-        {
-          course: { courseCode: 'CNA102', name: 'Patient Care Basics', price: 75000 },
-          totalPaid: 25000,
-          remainingBalance: 50000,
-          paymentPercentage: 33
-        }
-      ]);
-      setRecentPayments([
-        { amount: 25000, paymentDate: '2026-04-15', paymentMethod: 'mpesa', course: { name: 'Introduction to Nursing' } },
-        { amount: 25000, paymentDate: '2026-04-01', paymentMethod: 'bank_transfer', course: { name: 'Patient Care Basics' } },
-        { amount: 25000, paymentDate: '2026-03-15', paymentMethod: 'mpesa', course: { name: 'Introduction to Nursing' } }
-      ]);
-    } finally {
-      setLoading(false);
-    }
-  };
-  
-  const getPaymentMethodDisplay = (method) => {
-    const methods = {
-      mpesa: 'M-Pesa',
-      bank_transfer: 'Bank Transfer',
-      cash: 'Cash',
-      cheque: 'Cheque'
-    };
-    return methods[method] || method;
-  };
-  
-  const formatDate = (dateString) => {
-    if (!dateString) return 'N/A';
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric'
-    });
-  };
+    Promise.all([
+      studentAPI.getStudent(studentId),
+      paymentAPI.getStudentFeeSummary(studentId),
+      paymentAPI.getPayments({ studentId, limit: 10 })
+    ])
+      .then(([studentResponse, feeResponse, paymentsResponse]) => {
+        if (!current) return;
+        setStudent(studentResponse.data.data);
+        setFees(feeResponse.data.data.paymentSummary);
+        setPayments(paymentsResponse.data.data || []);
+      })
+      .catch(() => current && setStudent(null))
+      .finally(() => current && setLoading(false));
+    return () => { current = false; };
+  }, [studentId, attempt]);
   
   if (loading) {
     return (
-      <>
-        <div className="flex items-center justify-center min-h-96">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      <div className="p-6 max-w-7xl mx-auto animate-pulse" aria-busy="true" aria-label="Loading fee details">
+        <div className="h-8 w-64 bg-gray-200 rounded mb-6" />
+        <div className="h-28 bg-gray-200 rounded-xl mb-6" />
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+          {[1, 2, 3, 4].map(n => <div key={n} className="h-24 bg-gray-200 rounded-xl" />)}
         </div>
-      </>
+        <div className="h-48 bg-gray-200 rounded-xl mb-6" />
+        <div className="h-48 bg-gray-200 rounded-xl" />
+      </div>
     );
   }
+  
+  if (!student) {
+    return (
+      <div className="p-6 max-w-7xl mx-auto">
+        <button
+          onClick={() => navigate(-1)}
+          className="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-4"
+        >
+          <ArrowLeft className="w-4 h-4" /> Back
+        </button>
+        <div className="bg-white rounded-xl border border-gray-200 p-8 text-center">
+          <p className="text-gray-700">This student's fee details could not be loaded.</p>
+          <button
+            onClick={() => setAttempt(n => n + 1)}
+            className="mt-3 text-sm font-medium text-blue-600 hover:text-blue-800"
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+  
+  const courses = fees.courses;
+  // The day they joined their first course, not the day they were added to the system
+  const joinedOn = (student.admissionNumbers || []).map(e => e.enrollmentDate).filter(Boolean).sort()[0];
   
   return (
     <>
@@ -134,17 +103,17 @@ const StudentFeeDetails = () => {
         
         {/* Student Information Card */}
         <div className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-4">
-              <div className="h-14 w-14 bg-gradient-to-r from-blue-600 to-indigo-700 rounded-full flex items-center justify-center">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="h-14 w-14 flex-shrink-0 bg-gradient-to-r from-blue-600 to-indigo-700 rounded-full flex items-center justify-center">
                 <span className="text-white font-bold text-lg">
                   {student?.user?.name?.charAt(0).toUpperCase()}
                 </span>
               </div>
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-xl font-bold text-gray-900">{student?.user?.name}</h2>
                 <p className="text-sm text-gray-500">Admission No.: {getAdmissionNumber(student)}</p>
-                <div className="flex items-center gap-4 mt-2">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2">
                   <span className="flex items-center gap-1 text-sm text-gray-500">
                     <Mail className="w-3 h-3" /> {student?.user?.email}
                   </span>
@@ -154,10 +123,10 @@ const StudentFeeDetails = () => {
                 </div>
               </div>
             </div>
-            <div className="text-right">
+            <div className="sm:text-right">
               <p className="text-sm text-gray-500">Student Since</p>
               <p className="text-sm font-medium text-gray-900">
-                {formatDate(student?.enrollmentDate)}
+                {formatDate(joinedOn)}
               </p>
             </div>
           </div>
@@ -171,7 +140,7 @@ const StudentFeeDetails = () => {
               <DollarSign className="w-4 h-4 text-blue-500" />
             </div>
             <p className="text-2xl font-bold text-gray-900">
-              {formatCurrency(feeSummary?.totalFees || 0)}
+              {formatCurrency(fees.totalFees)}
             </p>
           </div>
           
@@ -181,7 +150,7 @@ const StudentFeeDetails = () => {
               <CreditCard className="w-4 h-4 text-green-500" />
             </div>
             <p className="text-2xl font-bold text-green-600">
-              {formatCurrency(feeSummary?.totalPaid || 0)}
+              {formatCurrency(fees.totalPaid)}
             </p>
           </div>
           
@@ -191,7 +160,7 @@ const StudentFeeDetails = () => {
               <DollarSign className="w-4 h-4 text-orange-500" />
             </div>
             <p className="text-2xl font-bold text-orange-600">
-              {formatCurrency(feeSummary?.outstandingBalance || 0)}
+              {formatCurrency(fees.totalBalance)}
             </p>
           </div>
           
@@ -201,12 +170,12 @@ const StudentFeeDetails = () => {
               <Calendar className="w-4 h-4 text-purple-500" />
             </div>
             <p className="text-2xl font-bold text-purple-600">
-              {Math.round(feeSummary?.paymentPercentage || 0)}%
+              {Math.round(fees.overallPercentage)}%
             </p>
             <div className="w-full bg-gray-200 rounded-full h-1.5 mt-2">
               <div 
                 className="bg-green-600 rounded-full h-1.5"
-                style={{ width: `${feeSummary?.paymentPercentage || 0}%` }}
+                style={{ width: `${Math.min(100, fees.overallPercentage)}%` }}
               />
             </div>
           </div>
@@ -230,29 +199,38 @@ const StudentFeeDetails = () => {
                  </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">
-                {courseBreakdown.length > 0 ? (
-                  courseBreakdown.map((course, index) => (
-                    <tr key={index} className="hover:bg-gray-50">
+                {courses.length > 0 ? (
+                  courses.map((course) => (
+                    <tr key={course.courseId} className="hover:bg-gray-50">
                       <td className="px-6 py-4">
                         <div>
-                          <p className="text-sm font-medium text-gray-900">{course.course?.courseCode}</p>
-                          <p className="text-xs text-gray-500">{course.course?.name}</p>
+                          <p className="text-sm font-medium text-gray-900">{course.courseCode}</p>
+                          <p className="text-xs text-gray-500">{course.courseName}</p>
                         </div>
                        </td>
                       <td className="px-6 py-4 text-sm text-gray-900">
-                        {formatCurrency(course.course?.price || 0)}
+                        {formatCurrency(course.price)}
+                        {course.normalPrice !== undefined && (
+                          <p className="text-xs text-gray-500">
+                            Normally {formatCurrency(course.normalPrice)}
+                            {course.feeReason && ` • ${course.feeReason}`}
+                          </p>
+                        )}
                        </td>
                       <td className="px-6 py-4 text-sm text-green-600">
-                        {formatCurrency(course.totalPaid || 0)}
+                        {formatCurrency(course.paid)}
                        </td>
                       <td className="px-6 py-4 text-sm text-orange-600">
-                        {formatCurrency(course.remainingBalance || 0)}
+                        {formatCurrency(course.balance)}
+                        {course.unpaidOnLeaving > 0 && (
+                          <p className="text-xs text-gray-500">
+                            {formatCurrency(course.unpaidOnLeaving)} {getOwedLabel(course.status)}
+                          </p>
+                        )}
                        </td>
                       <td className="px-6 py-4">
-                        <span className={`px-2 py-1 text-xs rounded-full ${
-                          course.remainingBalance === 0 ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'
-                        }`}>
-                          {course.remainingBalance === 0 ? 'Paid' : 'Pending'}
+                        <span className={`px-2 py-1 text-xs rounded-full whitespace-nowrap ${getFeeStatusBadge(course.status).color}`}>
+                          {getFeeStatusBadge(course.status).label}
                         </span>
                        </td>
                     </tr>
@@ -287,9 +265,9 @@ const StudentFeeDetails = () => {
                  </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">
-                {recentPayments.length > 0 ? (
-                  recentPayments.map((payment, index) => (
-                    <tr key={index} className="hover:bg-gray-50">
+                {payments.length > 0 ? (
+                  payments.map((payment) => (
+                    <tr key={payment._id} className="hover:bg-gray-50">
                       <td className="px-6 py-4 text-sm text-gray-500">
                         {formatDate(payment.paymentDate)}
                        </td>
@@ -300,10 +278,10 @@ const StudentFeeDetails = () => {
                         {formatCurrency(payment.amount)}
                        </td>
                       <td className="px-6 py-4 text-sm text-gray-500">
-                        {getPaymentMethodDisplay(payment.paymentMethod)}
+                        {payment.paymentMethod === 'bank_transfer' ? 'Bank Transfer' : getPaymentMethodInfo(payment.paymentMethod).label}
                        </td>
                       <td className="px-6 py-4 text-sm text-gray-500">
-                        {payment.transactionId || payment.paymentReference || '-'}
+                        {payment.transactionId || payment.paymentReference || payment.receiptNumber || '-'}
                        </td>
                     </tr>
                   ))

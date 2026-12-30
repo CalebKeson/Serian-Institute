@@ -27,6 +27,7 @@ const FeeBreakdown = ({
   studentId,
   onRecordPayment,
   onViewCourse,
+  onChangeFee,
   showActions = true,
   compact = false,
   title = 'Course Fee Breakdown'
@@ -265,6 +266,11 @@ const FeeBreakdown = ({
                 </div>
                 <div className="col-span-1 text-right font-medium text-gray-900">
                   {formatCurrency(course.price)}
+                  {course.normalPrice !== undefined && (
+                    <p className="text-xs font-normal text-gray-500 line-through" title="Normal fee">
+                      {formatCurrency(course.normalPrice)}
+                    </p>
+                  )}
                 </div>
                 <div className="col-span-1 text-right font-medium text-green-600">
                   {formatCurrency(course.paid)}
@@ -456,6 +462,28 @@ const FeeBreakdown = ({
                           <span className="text-gray-500">Total Fee:</span>
                           <span className="font-medium text-gray-900">{formatCurrency(course.price)}</span>
                         </div>
+                        {course.normalPrice !== undefined && (
+                          <>
+                            <div className="flex justify-between text-sm">
+                              <span className="text-gray-500">Normal Fee:</span>
+                              <span className="font-medium text-gray-900">{formatCurrency(course.normalPrice)}</span>
+                            </div>
+                            {course.feeReason && (
+                              <div className="flex justify-between gap-4 text-sm">
+                                <span className="text-gray-500">Reason:</span>
+                                <span className="font-medium text-gray-900 text-right">{course.feeReason}</span>
+                              </div>
+                            )}
+                          </>
+                        )}
+                        {onChangeFee && (
+                          <button
+                            onClick={() => onChangeFee(course)}
+                            className="text-sm font-medium text-purple-700 hover:text-purple-900"
+                          >
+                            Change fee
+                          </button>
+                        )}
                         <div className="flex justify-between text-sm">
                           <span className="text-gray-500">Total Paid:</span>
                           <span className="font-medium text-green-600">{formatCurrency(course.paid)}</span>

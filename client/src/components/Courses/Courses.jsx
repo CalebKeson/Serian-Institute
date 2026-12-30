@@ -16,6 +16,7 @@ import {
 import CourseTable from "../../components/Courses/CourseTable";
 import { useCourseStore } from "../../stores/courseStore";
 import { useAuthStore } from "../../stores/authStore";
+import { courseAPI } from "../../services/courseAPI";
 import ExportButtons from "../../components/Fees/ExportButtons";
 import { courseExportConfig } from "../../utils/exportConfigs";
 import toast from "react-hot-toast";
@@ -55,15 +56,26 @@ const Courses = () => {
     fetchCourses();
   }, []);
 
-  // Prepare export data when courses change
+  // The export covers every course that matches the search, not just this page
   useEffect(() => {
-    if (courses.length > 0) {
-      prepareExportData();
+    if (courses.length === 0) {
+      prepareExportData([]);
+      return;
     }
+    if (pagination.results <= courses.length) {
+      prepareExportData(courses);
+      return;
+    }
+
+    let current = true;
+    courseAPI.getCourses({ limit: pagination.results, search: searchTerm, ...filters })
+      .then(response => current && prepareExportData(response.data.data || []))
+      .catch(() => current && toast.error("Could not prepare the course export"));
+    return () => { current = false; };
   }, [courses]);
 
   // Prepare data for export
-  const prepareExportData = () => {
+  const prepareExportData = (courses) => {
     // Format courses for export - ONLY the columns we want
     const formattedCourses = courses.map(course => ({
       courseCode: course.courseCode || 'N/A',
@@ -89,13 +101,8 @@ const Courses = () => {
     // Calculate utilization rate
     const utilizationRate = totalCapacity > 0 ? (totalEnrollment / totalCapacity) * 100 : 0;
     
-    // Calculate total expected revenue from active courses
-    const totalExpectedRevenue = courses
-      .filter(c => c.status === 'active')
-      .reduce((sum, course) => {
-        const enrolled = course.enrolledCount || course.enrolledStudents?.length || 0;
-        return sum + ((course.price || 0) * enrolled);
-      }, 0);
+    // What the students on these courses agreed to pay
+    const totalExpectedRevenue = courses.reduce((sum, course) => sum + (course.expectedRevenue || 0), 0);
 
     setExportSummary({
       totalCourses,

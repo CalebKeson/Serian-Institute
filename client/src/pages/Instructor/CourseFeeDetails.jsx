@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { ArrowLeft, DollarSign, Download, Users, TrendingUp } from 'lucide-react';
 import { formatCurrency, getFeeStatusBadge } from '../../utils/feeFormatter';
+import { courseAPI } from '../../services/courseAPI';
 import toast from 'react-hot-toast';
 
 const CourseFeeDetails = () => {
@@ -25,14 +26,21 @@ const CourseFeeDetails = () => {
   const loadFeeDetails = async () => {
     setLoading(true);
     try {
-      const response = await fetch(`/api/courses/${courseId}/payments/students`);
-      const data = await response.json();
+      const [summaryResponse, studentsResponse] = await Promise.all([
+        courseAPI.getCoursePaymentSummary(courseId),
+        courseAPI.getCourseStudentsPaymentStatus(courseId)
+      ]);
+      const fees = summaryResponse.data.data;
       
-      if (data.success) {
-        setCourse(data.data.courseInfo);
-        setStudents(data.data.students || []);
-        setSummary(data.data.summary);
-      }
+      setCourse({ code: fees.courseCode, name: fees.courseName });
+      setStudents(studentsResponse.data.data.students || []);
+      setSummary({
+        totalExpected: fees.totalFees,
+        totalCollected: fees.totalPaid,
+        outstandingBalance: fees.totalBalance,
+        collectionRate: Math.round(fees.collectionRate),
+        totalStudents: fees.totalStudents
+      });
     } catch (error) {
       console.error('Failed to load fee details:', error);
       toast.error('Failed to load fee details');
@@ -131,7 +139,7 @@ const CourseFeeDetails = () => {
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Admission No.</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Course Price</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Fee</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Paid</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Balance</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
@@ -142,23 +150,23 @@ const CourseFeeDetails = () => {
                 {students.map((student) => (
                   <tr key={student.studentId} className="hover:bg-gray-50">
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm font-medium text-gray-900">{student.name}</div>
+                      <div className="text-sm font-medium text-gray-900">{student.studentName}</div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                       {student.admissionNumber}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                      {formatCurrency(student.financials?.coursePrice || 0)}
+                      {formatCurrency(student.payment?.coursePrice || 0)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-green-600">
-                      {formatCurrency(student.financials?.totalPaid || 0)}
+                      {formatCurrency(student.payment?.totalPaid || 0)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-orange-600">
-                      {formatCurrency(student.financials?.balance || 0)}
+                      {formatCurrency(student.payment?.balance || 0)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`px-2 py-1 text-xs rounded-full ${getFeeStatusBadge(student.financials?.status || 'unpaid').color}`}>
-                        {getFeeStatusBadge(student.financials?.status || 'unpaid').label}
+                      <span className={`px-2 py-1 text-xs rounded-full ${getFeeStatusBadge(student.payment?.status || 'unpaid').color}`}>
+                        {getFeeStatusBadge(student.payment?.status || 'unpaid').label}
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">

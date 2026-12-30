@@ -5,6 +5,7 @@ import {
   getCourseEnrollments, 
   getStudentEnrollments,
   updateEnrollmentStatus,
+  updateStudentCourseFee,
   bulkEnrollStudents,
   getEnrollmentStats,
   getActiveEnrollmentCount,
@@ -24,6 +25,9 @@ router.post('/', adminAuth, enrollStudent);
 
 // Remove a student from a course
 router.delete('/', adminAuth, removeStudent);
+
+// Give a student a different fee, or the normal one back
+router.put('/fee', adminAuth, updateStudentCourseFee);
 
 // Update enrollment status (e.g., mark as completed, dropped)
 router.put('/:id', instructorAuth, updateEnrollmentStatus);

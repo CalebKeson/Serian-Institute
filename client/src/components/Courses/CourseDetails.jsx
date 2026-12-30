@@ -328,9 +328,9 @@ const CourseDetails = () => {
   const EnrollmentStatusIcon = enrollmentStatus.icon;
 
   // Get payment summary
-  const collectionRate = coursePaymentSummary?.financialSummary?.collectionPercentage || 0;
-  const totalCollected = coursePaymentSummary?.financialSummary?.totalCollected || 0;
-  const expectedRevenue = coursePaymentSummary?.financialSummary?.expectedRevenue || 0;
+  const collectionRate = Math.round(coursePaymentSummary?.collectionRate || 0);
+  const totalCollected = coursePaymentSummary?.totalPaid || 0;
+  const expectedRevenue = coursePaymentSummary?.totalFees || 0;
 
   if (courseLoading && !currentCourse && !refreshing) {
     return (

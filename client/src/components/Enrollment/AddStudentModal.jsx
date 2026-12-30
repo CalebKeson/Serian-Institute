@@ -2,6 +2,8 @@
 import React, { useState } from 'react';
 import { X, Search, UserPlus, Hash, Users } from 'lucide-react';
 import { getAdmissionNumber } from '../../utils/admissionNumber';
+import { formatCurrency, isAgreedFeeReady } from '../../utils/feeFormatter';
+import AgreedFeeFields from '../Fees/AgreedFeeFields';
 
 // Today's date where the user is, as a date field wants it (2026-12-30)
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -33,22 +35,28 @@ const AddStudentModal = ({
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [notes, setNotes] = useState('');
   const [enrollmentDate, setEnrollmentDate] = useState(today);
+  const [hasAgreedFee, setHasAgreedFee] = useState(false);
+  const [agreedFee, setAgreedFee] = useState('');
+  const [feeReason, setFeeReason] = useState('');
 
   // The number carries the year they enrolled, not the year they were entered
   const year = enrollmentDate.slice(0, 4);
   const hasSearch = searchTerm.trim().length > 0;
 
   const handleEnroll = () => {
-    // Enrolling today keeps the exact time, so only another date is sent
-    onEnrollStudent(
-      selectedStudent._id,
-      notes,
-      enrollmentDate === today() ? {} : { enrollmentDate }
-    );
+    onEnrollStudent(selectedStudent._id, notes, {
+      // Enrolling today keeps the exact time, so only another date is sent
+      ...(enrollmentDate !== today() && { enrollmentDate }),
+      ...(hasAgreedFee && { agreedFee: Number(agreedFee), feeReason })
+    });
   };
 
   const handleChangeStudent = () => {
     setSelectedStudent(null);
+    // An agreed fee belongs to one student, so it must not carry over
+    setHasAgreedFee(false);
+    setAgreedFee('');
+    setFeeReason('');
     onSearchChange('');
   };
 
@@ -166,6 +174,35 @@ const AddStudentModal = ({
               </div>
 
               <div>
+                <p className="text-sm font-medium text-gray-700 mb-2">Course fee</p>
+                <div className="border border-gray-200 rounded-lg p-3">
+                  <p className={`text-sm ${hasAgreedFee ? 'text-gray-400 line-through' : 'text-gray-900'}`}>
+                    {formatCurrency(course.price || 0)}
+                  </p>
+                  <label className="mt-2 flex items-center text-sm text-gray-700">
+                    <input
+                      type="checkbox"
+                      checked={hasAgreedFee}
+                      onChange={(e) => setHasAgreedFee(e.target.checked)}
+                      className="mr-2 h-4 w-4 accent-purple-600"
+                    />
+                    This student pays a different fee
+                  </label>
+                  {hasAgreedFee && (
+                    <div className="mt-4">
+                      <AgreedFeeFields
+                        fee={agreedFee}
+                        reason={feeReason}
+                        normalFee={course.price || 0}
+                        onFeeChange={setAgreedFee}
+                        onReasonChange={setFeeReason}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div>
                 <label htmlFor="notes" className="block text-sm font-medium text-gray-700 mb-2">
                   Notes (optional)
                 </label>
@@ -210,7 +247,10 @@ const AddStudentModal = ({
           <button
             type="button"
             onClick={handleEnroll}
-            disabled={!selectedStudent || !enrollmentDate || loading}
+            disabled={
+              !selectedStudent || !enrollmentDate || loading ||
+              (hasAgreedFee && !isAgreedFeeReady(agreedFee, feeReason))
+            }
             className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <UserPlus className="w-4 h-4 mr-2" />

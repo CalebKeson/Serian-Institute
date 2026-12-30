@@ -262,6 +262,8 @@ paymentSchema.statics.getStudentPaymentSummary = async function(studentId) {
       courseCode: course.course.courseCode,
       courseName: course.course.name,
       price: course.coursePrice,
+      normalPrice: course.normalPrice,
+      feeReason: course.feeReason,
       paid: course.totalPaid,
       balance: course.remainingBalance,
       unpaidOnLeaving: course.unpaidOnLeaving,

@@ -2,62 +2,41 @@
 import React, { useState, useEffect } from 'react';
 import { DollarSign, TrendingUp, AlertCircle, Eye } from 'lucide-react';
 import { formatCurrency } from '../../utils/feeFormatter';
-import { usePaymentStore } from '../../stores/paymentStore';
+import { courseAPI } from '../../services/courseAPI';
 
 const CourseFeeSummary = ({ courseId, courseName, courseCode, onViewDetails }) => {
-  const [summary, setSummary] = useState({
-    totalExpected: 0,
-    totalCollected: 0,
-    outstandingBalance: 0,
-    collectionRate: 0,
-    studentCount: 0,
-    students: []
-  });
+  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
-  const { fetchCoursePaymentSummary } = usePaymentStore();
   
   useEffect(() => {
-    loadFeeSummary();
-  }, [courseId]);
-  
-  const loadFeeSummary = async () => {
+    let current = true;
     setLoading(true);
-    try {
-      // Fetch course payment summary from API
-      const response = await fetch(`/api/courses/${courseId}/payments/summary`);
-      const data = await response.json();
-      
-      if (data.success) {
-        setSummary({
-          totalExpected: data.data.expectedRevenue || 0,
-          totalCollected: data.data.totalCollected || 0,
-          outstandingBalance: data.data.outstandingBalance || 0,
-          collectionRate: data.data.collectionPercentage || 0,
-          studentCount: data.data.courseInfo?.enrolledStudents || 0,
-          students: data.data.students || []
-        });
-      }
-    } catch (error) {
-      console.error('Failed to load fee summary:', error);
-      // Set mock data for demonstration
-      setSummary({
-        totalExpected: 500000,
-        totalCollected: 350000,
-        outstandingBalance: 150000,
-        collectionRate: 70,
-        studentCount: 25,
-        students: []
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
+    courseAPI.getCoursePaymentSummary(courseId)
+      .then(({ data: { data } }) => current && setSummary({
+        totalExpected: data.totalFees,
+        totalCollected: data.totalPaid,
+        outstandingBalance: data.totalBalance,
+        collectionRate: Math.round(data.collectionRate),
+        studentCount: data.enrolledStudents
+      }))
+      .catch(() => current && setSummary(null))
+      .finally(() => current && setLoading(false));
+    return () => { current = false; };
+  }, [courseId]);
   
   if (loading) {
     return (
       <div className="animate-pulse">
         <div className="h-4 bg-gray-200 rounded w-3/4 mb-2"></div>
         <div className="h-8 bg-gray-200 rounded w-1/2"></div>
+      </div>
+    );
+  }
+  
+  if (!summary) {
+    return (
+      <div className="bg-white rounded-xl border border-gray-200 p-4 text-sm text-gray-500">
+        The fee summary could not be loaded.
       </div>
     );
   }
