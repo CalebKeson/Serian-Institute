@@ -24,16 +24,19 @@ const FACILITIES = [
   { name: "skillsLabRequired", label: "Skills lab required" },
 ];
 
+// Chosen in place of an instructor when the name is typed instead
+export const PAST_INSTRUCTOR = "past";
+
 const inputClass =
   "block w-full px-3 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500 disabled:bg-gray-100 disabled:text-gray-500";
 const labelClass = "block text-sm font-medium text-gray-700 mb-1";
 
 const capitalise = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
-const Field = ({ id, label, children }) => (
+const Field = ({ id, label, optional, children }) => (
   <div>
     <label htmlFor={id} className={labelClass}>
-      {label} <span className="text-red-500">*</span>
+      {label} {optional ? "(optional)" : <span className="text-red-500">*</span>}
     </label>
     {children}
   </div>
@@ -162,7 +165,8 @@ export const CourseStep = ({ form, details, isEditing, listings, onInput, onChan
       {!isEditing && hasIntakePassed(form) && (
         <p className="mt-2 text-sm text-gray-600">
           This is an earlier intake. If the course has finished, choose the status Completed in
-          step 4. You can still add the students who trained on it.
+          step 4. You can type the instructor's name if they have left, and still add the students who
+          trained on it.
         </p>
       )}
     </>
@@ -269,7 +273,7 @@ export const DetailsStep = ({ form, onInput }) => (
   </div>
 );
 
-export const ScheduleStep = ({ form, instructors, onInput, onChange }) => {
+export const ScheduleStep = ({ form, isPast, instructors, onInput, onChange }) => {
   const toggleDay = (day) =>
     onChange({
       days: DAYS.filter((d) => (d === day ? !form.days.includes(d) : form.days.includes(d))),
@@ -292,12 +296,30 @@ export const ScheduleStep = ({ form, instructors, onInput, onChange }) => {
               {i.name} ({i.email})
             </option>
           ))}
+          {isPast && <option value={PAST_INSTRUCTOR}>Someone who has left (type their name)</option>}
         </select>
       </Field>
+      {isPast && form.instructor === PAST_INSTRUCTOR && (
+        <div className="mt-4">
+          <Field id="instructorName" label="Instructor's name">
+            <input
+              id="instructorName"
+              name="instructorName"
+              required
+              pattern=".*\S.*"
+              title="The name of the instructor who taught this course"
+              maxLength={100}
+              value={form.instructorName}
+              onChange={onInput}
+              className={inputClass}
+            />
+          </Field>
+        </div>
+      )}
 
       <fieldset className="mt-4">
         <legend className={labelClass}>
-          Class days <span className="text-red-500">*</span>
+          Class days {isPast ? "(optional)" : <span className="text-red-500">*</span>}
         </legend>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {DAYS.map((day) => (
@@ -318,11 +340,11 @@ export const ScheduleStep = ({ form, instructors, onInput, onChange }) => {
       </fieldset>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-        <Field id="time" label="Class time">
+        <Field id="time" label="Class time" optional={isPast}>
           <input
             id="time"
             name="time"
-            required
+            required={!isPast}
             pattern=".*\S.*"
             title="The class time, such as 9:00 AM - 12:00 PM"
             placeholder="Such as 9:00 AM - 12:00 PM"
@@ -331,11 +353,11 @@ export const ScheduleStep = ({ form, instructors, onInput, onChange }) => {
             className={inputClass}
           />
         </Field>
-        <Field id="room" label="Place">
+        <Field id="room" label="Place" optional={isPast}>
           <input
             id="room"
             name="room"
-            required
+            required={!isPast}
             pattern=".*\S.*"
             title="Where the class meets, such as Workshop 1"
             maxLength={50}
@@ -398,7 +420,10 @@ const ReviewGroup = ({ title, onEdit, children }) => (
 );
 
 export const ReviewStep = ({ form, details, instructors, goTo }) => {
-  const instructor = instructors.find((i) => i._id === form.instructor);
+  const instructorName =
+    form.instructor === PAST_INSTRUCTOR
+      ? form.instructorName.trim()
+      : instructors.find((i) => i._id === form.instructor)?.name;
   const facilities = FACILITIES.filter((f) => form[f.name]).map((f) => f.label);
 
   return (
@@ -418,7 +443,7 @@ export const ReviewStep = ({ form, details, instructors, goTo }) => {
         <Fact label="Duration">{details.duration}</Fact>
       </ReviewGroup>
       <ReviewGroup title="Instructor and schedule" onEdit={() => goTo(3)}>
-        <Fact label="Instructor">{instructor?.name}</Fact>
+        <Fact label="Instructor">{instructorName}</Fact>
         <Fact label="Class days">{form.days.join(", ")}</Fact>
         <Fact label="Class time">{form.time}</Fact>
         <Fact label="Place">{form.room}</Fact>

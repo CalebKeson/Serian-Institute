@@ -23,9 +23,9 @@ const studentSchema = new mongoose.Schema({
     enum: ['male', 'female', 'other'],
     required: true
   },
+  // Can be missing only for past students; the controller checks
   phone: {
-    type: String,
-    required: true
+    type: String
   },
   address: {
     street: String,

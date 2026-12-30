@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router";
 import { getCourseTypeStyle } from "../../utils/courseTypes";
+import { getInstructorName } from '../../utils/courseInstructor';
+import { describeOutcomes, getStudentCount, isFinished } from '../../utils/courseStudents';
 
 const CourseTable = ({
   courses,
@@ -49,8 +51,28 @@ const CourseTable = ({
   };
 
   const getEnrollmentBadge = (course) => {
-    const enrolledCount =
-      course.enrolledCount || course.enrolledStudents?.length || 0;
+    const enrolledCount = getStudentCount(course);
+
+    // Places no longer matter once a course is finished, only who trained on it
+    if (isFinished(course) && enrolledCount > 0) {
+      const { activeEnrollments, completed, graduated = 0, dropped } = course.enrollmentStats;
+      return (
+        <div className="flex flex-col space-y-1">
+          <span className="self-start inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+            <Users className="w-3 h-3 mr-1" />
+            {enrolledCount} {enrolledCount === 1 ? "student" : "students"}
+          </span>
+          <span className="text-xs text-gray-500 max-w-40 whitespace-normal">
+            {describeOutcomes({
+              training: activeEnrollments,
+              completed: completed + graduated,
+              dropped,
+            })}
+          </span>
+        </div>
+      );
+    }
+
     const maxStudents = course.maxStudents || 0;
     const isFull = enrolledCount >= maxStudents;
     const percentage =
@@ -222,7 +244,7 @@ const CourseTable = ({
                 <td className="px-4 py-4 whitespace-nowrap">
                   <div className="text-sm text-gray-900 flex items-center">
                     <User className="w-4 h-4 mr-2 text-blue-500" />
-                    {course.instructor?.name || "Unassigned"}
+                    {getInstructorName(course) || "Unassigned"}
                   </div>
                   <div className="text-sm text-gray-500 flex items-center mt-1">
                     <Clock className="w-4 h-4 mr-2 text-blue-500" />

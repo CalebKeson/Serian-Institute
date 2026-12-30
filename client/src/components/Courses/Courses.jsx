@@ -19,6 +19,8 @@ import { useAuthStore } from "../../stores/authStore";
 import { courseAPI } from "../../services/courseAPI";
 import ExportButtons from "../../components/Fees/ExportButtons";
 import { courseExportConfig } from "../../utils/exportConfigs";
+import { getInstructorName } from '../../utils/courseInstructor';
+import { getStudentCount } from '../../utils/courseStudents';
 import toast from "react-hot-toast";
 
 const Courses = () => {
@@ -80,8 +82,8 @@ const Courses = () => {
     const formattedCourses = courses.map(course => ({
       courseCode: course.courseCode || 'N/A',
       courseName: course.name || 'N/A',
-      instructor: course.instructor?.name || 'Unassigned',
-      enrolledCount: course.enrolledCount || course.enrolledStudents?.length || 0,
+      instructor: getInstructorName(course) || 'Unassigned',
+      enrolledCount: getStudentCount(course),
       price: course.price || 0,
       certification: course.certification || 'N/A'
     }));
@@ -92,7 +94,7 @@ const Courses = () => {
     const totalCourses = courses.length;
     const activeCourses = courses.filter(c => c.status === 'active').length;
     const totalEnrollment = courses.reduce((sum, course) => {
-      return sum + (course.enrolledCount || course.enrolledStudents?.length || 0);
+      return sum + getStudentCount(course);
     }, 0);
     
     // Calculate total capacity
@@ -283,8 +285,9 @@ const Courses = () => {
                 Total Enrollment
               </p>
               <p className="text-2xl font-bold text-gray-900">
-                {totals.enrolled}
+                {totals.students ?? totals.enrolled}
               </p>
+              <p className="text-xs text-gray-500">{totals.enrolled} training now</p>
             </div>
           </div>
         </div>

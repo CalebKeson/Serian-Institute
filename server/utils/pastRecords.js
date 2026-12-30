@@ -20,6 +20,12 @@ export const isPastRecord = (date) =>
 export const isPastIntake = ({ intakeMonth, intakeYear }) =>
   isPastRecord(new Date(Date.UTC(Number(intakeYear), MONTHS.indexOf(intakeMonth) + 1, 1)));
 
+// Whether the month an intake starts in is over, in Kenya
+export const hasIntakePassed = ({ intakeMonth, intakeYear }) => {
+  const month = String(MONTHS.indexOf(intakeMonth) + 1).padStart(2, '0');
+  return month !== '00' && `${intakeYear}-${month}` < dayOf(new Date()).slice(0, 7);
+};
+
 /**
  * Check the day something happened. Left out, it is now.
  * @returns {Object} - { error } or { date }

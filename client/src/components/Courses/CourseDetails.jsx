@@ -41,6 +41,8 @@ import GradeEntryModal from '../../components/Grades/GradeEntryModal';
 import GradeStatistics from '../../components/Grades/GradeStatistics';
 import { formatCurrency } from '../../utils/feeFormatter';
 import { getCourseTypeStyle } from '../../utils/courseTypes';
+import { getInstructorName } from '../../utils/courseInstructor';
+import { describeOutcomes, isFinished } from '../../utils/courseStudents';
 import toast from 'react-hot-toast';
 
 const CourseDetails = () => {
@@ -111,7 +113,9 @@ const CourseDetails = () => {
     setRefreshing(true);
     try {
       await fetchCourse(id);
-      await fetchCourseEnrollments(id, 'enrolled');
+      // Nobody is still training on a finished course, so show everyone who was on it
+      const { currentCourse: loaded } = useCourseStore.getState();
+      await fetchCourseEnrollments(id, isFinished(loaded) ? 'all' : 'enrolled');
     } catch (error) {
       console.error('Error loading course data:', error);
       toast.error('Failed to load course details');
@@ -275,7 +279,15 @@ const CourseDetails = () => {
     const maxStudents = currentCourse?.maxStudents || 1;
     const percentage = maxStudents > 0 ? (enrolledCount / maxStudents) * 100 : 0;
 
-    if (enrolledCount >= maxStudents) {
+    if (isFinished(currentCourse)) {
+      return {
+        color: 'bg-blue-100 text-blue-800',
+        text: 'Course Completed',
+        progressColor: 'bg-blue-500',
+        icon: CheckCircle,
+        description: 'This course has finished'
+      };
+    } else if (enrolledCount >= maxStudents) {
       return { 
         color: 'bg-red-100 text-red-800', 
         text: 'Course Full',
@@ -313,6 +325,8 @@ const CourseDetails = () => {
   // Calculate statistics with array check
   const enrollmentsArray = Array.isArray(courseEnrollments) ? courseEnrollments : [];
   const enrolledCount = enrollmentsArray.length;
+  const finished = isFinished(currentCourse);
+  const countStatus = (status) => enrollmentsArray.filter(e => e.status === status).length;
   const maxStudents = currentCourse?.maxStudents || 1;
   const availableSpots = Math.max(0, maxStudents - enrolledCount);
   const enrollmentPercentage = maxStudents > 0 ? Math.min(100, Math.round((enrolledCount / maxStudents) * 100)) : 0;
@@ -559,27 +573,31 @@ const CourseDetails = () => {
                   </h2>
                 </div>
                 <div className="p-6">
-                  {currentCourse?.instructor ? (
+                  {getInstructorName(currentCourse) ? (
                     <div className="flex items-start space-x-4">
                       <div className="h-16 w-16 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
                         <span className="text-white font-bold text-xl">
-                          {currentCourse.instructor.name?.charAt(0).toUpperCase()}
+                          {getInstructorName(currentCourse).charAt(0).toUpperCase()}
                         </span>
                       </div>
                       <div className="flex-1">
                         <h3 className="text-lg font-medium text-gray-900">
-                          {currentCourse.instructor.name}
+                          {getInstructorName(currentCourse)}
                         </h3>
-                        <div className="mt-2 space-y-2">
-                          <p className="text-sm text-gray-600 flex items-center">
-                            <Mail className="w-4 h-4 mr-2 text-gray-400" />
-                            {currentCourse.instructor.email}
-                          </p>
-                          <p className="text-sm text-gray-600 flex items-center">
-                            <Shield className="w-4 h-4 mr-2 text-gray-400" />
-                            Role: <span className="ml-1 capitalize">{currentCourse.instructor.role}</span>
-                          </p>
-                        </div>
+                        {currentCourse.instructor ? (
+                          <div className="mt-2 space-y-2">
+                            <p className="text-sm text-gray-600 flex items-center">
+                              <Mail className="w-4 h-4 mr-2 text-gray-400" />
+                              {currentCourse.instructor.email}
+                            </p>
+                            <p className="text-sm text-gray-600 flex items-center">
+                              <Shield className="w-4 h-4 mr-2 text-gray-400" />
+                              Role: <span className="ml-1 capitalize">{currentCourse.instructor.role}</span>
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-sm text-gray-600">Past instructor, no account</p>
+                        )}
                       </div>
                     </div>
                   ) : (
@@ -718,46 +736,58 @@ const CourseDetails = () => {
                 <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm font-medium text-gray-600">Enrolled Students</p>
+                      <p className="text-sm font-medium text-gray-600">{finished ? 'Students Trained' : 'Enrolled Students'}</p>
                       <p className="text-3xl font-bold text-gray-900 mt-2">{enrolledCount}</p>
-                      <p className="text-xs text-gray-500 mt-1">of {maxStudents} capacity</p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        {finished
+                          ? describeOutcomes({
+                              training: countStatus('enrolled'),
+                              completed: countStatus('completed'),
+                              dropped: countStatus('dropped')
+                            })
+                          : `of ${maxStudents} capacity`}
+                      </p>
                     </div>
                     <div className={`p-3 rounded-lg ${enrollmentStatus.color}`}>
                       <EnrollmentStatusIcon className="w-6 h-6" />
                     </div>
                   </div>
-                  <div className="mt-4">
-                    <div className="flex justify-between text-xs text-gray-600 mb-1">
-                      <span>Capacity</span>
-                      <span>{enrollmentPercentage}%</span>
+                  {!finished && (
+                    <div className="mt-4">
+                      <div className="flex justify-between text-xs text-gray-600 mb-1">
+                        <span>Capacity</span>
+                        <span>{enrollmentPercentage}%</span>
+                      </div>
+                      <div className="w-full bg-gray-200 rounded-full h-2">
+                        <div
+                          className={`h-2 rounded-full transition-all duration-500 ${enrollmentStatus.progressColor}`}
+                          style={{ width: `${enrollmentPercentage}%` }}
+                        ></div>
+                      </div>
                     </div>
-                    <div className="w-full bg-gray-200 rounded-full h-2">
-                      <div
-                        className={`h-2 rounded-full transition-all duration-500 ${enrollmentStatus.progressColor}`}
-                        style={{ width: `${enrollmentPercentage}%` }}
-                      ></div>
-                    </div>
-                  </div>
+                  )}
                 </div>
 
                 {/* Available Spots */}
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-gray-600">Available Spots</p>
-                      <p className="text-3xl font-bold text-gray-900 mt-2">{availableSpots}</p>
-                      <p className="text-xs text-gray-500 mt-1">spots remaining</p>
+                {!finished && (
+                  <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-sm font-medium text-gray-600">Available Spots</p>
+                        <p className="text-3xl font-bold text-gray-900 mt-2">{availableSpots}</p>
+                        <p className="text-xs text-gray-500 mt-1">spots remaining</p>
+                      </div>
+                      <div className="p-3 bg-blue-100 rounded-lg">
+                        <Users className="w-6 h-6 text-blue-600" />
+                      </div>
                     </div>
-                    <div className="p-3 bg-blue-100 rounded-lg">
-                      <Users className="w-6 h-6 text-blue-600" />
+                    <div className="mt-4">
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${enrollmentStatus.color}`}>
+                        {enrollmentStatus.text}
+                      </span>
                     </div>
                   </div>
-                  <div className="mt-4">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${enrollmentStatus.color}`}>
-                      {enrollmentStatus.text}
-                    </span>
-                  </div>
-                </div>
+                )}
 
                 {/* Duration */}
                 <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
