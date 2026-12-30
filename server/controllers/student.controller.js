@@ -819,10 +819,6 @@ export const getStudentFees = async (req, res, next) => {
       .populate({
         path: 'courses.course',
         select: 'courseCode name price duration instructor status intakeMonth intakeYear'
-      })
-      .populate({
-        path: 'courses.payments',
-        options: { sort: { paymentDate: -1 } }
       });
 
     if (!studentFee) {

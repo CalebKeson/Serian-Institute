@@ -78,6 +78,36 @@ const getCourseTotals = async () => {
   return { ...rest, courseTypes: rest.courseTypes.sort() };
 };
 
+// What each course's students are expected to pay in total, by course id.
+// Counts what each one agreed to pay. Someone who left counts only for what they paid.
+const getExpectedRevenue = async (courses) => {
+  const enrollments = (await Enrollment.find({
+    course: { $in: courses.map(c => c._id) },
+    status: { $in: ['enrolled', 'completed', 'dropped'] }
+  }).select('student course status leftReason').populate('student', '_id').lean()).filter(e => e.student);
+
+  const feeRecords = await mongoose.model('StudentFee')
+    .find({ student: { $in: enrollments.map(e => e.student._id) } })
+    .select('student courses.course courses.coursePrice courses.totalPaid')
+    .lean();
+  const fees = new Map(feeRecords.flatMap(record =>
+    record.courses.map(c => [`${record.student}-${c.course}`, c])
+  ));
+
+  const expected = new Map(courses.map(c => [c._id.toString(), 0]));
+  const prices = new Map(courses.map(c => [c._id.toString(), c.price || 0]));
+  for (const enrollment of enrollments) {
+    const courseId = enrollment.course.toString();
+    const entry = fees.get(`${enrollment.student._id}-${courseId}`);
+    const price = entry?.coursePrice ?? prices.get(courseId);
+    const { unpaidOnLeaving } = getCourseFee({
+      price, paid: entry?.totalPaid || 0, left: getLeftReason(enrollment)
+    });
+    expected.set(courseId, expected.get(courseId) + price - unpaidOnLeaving);
+  }
+  return expected;
+};
+
 // @desc    Get all courses with pagination and filters
 // @route   GET /api/courses
 export const getCourses = async (req, res, next) => {
@@ -123,13 +153,19 @@ export const getCourses = async (req, res, next) => {
       .limit(parseInt(limit))
       .sort({ createdAt: -1 });
 
+    // Money is for staff only
+    const expectedRevenue = ['admin', 'instructor'].includes(req.user.role)
+      ? await getExpectedRevenue(courses)
+      : null;
+
     // Get enrollment stats for each course
     const coursesWithStats = await Promise.all(
       courses.map(async (course) => {
         const stats = await getCourseEnrollmentStats(course._id);
         return {
           ...course.toObject(),
-          enrollmentStats: stats
+          enrollmentStats: stats,
+          expectedRevenue: expectedRevenue?.get(course._id.toString())
         };
       })
     );
@@ -688,6 +724,8 @@ export const getCourseFeeRows = async (course) => {
       enrollment,
       student: enrollment.student,
       price,
+      normalPrice: entry?.normalPrice,
+      feeReason: entry?.feeReason,
       paid,
       ...getCourseFee({ price, paid, left: getLeftReason(enrollment) })
     };
@@ -766,6 +804,8 @@ export const getCourseStudentsPaymentStatus = async (req, res, next) => {
       admissionNumber: row.enrollment.admissionNumber,
       payment: {
         coursePrice: row.price,
+        normalPrice: row.normalPrice,
+        feeReason: row.feeReason,
         totalPaid: row.paid,
         balance: row.balance,
         unpaidOnLeaving: row.unpaidOnLeaving,
@@ -842,6 +882,7 @@ export const getStudentCoursePayments = async (req, res, next) => {
     const totalPaid = coursePayment?.totalPaid || 0;
     const paymentSummary = {
       totalFees,
+      normalPrice: coursePayment?.normalPrice,
       totalPaid,
       ...getCourseFee({ price: totalFees, paid: totalPaid, left: getLeftReason(enrollment) })
     };
@@ -900,6 +941,8 @@ export const exportCoursePaymentReport = async (req, res, next) => {
       'Course Code': course.courseCode,
       'Course Name': course.name,
       'Total Fees': row.price,
+      'Normal Fee': row.normalPrice ?? row.price,
+      'Reason for Different Fee': row.feeReason,
       'Amount Paid': row.paid,
       'Balance': row.balance,
       'Owed When Terminated/Discontinued': row.unpaidOnLeaving,

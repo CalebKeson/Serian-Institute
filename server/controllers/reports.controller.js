@@ -11,6 +11,15 @@ import { errorHandler } from '../utils/error.js';
 import { getAdmissionNumber } from '../utils/admissionNumbers.js';
 import { FEE_STATUS_LABELS, LEFT_REASONS, getCourseFee, getLeftReason, getOverallFeeStatus } from '../utils/feeStatus.js';
 
+// What each student pays for each course, which is not always the course's price
+const getFeeLookup = async () => {
+  const records = await StudentFee.find().select('student courses.course courses.coursePrice').lean();
+  const fees = new Map(records.flatMap(record =>
+    record.courses.map(c => [`${record.student}-${c.course}`, c.coursePrice])
+  ));
+  return ({ student, course }) => fees.get(`${student._id}-${course._id}`) ?? course.price ?? 0;
+};
+
 // @desc    Generate fee collection report - FOR ALL STUDENTS WITH ENROLLMENTS
 // @route   GET /api/reports/collections
 // @access  Private (Admin)
@@ -55,6 +64,7 @@ export const getCollectionReport = async (req, res, next) => {
       unpaidStudents: 0
     };
 
+    const feeOf = await getFeeLookup();
     const studentMap = new Map();
 
     for (const enrollment of enrollments) {
@@ -81,7 +91,7 @@ export const getCollectionReport = async (req, res, next) => {
 
       const coursePaid = payments.reduce((sum, p) => sum + p.amount, 0);
       // Someone who left is only expected to have paid what they paid
-      const courseFee = getLeftReason(enrollment) ? coursePaid : enrollment.course.price || 0;
+      const courseFee = getLeftReason(enrollment) ? coursePaid : feeOf(enrollment);
 
       studentData.totalFees += courseFee;
       studentData.totalPaid += coursePaid;
@@ -392,6 +402,7 @@ export const getOutstandingReport = async (req, res, next) => {
     }
 
     // Step 2: Group enrollments by student and calculate totals
+    const feeOf = await getFeeLookup();
     const studentMap = new Map();
 
     for (const enrollment of enrollments) {
@@ -447,7 +458,7 @@ export const getOutstandingReport = async (req, res, next) => {
         lastPaymentDate = payments[payments.length - 1]?.paymentDate || null;
       }
 
-      const courseFee = enrollment.course.price || 0;
+      const courseFee = feeOf(enrollment);
       const fee = getCourseFee({
         price: courseFee,
         paid: coursePaid,

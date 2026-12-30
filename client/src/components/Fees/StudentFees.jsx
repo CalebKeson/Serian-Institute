@@ -38,6 +38,7 @@ import {
   formatDate
 } from '../../utils/feeFormatter';
 import FeeBreakdown from './FeeBreakdown';
+import ChangeFeeModal from './ChangeFeeModal';
 import PaymentHistoryTable from './PaymentHistoryTable';
 import ExportButtons from './ExportButtons';
 import { studentFeesExportConfig } from '../../utils/exportConfigs';
@@ -65,6 +66,7 @@ const StudentFees = () => {
   const [outstandingBalance, setOutstandingBalance] = useState(0);
   const [overallPercentage, setOverallPercentage] = useState(0);
   const [courseBreakdown, setCourseBreakdown] = useState([]);
+  const [feeCourse, setFeeCourse] = useState(null);
   const [studentInfo, setStudentInfo] = useState({
     name: '',
     studentId: '',
@@ -140,6 +142,8 @@ const StudentFees = () => {
         courseCode: course.courseCode || course.course?.courseCode,
         courseName: course.courseName || course.course?.name,
         price: course.price || course.coursePrice || 0,
+        normalPrice: course.normalPrice,
+        feeReason: course.feeReason,
         paid: course.paid || course.totalPaid || 0,
         balance: course.balance || course.remainingBalance || 0,
         unpaidOnLeaving: course.unpaidOnLeaving || 0,
@@ -561,6 +565,7 @@ const StudentFees = () => {
             <FeeBreakdown
               courses={courseBreakdown}
               onRecordPayment={handleRecordPayment}
+              onChangeFee={user?.role === 'admin' ? setFeeCourse : undefined}
               studentId={studentId}
               showActions={true}
             />
@@ -571,6 +576,21 @@ const StudentFees = () => {
               </div>
             )}
           </div>
+        )}
+
+        {feeCourse && (
+          <ChangeFeeModal
+            studentId={studentId}
+            courseId={feeCourse.courseId}
+            studentName={studentInfo.name}
+            courseName={feeCourse.courseName}
+            fee={feeCourse}
+            onSaved={() => {
+              setFeeCourse(null);
+              loadStudentData();
+            }}
+            onClose={() => setFeeCourse(null)}
+          />
         )}
 
         {activeTab === 'history' && (

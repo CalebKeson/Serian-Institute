@@ -31,7 +31,7 @@ import { useCourseStore } from '../../stores/courseStore';
 import { useEnrollmentStore } from '../../stores/enrollmentStore';
 import { useAuthStore } from '../../stores/authStore';
 import { formatCurrency, getFeeStatusBadge } from '../../utils/feeFormatter';
-import { paymentAPI } from '../../services/paymentAPI';
+import { courseAPI } from '../../services/courseAPI';
 import { enrollmentAPI } from '../../services/enrollmentAPI';
 import { amountLeftToShare, newSplitLine } from '../../utils/splitPayment';
 import SplitPaymentLines from './SplitPaymentLines';
@@ -162,12 +162,12 @@ const RecordPayment = () => {
             const result = await fetchStudentWithEnrollments(student._id);
             if (result.success && result.data) {
               setSelectedStudent(result.data);
-              const enrollments = await loadEnrollments(student._id);
+              await loadEnrollments(student._id);
               
               if (urlCourseId) {
                 const course = courses.find(c => c._id === urlCourseId);
                 if (course) {
-                  await handleCourseSelection(course, result.data, enrollments);
+                  await handleCourseSelection(course, result.data);
                   setStep(3);
                 } else {
                   setStep(2);
@@ -205,7 +205,6 @@ const RecordPayment = () => {
   const loadEnrollments = async (studentId) => {
     const result = await enrollmentAPI.getStudentEnrollments(studentId, 'all');
     setStudentEnrollments(result.data || []);
-    return result.data || [];
   };
 
   const stopSplitting = () => {
@@ -215,50 +214,30 @@ const RecordPayment = () => {
   };
 
   // FIXED: Handle course selection - properly calculate fee details
-  const handleCourseSelection = async (course, student, enrollments = studentEnrollments) => {
+  const handleCourseSelection = async (course, student) => {
     setSelectedCourse(course);
     setFetchingFeeData(true);
     
     try {
-      console.log('🔄 Calculating fee details for course:', course.courseCode);
-      console.log('🔄 Student:', student?.user?.name);
-      
-      // Get ALL payments for this student and course
-      const paymentsResponse = await paymentAPI.getPayments({
-        studentId: student._id, courseId: course._id, status: 'completed', limit: 1000
-      });
-      const payments = paymentsResponse.data.data || [];
-      
-      console.log('📊 Payments found:', payments.length);
-      
-      // Calculate total paid for this course
-      const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
-      const coursePrice = course.price || 0;
-      const remainingBalance = Math.max(0, coursePrice - totalPaid);
-      const percentage = coursePrice > 0 ? Math.round((totalPaid / coursePrice) * 100) : 0;
-      
-      const enrolled = enrollments.find(e => e.course?._id === course._id);
-      const left = enrolled?.status === 'dropped' ? enrolled.leftReason || 'discontinued' : null;
-      let status = 'unpaid';
-      if (left) status = left;
-      else if (totalPaid > coursePrice) status = 'overpaid';
-      else if (totalPaid === coursePrice) status = 'paid';
-      else if (totalPaid > 0) status = 'partial';
-      
+      // The server knows what this student pays, which is not always the course's price
+      const response = await courseAPI.getStudentCoursePayments(course._id, student._id);
+      const { paymentSummary, payments } = response.data.data;
+      const completed = payments.filter(p => p.status === 'completed');
+      const remainingBalance = paymentSummary.balance;
+
       const feeDetails = {
         courseId: course._id,
         courseCode: course.courseCode,
         courseName: course.name,
-        price: coursePrice,
-        paid: totalPaid,
+        price: paymentSummary.totalFees,
+        normalPrice: paymentSummary.normalPrice,
+        paid: paymentSummary.totalPaid,
         balance: remainingBalance,
-        percentage: percentage,
-        status: status,
-        paymentsCount: payments.length,
-        lastPaymentDate: payments.length > 0 ? payments[payments.length - 1]?.paymentDate : null
+        percentage: paymentSummary.percentage,
+        status: paymentSummary.status,
+        paymentsCount: completed.length,
+        lastPaymentDate: completed[0]?.date || null
       };
-      
-      console.log('✅ Fee details calculated:', feeDetails);
       setCourseFeeDetails(feeDetails);
       
       // Auto-populate amount with outstanding balance
@@ -289,7 +268,6 @@ const RecordPayment = () => {
   };
 
   const handleSelectStudent = async (student) => {
-    let enrollments = [];
     setSelectedStudent(student);
     setStudentFeeData(null);
     stopSplitting();
@@ -302,7 +280,7 @@ const RecordPayment = () => {
       if (result.success && result.data) {
         setSelectedStudent(result.data);
       }
-      enrollments = await loadEnrollments(student._id);
+      await loadEnrollments(student._id);
     } catch (error) {
       console.error('Error fetching student enrollments:', error);
       toast.error('Failed to fetch student enrollments');
@@ -311,7 +289,7 @@ const RecordPayment = () => {
     }
     
     if (selectedCourse) {
-      await handleCourseSelection(selectedCourse, student, enrollments);
+      await handleCourseSelection(selectedCourse, student);
       setStep(3);
     } else {
       setStep(2);
@@ -465,7 +443,8 @@ const RecordPayment = () => {
     course.status === 'active' || studentEnrollments.some(e => e.course?._id === course._id)
   ).map(course => {
     // Calculate fee status for this course if student is selected
-    let outstandingBalance = course.price || 0;
+    let fee = course.price || 0;
+    let outstandingBalance = fee;
     let paidAmount = 0;
     let paymentStatus = 'unpaid';
     
@@ -489,14 +468,16 @@ const RecordPayment = () => {
       }
       
       if (courseFee) {
+        fee = courseFee.price ?? courseFee.totalPrice ?? fee;
         paidAmount = courseFee.paid ?? courseFee.totalPaid ?? 0;
-        outstandingBalance = courseFee.balance ?? courseFee.remainingBalance ?? course.price;
+        outstandingBalance = courseFee.balance ?? courseFee.remainingBalance ?? fee;
         paymentStatus = courseFee.status;
       }
     }
     
     return {
       ...course,
+      fee,
       outstandingBalance,
       paidAmount,
       paymentStatus
@@ -727,7 +708,7 @@ const RecordPayment = () => {
                           <div className="grid grid-cols-3 gap-2 text-xs bg-gray-50 p-2 rounded-lg">
                             <div className="text-center">
                               <p className="text-gray-500">Total Fee</p>
-                              <p className="font-bold text-gray-900">{formatCurrency(course.price)}</p>
+                              <p className="font-bold text-gray-900">{formatCurrency(course.fee)}</p>
                             </div>
                             <div className="text-center">
                               <p className="text-gray-500">Paid</p>
@@ -741,7 +722,7 @@ const RecordPayment = () => {
                             </div>
                           </div>
                           
-                          {course.price > 0 && (
+                          {course.fee > 0 && (
                             <div className="flex items-center space-x-2">
                               <div className="flex-1 bg-gray-200 rounded-full h-1.5">
                                 <div
@@ -749,11 +730,11 @@ const RecordPayment = () => {
                                     course.paymentStatus === 'paid' ? 'bg-green-500' :
                                     course.paymentStatus === 'partial' ? 'bg-yellow-500' : 'bg-red-500'
                                   }`}
-                                  style={{ width: `${((course.price - course.outstandingBalance) / course.price) * 100}%` }}
+                                  style={{ width: `${((course.fee - course.outstandingBalance) / course.fee) * 100}%` }}
                                 />
                               </div>
                               <span className="text-xs text-gray-500">
-                                {Math.round(((course.price - course.outstandingBalance) / course.price) * 100)}% paid
+                                {Math.round(((course.fee - course.outstandingBalance) / course.fee) * 100)}% paid
                               </span>
                             </div>
                           )}
@@ -822,6 +803,9 @@ const RecordPayment = () => {
                       <p className="text-sm font-bold text-gray-900">
                         {formatCurrency(courseFeeDetails.price)}
                       </p>
+                      {courseFeeDetails.normalPrice !== undefined && (
+                        <p className="text-xs text-gray-500">Normally {formatCurrency(courseFeeDetails.normalPrice)}</p>
+                      )}
                     </div>
                     <div>
                       <p className="text-xs text-gray-500">Paid</p>

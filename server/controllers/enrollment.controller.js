@@ -1,7 +1,7 @@
 // backend/controllers/enrollment.controller.js - COMPLETE VERSION
 
 import StudentFee from '../models/studentFee.model.js';
-import { FEE_STATUS_LABELS, LEFT_REASONS } from '../utils/feeStatus.js';
+import { FEE_STATUS_LABELS, LEFT_REASONS, readAgreedFee } from '../utils/feeStatus.js';
 import Enrollment from '../models/enrollment.model.js';
 import Course from '../models/course.model.js';
 import Student from '../models/student.model.js';
@@ -31,7 +31,8 @@ export const enrollStudent = async (req, res, next) => {
       courseId, 
       notes, 
       enrollmentDate,
-      referralCode
+      referralCode,
+      agreedFee
     } = req.body;
     const enrolledBy = req.user._id;
 
@@ -39,6 +40,14 @@ export const enrollStudent = async (req, res, next) => {
       await session.abortTransaction();
       session.endSession();
       return next(errorHandler(400, 'Student ID and Course ID are required'));
+    }
+
+    // Only when this student pays something other than the normal fee
+    const agreed = agreedFee === undefined || agreedFee === null ? null : readAgreedFee(req.body);
+    if (agreed?.error) {
+      await session.abortTransaction();
+      session.endSession();
+      return next(errorHandler(400, agreed.error));
     }
 
     const student = await Student.findById(studentId)
@@ -194,11 +203,14 @@ export const enrollStudent = async (req, res, next) => {
 
     // Back on the course, so any balance counts again
     if (isReenrollment) await StudentFee.syncCourse(studentId, courseId, session);
+    if (agreed) await StudentFee.setCourseFee(studentId, courseId, agreed, enrolledBy, session);
 
     await session.commitTransaction();
     session.endSession();
 
     const allAdmissionNumbers = await getStudentAdmissionNumbers(studentId);
+    const updatedStudentFee = await StudentFee.findOne({ student: studentId })
+      .populate('courses.course', 'courseCode name price intakeMonth intakeYear');
 
     const populatedEnrollment = await Enrollment.findById(enrollment._id)
       .populate({
@@ -216,7 +228,8 @@ export const enrollStudent = async (req, res, next) => {
       const studentName = student.user?.name || 'A student';
       const courseName = course.name;
       const courseCode = course.courseCode;
-      const coursePrice = course.price;
+      const coursePrice = updatedStudentFee?.courses
+        .find(c => c.course?._id.toString() === courseId.toString())?.coursePrice ?? course.price;
 
       await NotificationService.createForRole('admin', {
         title: isReenrollment ? '🔄 Student Re-enrolled' : '🎓 New Course Enrollment',
@@ -251,9 +264,6 @@ export const enrollStudent = async (req, res, next) => {
     } catch (notificationError) {
       console.error('Failed to send enrollment notifications:', notificationError);
     }
-
-    const updatedStudentFee = await StudentFee.findOne({ student: studentId })
-      .populate('courses.course', 'courseCode name price intakeMonth intakeYear');
 
     res.status(201).json({
       success: true,
@@ -290,6 +300,47 @@ export const enrollStudent = async (req, res, next) => {
     }
     
     next(errorHandler(400, error.message || 'Failed to enroll student'));
+  }
+};
+
+// @desc    Give a student a different fee for a course, or the normal one back
+// @route   PUT /api/enrollments/fee
+// @access  Admin. agreedFee: null puts the normal fee back.
+export const updateStudentCourseFee = async (req, res, next) => {
+  const session = await mongoose.startSession();
+  try {
+    const { studentId, courseId, agreedFee } = req.body;
+    if (!mongoose.isValidObjectId(studentId) || !mongoose.isValidObjectId(courseId)) {
+      return next(errorHandler(400, 'Choose the student and the course'));
+    }
+    if (agreedFee === undefined) return next(errorHandler(400, 'Enter the fee this student pays'));
+
+    const agreed = agreedFee === null ? null : readAgreedFee(req.body);
+    if (agreed?.error) return next(errorHandler(400, agreed.error));
+
+    let entry;
+    await session.withTransaction(async () => {
+      entry = await StudentFee.setCourseFee(studentId, courseId, agreed, req.user._id, session);
+    });
+    if (!entry) return next(errorHandler(404, 'This student is not on this course'));
+
+    res.json({
+      success: true,
+      data: {
+        price: entry.coursePrice,
+        normalPrice: entry.normalPrice,
+        feeReason: entry.feeReason,
+        paid: entry.totalPaid,
+        balance: entry.remainingBalance,
+        unpaidOnLeaving: entry.unpaidOnLeaving,
+        status: entry.status
+      },
+      message: 'Fee updated'
+    });
+  } catch (error) {
+    next(errorHandler(500, error.message));
+  } finally {
+    session.endSession();
   }
 };
 
@@ -969,9 +1020,9 @@ export const getCourseEnrollments = async (req, res, next) => {
       ? await getCourseFeeRows(course)
       : [];
     const feeByEnrollment = new Map(
-      feeRows.map(({ enrollment, price, paid, balance, unpaidOnLeaving, status }) => [
+      feeRows.map(({ enrollment, price, normalPrice, feeReason, paid, balance, unpaidOnLeaving, status }) => [
         enrollment._id.toString(),
-        { price, paid, balance, unpaidOnLeaving, status }
+        { price, normalPrice, feeReason, paid, balance, unpaidOnLeaving, status }
       ])
     );
 

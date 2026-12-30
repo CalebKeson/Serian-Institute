@@ -4,7 +4,7 @@ import api from "./api";
 
 export const enrollmentAPI = {
   // Enroll a student in a course
-  // details can hold an earlier enrollmentDate
+  // details can hold an earlier enrollmentDate, and agreedFee with feeReason
   enrollStudent: async (courseId, studentId, notes = "", details = {}) => {
     try {
       const response = await api.post("/enrollments", {
@@ -29,6 +29,24 @@ export const enrollmentAPI = {
         success: false,
         message: errorMessage,
         error: error.response?.data,
+      };
+    }
+  },
+
+  // Give a student a different fee for a course. agreedFee null puts the normal one back.
+  updateCourseFee: async ({ studentId, courseId, agreedFee, feeReason }) => {
+    try {
+      const response = await api.put("/enrollments/fee", {
+        studentId,
+        courseId,
+        agreedFee,
+        feeReason,
+      });
+      return { success: true, data: response.data.data };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || "Failed to change the fee",
       };
     }
   },

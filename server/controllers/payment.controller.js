@@ -518,6 +518,11 @@ export const getStudentFeeSummary = async (req, res, next) => {
     // Get full payment summary
     const paymentSummary = await Payment.getStudentPaymentSummary(studentId);
 
+    // The reason is a note between staff
+    if (req.user.role === 'student') {
+      paymentSummary.courses.forEach(course => delete course.feeReason);
+    }
+
     res.json({
       success: true,
       data: {

@@ -39,8 +39,21 @@ export const getCourseFee = ({ price = 0, paid = 0, left = null }) => {
     status,
     balance: left ? 0 : unpaid,
     unpaidOnLeaving: left ? unpaid : 0,
-    percentage: price > 0 ? Math.min(100, Math.round((paid / price) * 100)) : 0
+    // Someone trained free of charge has nothing left to pay
+    percentage: price > 0 ? Math.min(100, Math.round((paid / price) * 100)) : left ? 0 : 100
   };
+};
+
+// Check a fee the admin agreed with one student. Returns { error } or { fee, reason }.
+export const readAgreedFee = ({ agreedFee, feeReason }) => {
+  const fee = typeof agreedFee === 'string' && !agreedFee.trim() ? NaN : Number(agreedFee);
+  if (!Number.isInteger(fee) || fee < 0) {
+    return { error: 'Enter the fee this student pays, in whole shillings' };
+  }
+  const reason = String(feeReason || '').trim();
+  if (!reason) return { error: 'Say why this student pays a different fee' };
+  if (reason.length > 200) return { error: 'Keep the reason under 200 letters' };
+  return { fee, reason };
 };
 
 // One status for a student across all their courses, from the course statuses

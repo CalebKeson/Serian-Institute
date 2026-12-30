@@ -18,6 +18,7 @@ import { useEnrollmentStore } from '../../stores/enrollmentStore';
 import { useAuthStore } from '../../stores/authStore';
 import EnrollmentTable from '../../components/Enrollment/EnrollmentTable';
 import AddStudentModal from '../../components/Enrollment/AddStudentModal';
+import ChangeFeeModal from '../../components/Fees/ChangeFeeModal';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
 
@@ -70,6 +71,7 @@ const CourseEnrollments = () => {
   const [activeView, setActiveView] = useState('all');
   const [listSearch, setListSearch] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [feeEnrollment, setFeeEnrollment] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [enrolling, setEnrolling] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -166,7 +168,7 @@ const CourseEnrollments = () => {
   const handleExport = () => {
     const headers = [
       'Admission Number', 'Student Name', 'Email', 'Enrollment Date', 'Status', 'Grade',
-      ...(canSeeFees ? ['Fee', 'Paid', 'Balance', 'Owed When Terminated/Discontinued'] : [])
+      ...(canSeeFees ? ['Fee', 'Normal Fee', 'Reason for Different Fee', 'Paid', 'Balance', 'Owed When Terminated/Discontinued'] : [])
     ];
     const rows = shown.map(e => [
       e.admissionNumber || 'Not assigned',
@@ -176,7 +178,7 @@ const CourseEnrollments = () => {
       VIEWS.find(v => v.id === getView(e))?.label || e.status,
       e.grade || 'Not graded',
       ...(canSeeFees
-        ? [e.fee?.price || 0, e.fee?.paid || 0, e.fee?.balance || 0, e.fee?.unpaidOnLeaving || 0]
+        ? [e.fee?.price || 0, e.fee?.normalPrice ?? e.fee?.price ?? 0, e.fee?.feeReason || '', e.fee?.paid || 0, e.fee?.balance || 0, e.fee?.unpaidOnLeaving || 0]
         : [])
     ]);
     const csv = [headers, ...rows]
@@ -350,6 +352,7 @@ const CourseEnrollments = () => {
               enrollments={shown}
               loading={!loaded || refreshing}
               onUpdateEnrollment={handleUpdateStatus}
+              onChangeFee={canEnroll ? setFeeEnrollment : undefined}
               currentUser={user}
               view="course"
             />
@@ -367,6 +370,21 @@ const CourseEnrollments = () => {
           onEnrollStudent={handleEnrollStudent}
           onClose={closeAddModal}
           loading={enrolling}
+        />
+      )}
+
+      {feeEnrollment && (
+        <ChangeFeeModal
+          studentId={feeEnrollment.student._id}
+          courseId={id}
+          studentName={feeEnrollment.student.user?.name}
+          courseName={currentCourse?.name}
+          fee={feeEnrollment.fee}
+          onSaved={() => {
+            setFeeEnrollment(null);
+            loadData();
+          }}
+          onClose={() => setFeeEnrollment(null)}
         />
       )}
     </>

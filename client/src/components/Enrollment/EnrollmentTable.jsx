@@ -8,7 +8,8 @@ import {
   XCircle,
   Clock,
   UserMinus,
-  RefreshCw
+  RefreshCw,
+  Wallet
 } from 'lucide-react';
 import { formatCurrency, getOwedLabel } from '../../utils/feeFormatter';
 
@@ -16,6 +17,7 @@ const EnrollmentTable = ({
   enrollments, 
   loading, 
   onUpdateEnrollment,
+  onChangeFee,
   currentUser,
   view = 'course',
   onViewCourse
@@ -64,13 +66,13 @@ const EnrollmentTable = ({
         const rect = button.getBoundingClientRect();
         // Position dropdown below the button with some offset
         // Near the bottom of the screen, open above the button instead
-        const menuHeight = 150;
+        const menuHeight = onChangeFee ? 190 : 150;
         const top = rect.bottom + menuHeight > window.innerHeight ? rect.top - menuHeight : rect.bottom + 4;
         const left = Math.max(8, rect.right - 250); // Align right edge with button
         setDropdownPosition({ top, left });
       }
     }
-  }, [showActionsMenu]);
+  }, [showActionsMenu, onChangeFee]);
 
   const formatDate = (dateString) => {
     if (!dateString) return 'N/A';
@@ -144,7 +146,7 @@ const EnrollmentTable = ({
 
   const getFeeDisplay = (fee) => {
     if (!fee) return null;
-    const { status, price, paid, balance, unpaidOnLeaving } = fee;
+    const { status, price, normalPrice, feeReason, paid, balance, unpaidOnLeaving } = fee;
     const note = unpaidOnLeaving > 0 ? `${formatCurrency(unpaidOnLeaving)} ${getOwedLabel(status)}`
       : balance > 0 ? `${formatCurrency(balance)} balance`
       : paid > price ? 'Overpaid'
@@ -153,6 +155,11 @@ const EnrollmentTable = ({
       <>
         <p className="text-sm text-gray-900">{formatCurrency(paid)} of {formatCurrency(price)}</p>
         {note && <p className={`text-xs ${balance > 0 ? 'text-orange-600' : 'text-gray-500'}`}>{note}</p>}
+        {normalPrice !== undefined && (
+          <p className="text-xs text-purple-700 max-w-[180px] truncate" title={`Normal fee ${formatCurrency(normalPrice)}. ${feeReason}`}>
+            Agreed fee: {feeReason}
+          </p>
+        )}
       </>
     );
   };
@@ -445,6 +452,20 @@ const EnrollmentTable = ({
               </>
             )}
             
+            {canEnroll && onChangeFee && enrollments.find(e => e._id === showActionsMenu)?.fee && (
+              <button
+                onClick={() => {
+                  onChangeFee(enrollments.find(e => e._id === showActionsMenu));
+                  setShowActionsMenu(null);
+                }}
+                className="flex items-center w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+                role="menuitem"
+              >
+                <Wallet className="w-4 h-4 mr-3 text-purple-500 flex-shrink-0" />
+                <span>Change fee</span>
+              </button>
+            )}
+
             {canEnroll && enrollments.find(e => e._id === showActionsMenu)?.status !== 'enrolled' && (
               <button
                 onClick={() => {

@@ -21,6 +21,24 @@ const studentFeeSchema = new mongoose.Schema({
       required: true,
       min: [0, 'Price cannot be negative']
     },
+    // Kept only while the admin has agreed a different fee with this student.
+    // coursePrice is then the agreed fee, and this is the normal one.
+    normalPrice: {
+      type: Number,
+      min: 0
+    },
+    feeReason: {
+      type: String,
+      trim: true,
+      maxlength: 200
+    },
+    feeSetBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User'
+    },
+    feeSetAt: {
+      type: Date
+    },
     totalPaid: {
       type: Number,
       default: 0,
@@ -197,6 +215,26 @@ studentFeeSchema.statics.syncCourse = async function(studentId, courseId, sessio
   return studentFee;
 };
 
+// Give one student a different fee for a course, or put the normal fee back
+// with agreed = null. Returns the course entry, or null if there is none.
+studentFeeSchema.statics.setCourseFee = async function(studentId, courseId, agreed, userId, session) {
+  const studentFee = await this.findOne({ student: studentId }).session(session);
+  const entry = studentFee?.courses.find(c => c.course?.toString() === courseId.toString());
+  if (!entry) return null;
+
+  const normalPrice = entry.normalPrice ?? entry.coursePrice;
+  const isDifferent = agreed && agreed.fee !== normalPrice;
+
+  entry.coursePrice = isDifferent ? agreed.fee : normalPrice;
+  entry.normalPrice = isDifferent ? normalPrice : undefined;
+  entry.feeReason = isDifferent ? agreed.reason : undefined;
+  entry.feeSetBy = isDifferent ? userId : undefined;
+  entry.feeSetAt = isDifferent ? new Date() : undefined;
+
+  await studentFee.save({ session });
+  return entry;
+};
+
 // Static method to get all students with fee summaries
 studentFeeSchema.statics.getAllFeeSummaries = async function(filters = {}) {
   const matchStage = {};
@@ -289,6 +327,7 @@ studentFeeSchema.virtual('courseBreakdown').get(function() {
     courseCode: course.course?.courseCode,
     courseName: course.course?.name,
     price: course.coursePrice,
+    normalPrice: course.normalPrice,
     paid: course.totalPaid,
     balance: course.remainingBalance,
     unpaidOnLeaving: course.unpaidOnLeaving,
