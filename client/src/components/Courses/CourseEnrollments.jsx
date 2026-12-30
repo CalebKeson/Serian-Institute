@@ -1,47 +1,66 @@
-// src/pages/Courses/CourseEnrollments.jsx - COMPLETE FIXED VERSION
-
+// src/components/Courses/CourseEnrollments.jsx
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { 
+import {
   ArrowLeft,
-  BookOpen,
   Users,
   UserPlus,
+  UserMinus,
+  UserX,
   Download,
-  BarChart3,
-  CheckCircle,
-  XCircle,
   Award,
-  Loader,
   RefreshCw,
   AlertCircle,
-  Hash,
-  GraduationCap
+  Search
 } from 'lucide-react';
 import { useCourseStore } from '../../stores/courseStore';
 import { useEnrollmentStore } from '../../stores/enrollmentStore';
 import { useAuthStore } from '../../stores/authStore';
 import EnrollmentTable from '../../components/Enrollment/EnrollmentTable';
 import AddStudentModal from '../../components/Enrollment/AddStudentModal';
+import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
+
+const VIEWS = [
+  { id: 'all', label: 'All' },
+  { id: 'enrolled', label: 'Enrolled' },
+  { id: 'completed', label: 'Completed' },
+  { id: 'terminated', label: 'Terminated' },
+  { id: 'discontinued', label: 'Discontinued' }
+];
+
+// A dropped student is shown by why they stopped. Students dropped before
+// reasons were kept count as discontinued.
+const getView = (enrollment) =>
+  enrollment.status === 'dropped' ? enrollment.leftReason || 'discontinued' : enrollment.status;
+
+const StatCard = ({ label, value, note, icon, color, children }) => (
+  <div className="bg-white rounded-xl border border-gray-200 p-4">
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        <p className="text-sm text-gray-600">{label}</p>
+        <p className="mt-1 text-2xl font-semibold text-gray-900">{value}</p>
+      </div>
+      <div className={`p-2 rounded-lg shrink-0 ${color}`}>
+        {icon}
+      </div>
+    </div>
+    {children}
+    {note && <p className="mt-1 text-xs text-gray-500">{note}</p>}
+  </div>
+);
 
 const CourseEnrollments = () => {
   const navigate = useNavigate();
   const { id } = useParams();
   const { user } = useAuthStore();
-  const { 
-    currentCourse, 
-    fetchCourse, 
-    loading: courseLoading 
-  } = useCourseStore();
-
+  const { currentCourse, fetchCourse } = useCourseStore();
   const {
     courseEnrollments,
     availableStudents,
-    loading: enrollmentsLoading,
+    searchingStudents,
     fetchCourseEnrollments,
     enrollStudent,
-    removeStudent,
     updateEnrollment,
     searchAvailableStudents,
     clearAvailableStudents,
@@ -49,18 +68,18 @@ const CourseEnrollments = () => {
   } = useEnrollmentStore();
 
   const [activeView, setActiveView] = useState('all');
+  const [listSearch, setListSearch] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [enrolling, setEnrolling] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [initialLoadDone, setInitialLoadDone] = useState(false);
-  const [fetchError, setFetchError] = useState(null);
+  const [loaded, setLoaded] = useState(false);
 
-  // Load initial data when component mounts
+  const loadData = () => Promise.all([fetchCourse(id), fetchCourseEnrollments(id, 'all')]);
+
   useEffect(() => {
-    if (id) {
-      loadInitialData();
-    }
+    setLoaded(false);
+    loadData().finally(() => setLoaded(true));
 
     return () => {
       clearEnrollments();
@@ -68,575 +87,285 @@ const CourseEnrollments = () => {
     };
   }, [id]);
 
-  // Load data when activeView changes
+  // Look students up only once something is typed
   useEffect(() => {
-    if (id && initialLoadDone) {
-      loadEnrollmentsByView();
-    }
-  }, [id, activeView, initialLoadDone]);
+    if (!showAddModal) return;
+    clearAvailableStudents();
+    const term = searchTerm.trim();
+    if (!term) return;
 
-  const loadInitialData = async () => {
-    setRefreshing(true);
-    setFetchError(null);
-    
-    try {
-      console.log('🔄 Loading initial data for course:', id);
-      
-      // Fetch course details
-      await fetchCourse(id);
-      
-      // Fetch enrollments - try with 'all' status first
-      console.log('📊 Fetching enrollments for course:', id);
-      const result = await fetchCourseEnrollments(id, 'all');
-      console.log('📊 Enrollment fetch result:', result);
-      
-      if (result.success) {
-        console.log('✅ Enrollments loaded:', result.data?.length || 0, 'records');
-        setInitialLoadDone(true);
-      } else {
-        console.error('❌ Failed to load enrollments:', result.message);
-        setFetchError(result.message);
-        toast.error('Failed to load enrollments: ' + result.message);
-      }
-    } catch (error) {
-      console.error('❌ Error loading initial data:', error);
-      setFetchError(error.message);
-      toast.error('Failed to load course data');
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const loadEnrollmentsByView = async () => {
-    const status = activeView === 'all' ? 'all' : activeView;
-    console.log('🔄 Loading enrollments with status:', status);
-    
-    const result = await fetchCourseEnrollments(id, status);
-    if (!result.success) {
-      console.error('❌ Failed to load enrollments for view:', status);
-    }
-  };
-
-  useEffect(() => {
-    if (showAddModal && searchTerm !== undefined) {
-      const timer = setTimeout(() => {
-        searchAvailableStudents(id, searchTerm);
-      }, 500);
-      return () => clearTimeout(timer);
-    }
+    const timer = setTimeout(() => searchAvailableStudents(id, term), 300);
+    return () => clearTimeout(timer);
   }, [searchTerm, showAddModal, id]);
-
-  const handleBack = () => {
-    navigate(`/courses/${id}`);
-  };
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    setFetchError(null);
-    
-    try {
-      console.log('🔄 Refreshing data...');
-      await Promise.all([
-        fetchCourse(id),
-        fetchCourseEnrollments(id, activeView === 'all' ? 'all' : activeView)
-      ]);
-      toast.success('Data refreshed');
-    } catch (error) {
-      console.error('❌ Error refreshing:', error);
-      toast.error('Failed to refresh data');
-    } finally {
-      setRefreshing(false);
-    }
+    await loadData();
+    setRefreshing(false);
+  };
+
+  const closeAddModal = () => {
+    setShowAddModal(false);
+    setSearchTerm('');
+    clearAvailableStudents();
   };
 
   const handleEnrollStudent = async (studentId, notes = '', enrollmentData = {}) => {
     setEnrolling(true);
     try {
-      console.log('🔄 Enrolling student:', studentId, 'with data:', enrollmentData);
-      
       const result = await enrollStudent(id, studentId, notes, enrollmentData);
-      console.log('📊 Enroll result:', result);
-      
-      if (result.success) {
-        setShowAddModal(false);
-        setSearchTerm('');
-        clearAvailableStudents();
-        
-        // Refresh data after successful enrollment
-        await Promise.all([
-          fetchCourse(id),
-          fetchCourseEnrollments(id, activeView === 'all' ? 'all' : activeView)
-        ]);
-        
-        const admissionNumber = result.data?.admissionNumber || result.data?.enrollment?.admissionNumber;
-        const successMsg = admissionNumber 
-          ? `Student enrolled successfully! Admission Number: ${admissionNumber}`
-          : 'Student enrolled successfully!';
-        toast.success(successMsg);
-      } else {
-        toast.error(result.message || 'Failed to enroll student');
-      }
+      if (!result.success) return; // the store has shown why
+
+      closeAddModal();
+      await loadData();
+
+      const admissionNumber = result.data?.admissionNumber || result.data?.enrollment?.admissionNumber;
+      toast.success(admissionNumber
+        ? `Student enrolled. Admission number: ${admissionNumber}`
+        : 'Student enrolled');
     } catch (error) {
-      console.error('❌ Enroll error:', error);
+      console.error('Enroll error:', error);
       toast.error('Failed to enroll student');
     } finally {
       setEnrolling(false);
     }
   };
 
-  const handleRemoveStudent = async (studentId) => {
-    if (!window.confirm('Are you sure you want to remove this student from the course? This action cannot be undone.')) {
-      return;
-    }
-    
-    try {
-      console.log('🔄 Removing student:', studentId);
-      const result = await removeStudent(id, studentId);
-      
-      if (result.success) {
-        await Promise.all([
-          fetchCourse(id),
-          fetchCourseEnrollments(id, activeView === 'all' ? 'all' : activeView)
-        ]);
-        
-        toast.success('Student removed from course successfully');
-      } else {
-        toast.error(result.message || 'Failed to remove student');
-      }
-    } catch (error) {
-      console.error('❌ Remove student error:', error);
-      toast.error('Failed to remove student');
-    }
-  };
-
   const handleUpdateStatus = async (enrollmentId, data) => {
     try {
-      console.log('🔄 Updating enrollment:', enrollmentId, 'with data:', data);
       const result = await updateEnrollment(enrollmentId, data);
-      
-      if (result.success) {
-        await Promise.all([
-          fetchCourse(id),
-          fetchCourseEnrollments(id, activeView === 'all' ? 'all' : activeView)
-        ]);
-        
-        toast.success(`Student status updated to ${data.status}`);
-      } else {
-        toast.error(result.message || 'Failed to update status');
-      }
+      if (!result.success) return; // the store has shown why
+      await loadData();
+      toast.success(`Student marked as ${data.leftReason || data.status}`);
     } catch (error) {
-      console.error('❌ Update status error:', error);
+      console.error('Update status error:', error);
       toast.error('Failed to update status');
     }
   };
 
-  const handleExportEnrollments = () => {
-    const enrollmentsArray = Array.isArray(courseEnrollments) ? courseEnrollments : [];
-    
-    if (enrollmentsArray.length === 0) {
-      toast.error('No enrollments to export');
-      return;
-    }
+  const enrollments = Array.isArray(courseEnrollments) ? courseEnrollments : [];
+  const canEnroll = user?.role === 'admin';
+  const canSeeFees = ['admin', 'instructor'].includes(user?.role);
 
-    const headers = ['Admission Number', 'Student Name', 'Email', 'Enrollment Date', 'Status', 'Grade'];
-    const csvData = enrollmentsArray.map(enrollment => [
-      enrollment.admissionNumber || 'Not assigned',
-      enrollment.student?.user?.name || enrollment.studentName || 'N/A',
-      enrollment.student?.user?.email || 'N/A',
-      new Date(enrollment.enrollmentDate).toLocaleDateString(),
-      enrollment.status || 'N/A',
-      enrollment.grade || 'Not Graded'
+  const inView = (view) => view === 'all' ? enrollments : enrollments.filter(e => getView(e) === view);
+  const counts = Object.fromEntries(VIEWS.map(v => [v.id, inView(v.id).length]));
+  const owedWhen = (view) => inView(view).reduce((sum, e) => sum + (e.fee?.unpaidOnLeaving || 0), 0);
+  const owedNote = (view) =>
+    canSeeFees && counts[view] > 0 ? `${formatCurrency(owedWhen(view))} owed when ${view}` : null;
+
+  const maxStudents = currentCourse?.maxStudents || 0;
+  const availableSpots = Math.max(0, maxStudents - counts.enrolled);
+  const isFull = counts.enrolled >= maxStudents;
+  const filled = maxStudents > 0 ? Math.min(100, Math.round((counts.enrolled / maxStudents) * 100)) : 0;
+
+  const typed = listSearch.trim().toLowerCase();
+  const shown = inView(activeView).filter(e => !typed || [
+    e.student?.user?.name, e.admissionNumber
+  ].some(text => text?.toLowerCase().includes(typed)));
+
+  const handleExport = () => {
+    const headers = [
+      'Admission Number', 'Student Name', 'Email', 'Enrollment Date', 'Status', 'Grade',
+      ...(canSeeFees ? ['Fee', 'Paid', 'Balance', 'Owed When Terminated/Discontinued'] : [])
+    ];
+    const rows = shown.map(e => [
+      e.admissionNumber || 'Not assigned',
+      e.student?.user?.name || 'N/A',
+      e.student?.user?.email || 'N/A',
+      new Date(e.enrollmentDate).toLocaleDateString(),
+      VIEWS.find(v => v.id === getView(e))?.label || e.status,
+      e.grade || 'Not graded',
+      ...(canSeeFees
+        ? [e.fee?.price || 0, e.fee?.paid || 0, e.fee?.balance || 0, e.fee?.unpaidOnLeaving || 0]
+        : [])
     ]);
-
-    const csvContent = [headers, ...csvData]
-      .map(row => row.map(field => `"${field}"`).join(','))
+    const csv = [headers, ...rows]
+      .map(row => row.map(field => `"${String(field).replace(/"/g, '""')}"`).join(','))
       .join('\n');
 
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
+    const url = window.URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = `${currentCourse?.courseCode || 'course'}_enrollments.csv`;
     a.click();
     window.URL.revokeObjectURL(url);
-
-    toast.success('Enrollments exported successfully!');
+    toast.success('Enrollments exported');
   };
 
-  const getEnrollmentStats = () => {
-    const enrollmentsArray = Array.isArray(courseEnrollments) ? courseEnrollments : [];
-    
-    const enrolled = enrollmentsArray.filter(e => e && e.status === 'enrolled').length;
-    const dropped = enrollmentsArray.filter(e => e && e.status === 'dropped').length;
-    const completed = enrollmentsArray.filter(e => e && e.status === 'completed').length;
-    
-    const withAdmissionNumber = enrollmentsArray.filter(e => e && e.admissionNumber).length;
-    const withoutAdmissionNumber = enrollmentsArray.filter(e => e && !e.admissionNumber).length;
-    
-    return {
-      enrolled,
-      dropped,
-      completed,
-      total: enrollmentsArray.length,
-      withAdmissionNumber,
-      withoutAdmissionNumber
-    };
-  };
-
-  const stats = getEnrollmentStats();
-  const canManage = ['admin', 'instructor', 'receptionist'].includes(user?.role);
-  
-  const enrolledCount = stats.enrolled || 0;
-  const maxStudents = currentCourse?.maxStudents || 0;
-  const isFull = enrolledCount >= maxStudents;
-  const availableSpots = maxStudents > 0 ? maxStudents - enrolledCount : 0;
-  const enrollmentsArray = Array.isArray(courseEnrollments) ? courseEnrollments : [];
-
-  // Show loading state
-  if (courseLoading && !currentCourse && !refreshing && !initialLoadDone) {
+  if (loaded && !currentCourse) {
     return (
-      <>
-        <div className="flex items-center justify-center min-h-96">
-          <div className="text-center">
-            <Loader className="w-12 h-12 animate-spin text-purple-600 mx-auto" />
-            <p className="mt-4 text-gray-600">Loading course data...</p>
-          </div>
-        </div>
-      </>
+      <div className="text-center py-16">
+        <AlertCircle className="mx-auto h-10 w-10 text-red-500" />
+        <h3 className="mt-4 text-lg font-medium text-gray-900">Course not found</h3>
+        <button
+          onClick={() => navigate('/courses')}
+          className="mt-6 inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700"
+        >
+          <ArrowLeft className="w-4 h-4 mr-2" />
+          Back to Courses
+        </button>
+      </div>
     );
   }
 
-  if (fetchError && !enrollmentsArray.length && !refreshing) {
-    return (
-      <>
-        <div className="text-center py-12">
-          <AlertCircle className="mx-auto h-12 w-12 text-red-500" />
-          <h3 className="mt-4 text-lg font-medium text-gray-900">Error loading enrollments</h3>
-          <p className="mt-2 text-sm text-gray-500">{fetchError}</p>
-          <button
-            onClick={handleRefresh}
-            className="mt-4 inline-flex items-center px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700"
-          >
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Try Again
-          </button>
-        </div>
-      </>
-    );
-  }
-
-  if (!currentCourse && !courseLoading && initialLoadDone) {
-    return (
-      <>
-        <div className="text-center py-12">
-          <AlertCircle className="mx-auto h-12 w-12 text-red-500" />
-          <h3 className="mt-4 text-lg font-medium text-gray-900">Course not found</h3>
-          <p className="mt-2 text-sm text-gray-500">
-            The course you're looking for doesn't exist or has been removed.
-          </p>
-          <button
-            onClick={() => navigate('/courses')}
-            className="mt-6 inline-flex items-center px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700"
-          >
-            <ArrowLeft className="w-4 h-4 mr-2" />
-            Back to Courses
-          </button>
-        </div>
-      </>
-    );
-  }
+  const addButton = (
+    <button
+      onClick={() => setShowAddModal(true)}
+      className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700"
+    >
+      <UserPlus className="w-4 h-4 mr-2" />
+      Add Student
+    </button>
+  );
+  const quietButton = 'inline-flex items-center px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50';
 
   return (
     <>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* Header */}
-        <div className="mb-8">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-center space-x-4">
-              <button
-                onClick={handleBack}
-                className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-              <div>
-                <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-                  <Users className="w-8 h-8 mr-3 text-purple-600" />
-                  Enrollment Management
-                </h1>
-                <p className="mt-2 text-gray-600">
-                  {currentCourse?.courseCode} - {currentCourse?.name || 'Loading...'}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <button
+              onClick={() => navigate(`/courses/${id}`)}
+              aria-label="Back to the course"
+              className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold text-gray-900">Enrollment Management</h1>
+              {loaded ? (
+                <p className="mt-1 text-gray-600">
+                  <span className="font-medium text-gray-900">{currentCourse.name}</span>
+                  {' • '}{currentCourse.courseCode}
+                  {currentCourse.intakeMonth && ` • ${currentCourse.intakeMonth} ${currentCourse.intakeYear} intake`}
                 </p>
-                <p className="text-sm text-gray-500 mt-1">
-                  {stats.total} total enrollments • {stats.enrolled} active
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-4 lg:mt-0 flex space-x-3">
-              <button
-                onClick={handleRefresh}
-                disabled={refreshing}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 transition-colors"
-              >
-                <RefreshCw className={`w-4 h-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
-              
-              <button
-                onClick={handleExportEnrollments}
-                disabled={enrollmentsArray.length === 0}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                <Download className="w-4 h-4 mr-2" />
-                Export
-              </button>
-
-              {canManage && !isFull && (
-                <button
-                  onClick={() => setShowAddModal(true)}
-                  className="inline-flex items-center px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-indigo-700 hover:from-purple-700 hover:to-indigo-800 transition-all shadow-sm hover:shadow-md"
-                >
-                  <UserPlus className="w-4 h-4 mr-2" />
-                  Add Student
-                </button>
+              ) : (
+                <div className="mt-2 h-4 w-64 bg-gray-200 rounded animate-pulse" />
               )}
             </div>
           </div>
-        </div>
 
-        {/* Stats Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-6 mb-8">
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600">Currently Enrolled</p>
-                <p className="text-2xl font-bold text-gray-900 mt-2">{stats.enrolled}</p>
-              </div>
-              <div className="p-3 bg-green-100 rounded-lg">
-                <CheckCircle className="w-6 h-6 text-green-600" />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600">Completed</p>
-                <p className="text-2xl font-bold text-gray-900 mt-2">{stats.completed}</p>
-              </div>
-              <div className="p-3 bg-blue-100 rounded-lg">
-                <Award className="w-6 h-6 text-blue-600" />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600">Dropped</p>
-                <p className="text-2xl font-bold text-gray-900 mt-2">{stats.dropped}</p>
-              </div>
-              <div className="p-3 bg-red-100 rounded-lg">
-                <XCircle className="w-6 h-6 text-red-600" />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600">Admission Numbers</p>
-                <p className="text-2xl font-bold text-purple-600 mt-2">{stats.withAdmissionNumber}</p>
-                {stats.withoutAdmissionNumber > 0 && (
-                  <p className="text-xs text-orange-500 mt-1">
-                    {stats.withoutAdmissionNumber} pending
-                  </p>
-                )}
-              </div>
-              <div className="p-3 bg-purple-100 rounded-lg">
-                <Hash className="w-6 h-6 text-purple-600" />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600">Available Spots</p>
-                <p className="text-2xl font-bold text-gray-900 mt-2">{availableSpots}</p>
-              </div>
-              <div className="p-3 bg-orange-100 rounded-lg">
-                <Users className="w-6 h-6 text-orange-600" />
-              </div>
-            </div>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={handleRefresh} disabled={refreshing} className={quietButton}>
+              <RefreshCw className={`w-4 h-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+            <button onClick={handleExport} disabled={shown.length === 0} className={quietButton}>
+              <Download className="w-4 h-4 mr-2" />
+              Export
+            </button>
+            {loaded && canEnroll && !isFull && addButton}
           </div>
         </div>
 
-        {/* Capacity Alert */}
-        {isFull && currentCourse && (
-          <div className="mb-6 bg-red-50 border border-red-200 rounded-xl p-4">
-            <div className="flex items-center">
-              <XCircle className="w-5 h-5 text-red-600 mr-3" />
-              <div>
-                <h4 className="text-sm font-medium text-red-800">Course Full</h4>
-                <p className="text-sm text-red-700 mt-1">
-                  This course has reached its maximum capacity of {currentCourse.maxStudents} students.
-                  You cannot enroll additional students until spots become available.
-                </p>
+        {/* Totals */}
+        {loaded ? (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              label="Enrolled"
+              value={`${counts.enrolled} of ${maxStudents}`}
+              note={isFull ? 'This course is full' : `${availableSpots} places free`}
+              icon={<Users className="w-5 h-5" />}
+              color="bg-green-100 text-green-700"
+            >
+              <div className="mt-2 h-1.5 bg-gray-200 rounded-full">
+                <div
+                  className={`h-1.5 rounded-full ${isFull ? 'bg-red-500' : 'bg-green-500'}`}
+                  style={{ width: `${filled}%` }}
+                />
               </div>
-            </div>
+            </StatCard>
+            <StatCard label="Completed" value={counts.completed} icon={<Award className="w-5 h-5" />} color="bg-blue-100 text-blue-700" />
+            <StatCard
+              label="Terminated"
+              value={counts.terminated}
+              note={owedNote('terminated')}
+              icon={<UserX className="w-5 h-5" />}
+              color="bg-red-100 text-red-700"
+            />
+            <StatCard
+              label="Discontinued"
+              value={counts.discontinued}
+              note={owedNote('discontinued')}
+              icon={<UserMinus className="w-5 h-5" />}
+              color="bg-orange-100 text-orange-700"
+            />
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
+            {[0, 1, 2, 3].map(card => <div key={card} className="h-28 bg-gray-200 rounded-xl" />)}
           </div>
         )}
 
-        {/* View Toggles */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6">
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={() => setActiveView('all')}
-              className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
-                activeView === 'all'
-                  ? 'bg-purple-600 text-white'
-                  : 'text-gray-700 hover:bg-gray-100'
-              }`}
-            >
-              All ({stats.total})
-            </button>
-            <button
-              onClick={() => setActiveView('enrolled')}
-              className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
-                activeView === 'enrolled'
-                  ? 'bg-purple-600 text-white'
-                  : 'text-gray-700 hover:bg-gray-100'
-              }`}
-            >
-              Enrolled ({stats.enrolled})
-            </button>
-            <button
-              onClick={() => setActiveView('completed')}
-              className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
-                activeView === 'completed'
-                  ? 'bg-purple-600 text-white'
-                  : 'text-gray-700 hover:bg-gray-100'
-              }`}
-            >
-              Completed ({stats.completed})
-            </button>
-            <button
-              onClick={() => setActiveView('dropped')}
-              className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
-                activeView === 'dropped'
-                  ? 'bg-purple-600 text-white'
-                  : 'text-gray-700 hover:bg-gray-100'
-              }`}
-            >
-              Dropped ({stats.dropped})
-            </button>
-          </div>
-        </div>
-
-        {/* Info Box about Admission Numbers */}
-        {stats.withoutAdmissionNumber > 0 && (
-          <div className="mb-6 bg-blue-50 border border-blue-200 rounded-xl p-4">
-            <div className="flex items-center">
-              <GraduationCap className="w-5 h-5 text-blue-600 mr-3" />
-              <div>
-                <h4 className="text-sm font-medium text-blue-800">About Admission Numbers</h4>
-                <p className="text-sm text-blue-700 mt-1">
-                  Admission numbers are automatically generated when a student is enrolled in this course.
-                  Format: {currentCourse?.courseCode}/XXX/YY (e.g., {currentCourse?.courseCode}/001/{new Date().getFullYear().toString().slice(-2)})
-                </p>
+        {/* Students */}
+        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+          {(!loaded || enrollments.length > 0) && (
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 px-4 pt-3 lg:pt-0 border-b border-gray-200">
+              <div className="flex overflow-x-auto order-2 lg:order-1">
+                {VIEWS.map(view => (
+                  <button
+                    key={view.id}
+                    onClick={() => setActiveView(view.id)}
+                    aria-pressed={activeView === view.id}
+                    className={`px-3 py-3 text-sm font-medium whitespace-nowrap border-b-2 ${
+                      activeView === view.id
+                        ? 'border-purple-600 text-purple-700'
+                        : 'border-transparent text-gray-600 hover:text-gray-900'
+                    }`}
+                  >
+                    {view.label} ({counts[view.id]})
+                  </button>
+                ))}
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* Enrollment Table */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          <EnrollmentTable
-            enrollments={enrollmentsArray}
-            loading={enrollmentsLoading || refreshing}
-            onRemoveStudent={handleRemoveStudent}
-            onUpdateEnrollment={handleUpdateStatus}
-            currentUser={user}
-            courseId={id}
-            view="course"
-          />
-          
-          {enrollmentsArray.length === 0 && !enrollmentsLoading && !refreshing && (
-            <div className="text-center py-12">
-              <Users className="mx-auto h-12 w-12 text-gray-400" />
-              <h3 className="mt-2 text-sm font-medium text-gray-900">No enrollments found</h3>
-              <p className="mt-1 text-sm text-gray-500">
-                {activeView === 'all' 
-                  ? 'No students are enrolled in this course yet.'
-                  : `No ${activeView} students found.`}
-              </p>
-              {canManage && !isFull && (
-                <button
-                  onClick={() => setShowAddModal(true)}
-                  className="mt-4 inline-flex items-center px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700"
-                >
-                  <UserPlus className="w-4 h-4 mr-2" />
-                  Add Student
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Capacity Progress */}
-        {currentCourse && (
-          <div className="mt-6 bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Course Capacity</h3>
-            <div className="space-y-4">
-              <div className="flex justify-between text-sm text-gray-600">
-                <span>Enrollment Progress</span>
-                <span>
-                  {stats.enrolled} / {currentCourse.maxStudents} students
-                  ({currentCourse.maxStudents > 0 
-                    ? Math.round((stats.enrolled / currentCourse.maxStudents) * 100) 
-                    : 0}%)
-                </span>
-              </div>
-              <div className="w-full bg-gray-200 rounded-full h-3">
-                <div 
-                  className={`h-3 rounded-full transition-all duration-500 ${
-                    stats.enrolled >= currentCourse.maxStudents 
-                      ? 'bg-red-600'
-                      : stats.enrolled >= currentCourse.maxStudents * 0.8
-                      ? 'bg-orange-500'
-                      : 'bg-green-500'
-                  }`}
-                  style={{ 
-                    width: `${currentCourse.maxStudents > 0 
-                      ? Math.min(100, (stats.enrolled / currentCourse.maxStudents) * 100) 
-                      : 0}%` 
-                  }}
+              <div className="relative order-1 lg:order-2 lg:w-72">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <input
+                  type="text"
+                  value={listSearch}
+                  onChange={(e) => setListSearch(e.target.value)}
+                  placeholder="Find a student in this course"
+                  aria-label="Find a student in this course"
+                  className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
                 />
               </div>
             </div>
-          </div>
-        )}
+          )}
+
+          {loaded && enrollments.length === 0 ? (
+            <div className="text-center py-14 px-4">
+              <Users className="mx-auto h-10 w-10 text-gray-300" />
+              <h3 className="mt-3 text-base font-medium text-gray-900">No students yet</h3>
+              <p className="mt-1 mb-5 text-sm text-gray-500">Students you add to this course appear here.</p>
+              {canEnroll && !isFull && addButton}
+            </div>
+          ) : loaded && shown.length === 0 ? (
+            <p className="text-center py-12 px-4 text-sm text-gray-500">
+              {typed
+                ? `No student here matches "${listSearch.trim()}".`
+                : `No ${activeView} students in this course.`}
+            </p>
+          ) : (
+            <EnrollmentTable
+              enrollments={shown}
+              loading={!loaded || refreshing}
+              onUpdateEnrollment={handleUpdateStatus}
+              currentUser={user}
+              view="course"
+            />
+          )}
+        </div>
       </div>
 
-      {/* Add Student Modal */}
       {showAddModal && currentCourse && (
         <AddStudentModal
-          course={{
-            ...currentCourse,
-            availableSpots,
-            enrolledCount: stats.enrolled
-          }}
+          course={{ ...currentCourse, enrolledCount: counts.enrolled }}
           availableStudents={availableStudents}
           searchTerm={searchTerm}
+          searching={searchingStudents}
           onSearchChange={setSearchTerm}
           onEnrollStudent={handleEnrollStudent}
-          onClose={() => {
-            setShowAddModal(false);
-            setSearchTerm('');
-            clearAvailableStudents();
-          }}
+          onClose={closeAddModal}
           loading={enrolling}
         />
       )}

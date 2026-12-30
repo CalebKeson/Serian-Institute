@@ -1,6 +1,7 @@
 // backend/models/enrollment.model.js - COMPLETE ORIGINAL STYLE
 
 import mongoose from 'mongoose';
+import { ADMISSION_NUMBER_FORMAT } from '../utils/admissionNumbers.js';
 
 const enrollmentSchema = new mongoose.Schema({
   student: {
@@ -19,7 +20,7 @@ const enrollmentSchema = new mongoose.Schema({
     unique: true,
     trim: true,
     uppercase: true,
-    match: [/^[A-Z]{2,4}\/\d{3}\/\d{2}$/, 'Please enter a valid admission number format (e.g., CNA/001/26)']
+    match: [ADMISSION_NUMBER_FORMAT, 'Admission number must look like SBTC/PLB/001/2025']
   },
   enrollmentDate: {
     type: Date,
@@ -50,6 +51,11 @@ const enrollmentSchema = new mongoose.Schema({
   droppedDate: {
     type: Date
   },
+  // Why a dropped student left: the college ended it, or they stopped
+  leftReason: {
+    type: String,
+    enum: ['terminated', 'discontinued']
+  },
   completedDate: {
     type: Date
   }
@@ -57,6 +63,15 @@ const enrollmentSchema = new mongoose.Schema({
   timestamps: true,
   toJSON: { virtuals: true },
   toObject: { virtuals: true }
+});
+
+// Keep the number on the student too, so it can be shown and searched anywhere
+enrollmentSchema.post('save', async function() {
+  await mongoose.model('Student').updateOne(
+    { _id: this.student, 'admissionNumbers.course': { $ne: this.course } },
+    { $push: { admissionNumbers: { course: this.course, admissionNumber: this.admissionNumber } } },
+    { session: this.$session() }
+  );
 });
 
 // Compound index to ensure unique student-course combination
@@ -158,7 +173,7 @@ enrollmentSchema.statics.getCourseEnrollments = function(courseId, status = 'enr
   return this.find({ course: courseId, ...statusQuery })
     .populate({
       path: 'student',
-      select: 'studentId user',
+      select: 'admissionNumbers user',
       populate: {
         path: 'user',
         select: 'name email'
@@ -182,54 +197,6 @@ enrollmentSchema.statics.getStudentEnrollments = function(studentId, status = 'e
     })
     .populate('enrolledBy', 'name email')
     .sort({ enrollmentDate: -1 });
-};
-
-// Static method to get all admission numbers for a student
-enrollmentSchema.statics.getStudentAdmissionNumbers = async function(studentId) {
-  try {
-    const enrollments = await this.find({ 
-      student: studentId,
-      status: { $in: ['enrolled', 'completed'] }
-    }).populate('course', 'courseCode');
-    
-    return enrollments.map(enrollment => ({
-      admissionNumber: enrollment.admissionNumber,
-      courseCode: enrollment.course?.courseCode,
-      enrollmentId: enrollment._id,
-      status: enrollment.status
-    }));
-  } catch (error) {
-    console.error('Error getting student admission numbers:', error);
-    return [];
-  }
-};
-
-// Static method to get next admission number for a course
-enrollmentSchema.statics.getNextAdmissionNumber = async function(courseId) {
-  try {
-    const Course = mongoose.model('Course');
-    const course = await Course.findById(courseId);
-    
-    if (!course) {
-      throw new Error('Course not found');
-    }
-    
-    const currentYear = new Date().getFullYear().toString().slice(-2);
-    const courseCode = course.courseCode;
-    
-    const count = await this.countDocuments({ 
-      course: courseId,
-      status: { $in: ['enrolled', 'completed'] }
-    });
-    
-    const sequentialNumber = String(count + 1).padStart(3, '0');
-    const admissionNumber = `${courseCode}/${sequentialNumber}/${currentYear}`;
-    
-    return admissionNumber;
-  } catch (error) {
-    console.error('Error generating admission number:', error);
-    throw error;
-  }
 };
 
 // Instance method to get enrollment summary

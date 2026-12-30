@@ -52,7 +52,7 @@ export const getIncomeTransactions = async (req, res, next) => {
       .populate('incomeSource', 'name type')
       .populate({
         path: 'studentId',  // FIXED: Changed from 'student' to 'studentId'
-        select: 'studentId',
+        select: 'admissionNumbers',
         populate: {
           path: 'user',
           select: 'name email'
@@ -131,7 +131,7 @@ export const getIncomeTransaction = async (req, res, next) => {
       .populate('incomeSource', 'name type description')
       .populate({
         path: 'studentId',  // FIXED: Changed from 'student' to 'studentId'
-        select: 'studentId',
+        select: 'admissionNumbers',
         populate: {
           path: 'user',
           select: 'name email'
@@ -569,7 +569,7 @@ export const getIncomeBySource = async (req, res, next) => {
       .populate('directorId', 'name')
       .populate({
         path: 'studentId',  // FIXED: Changed from 'student' to 'studentId'
-        select: 'studentId',
+        select: 'admissionNumbers',
         populate: {
           path: 'user',
           select: 'name email'

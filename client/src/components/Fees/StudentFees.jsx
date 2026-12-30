@@ -34,6 +34,7 @@ import {
   calculateProgress,
   getProgressColor,
   getFeeStatusBadge,
+  getOverallFeeStatus,
   formatDate
 } from '../../utils/feeFormatter';
 import FeeBreakdown from './FeeBreakdown';
@@ -41,6 +42,7 @@ import PaymentHistoryTable from './PaymentHistoryTable';
 import ExportButtons from './ExportButtons';
 import { studentFeesExportConfig } from '../../utils/exportConfigs';
 import toast from 'react-hot-toast';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const StudentFees = () => {
   const navigate = useNavigate();
@@ -140,6 +142,7 @@ const StudentFees = () => {
         price: course.price || course.coursePrice || 0,
         paid: course.paid || course.totalPaid || 0,
         balance: course.balance || course.remainingBalance || 0,
+        unpaidOnLeaving: course.unpaidOnLeaving || 0,
         percentage: course.percentage || course.paymentPercentage || 0,
         status: course.status || (course.balance === 0 ? 'paid' : course.paid > 0 ? 'partial' : 'unpaid'),
         lastPaymentDate: course.lastPaymentDate,
@@ -155,7 +158,7 @@ const StudentFees = () => {
     if (currentStudent) {
       setStudentInfo({
         name: currentStudent.user?.name || 'N/A',
-        studentId: currentStudent.studentId || 'Not assigned',
+        admissionNumber: getAdmissionNumber(currentStudent),
         email: currentStudent.user?.email || 'N/A',
         phone: currentStudent.phone || 'N/A'
       });
@@ -236,8 +239,8 @@ const StudentFees = () => {
               <span>${currentStudent?.user?.name}</span>
             </div>
             <div class="row">
-              <span>Student ID:</span>
-              <span>${currentStudent?.studentId}</span>
+              <span>Admission No.:</span>
+              <span>${getAdmissionNumber(currentStudent)}</span>
             </div>
             <div class="row">
               <span>Course:</span>
@@ -314,7 +317,7 @@ const StudentFees = () => {
   // Prepare custom summary data for export - keep as raw numbers for the export component
   const customSummaryData = {
     studentName: studentInfo.name,
-    studentId: studentInfo.studentId,
+    admissionNumber: studentInfo.admissionNumber,
     studentEmail: studentInfo.email,
     studentPhone: studentInfo.phone,
     totalFees: totalFees,
@@ -340,7 +343,7 @@ const StudentFees = () => {
     ],
     summaryFields: [
       { label: 'Student Name', value: studentInfo.name, format: 'text' },
-      { label: 'Student ID', value: studentInfo.studentId, format: 'text' },
+      { label: 'Admission No.', value: studentInfo.admissionNumber, format: 'text' },
       { label: 'Student Email', value: studentInfo.email, format: 'text' },
       { label: 'Student Phone', value: studentInfo.phone, format: 'text' },
       { label: 'Total Fees', value: totalFees, format: 'currency' },
@@ -363,7 +366,8 @@ const StudentFees = () => {
   const progressPercentage = calculateProgress(totalPaid, totalFees);
   const progressColor = getProgressColor(progressPercentage);
   const statusBadge = getFeeStatusBadge(
-    outstandingBalance === 0 ? 'paid' : 
+    courseBreakdown.length ? getOverallFeeStatus(courseBreakdown) :
+    outstandingBalance === 0 ? 'paid' :
     totalPaid > 0 ? 'partial' : 'unpaid'
   );
 
@@ -386,7 +390,7 @@ const StudentFees = () => {
                   Student Fee Management
                 </h1>
                 <p className="mt-2 text-gray-600">
-                  {currentStudent.user?.name} • {currentStudent.studentId}
+                  {currentStudent.user?.name} • {getAdmissionNumber(currentStudent)}
                 </p>
               </div>
             </div>
@@ -439,7 +443,7 @@ const StudentFees = () => {
                 <div className="flex flex-wrap items-center gap-3 mt-1">
                   <span className="text-sm text-gray-600 flex items-center">
                     <Hash className="w-4 h-4 mr-1" />
-                    ID: {currentStudent.studentId}
+                    {getAdmissionNumber(currentStudent)}
                   </span>
                   <span className="text-sm text-gray-600 flex items-center">
                     <Mail className="w-4 h-4 mr-1" />
@@ -455,7 +459,7 @@ const StudentFees = () => {
 
             <div className={`mt-4 md:mt-0 px-4 py-2 rounded-lg ${statusBadge.color}`}>
               <span className="text-sm font-medium">
-                {statusBadge.icon} {statusBadge.label}
+                {statusBadge.label}
               </span>
             </div>
           </div>

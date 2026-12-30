@@ -124,9 +124,9 @@ const UserTable = ({
               </td>
               <td className="px-6 py-4 whitespace-nowrap">
                 {getRoleBadge(user.role)}
-                {user.role === 'student' && user.studentInfo?.studentId && (
+                {user.role === 'student' && user.studentInfo?.admissionNumber && (
                   <div className="text-xs text-gray-400 mt-1">
-                    ID: {user.studentInfo.studentId}
+                    {user.studentInfo.admissionNumber}
                   </div>
                 )}
               </td>

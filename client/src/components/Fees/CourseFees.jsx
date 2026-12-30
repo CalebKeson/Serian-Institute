@@ -33,7 +33,9 @@ import {
   formatCurrency,
   calculateProgress,
   getProgressColor,
-  getFeeStatusBadge
+  getFeeStatusBadge,
+  getOwedByStatus,
+  getOwedLabel
 } from '../../utils/feeFormatter';
 import ExportButtons from './ExportButtons';
 import { courseFeesExportConfig } from '../../utils/exportConfigs';
@@ -86,31 +88,20 @@ const CourseFees = () => {
     if (studentsData && studentsData.length > 0) {
       console.log('Students data found:', studentsData);
       
-      // Create a map of student details from currentCourse.enrolledStudents
-      const studentDetailsMap = {};
-      if (currentCourse?.enrolledStudents) {
-        currentCourse.enrolledStudents.forEach(enrolled => {
-          studentDetailsMap[enrolled._id] = {
-            studentNumber: enrolled.studentId, // SBTC format ID
-          };
-        });
-      }
-      
       // Transform the data - the API uses 'payment' object
       const transformedStudents = studentsData.map(student => {
-        const details = studentDetailsMap[student.studentId] || {};
         const paymentData = student.payment || {};
         
         return {
           studentId: student.studentId,
           studentName: student.studentName,
           studentEmail: student.studentEmail,
-          studentNumber: details.studentNumber || student.studentNumber || student.studentId,
           admissionNumber: student.admissionNumber,
           payment: {
             coursePrice: paymentData.coursePrice || 0,
             totalPaid: paymentData.totalPaid || 0,
             balance: paymentData.balance || 0,
+            unpaidOnLeaving: paymentData.unpaidOnLeaving || 0,
             percentage: paymentData.percentage || 0,
             status: paymentData.status || 'unpaid'
           }
@@ -122,7 +113,7 @@ const CourseFees = () => {
       console.log('No students data found in:', courseStudentsPaymentStatus);
       setStudentsList([]);
     }
-  }, [courseStudentsPaymentStatus, currentCourse]);
+  }, [courseStudentsPaymentStatus]);
 
   const loadCourseData = async () => {
     try {
@@ -176,7 +167,6 @@ const CourseFees = () => {
       const searchLower = searchTerm.toLowerCase();
       students = students.filter(student => 
         (student.studentName?.toLowerCase().includes(searchLower) ||
-         student.studentNumber?.toLowerCase().includes(searchLower) ||
          student.studentEmail?.toLowerCase().includes(searchLower) ||
          student.admissionNumber?.toLowerCase().includes(searchLower))
       );
@@ -196,9 +186,9 @@ const CourseFees = () => {
           aVal = a.studentName || '';
           bVal = b.studentName || '';
           break;
-        case 'studentNumber':
-          aVal = a.studentNumber || a.studentId || '';
-          bVal = b.studentNumber || b.studentId || '';
+        case 'admissionNumber':
+          aVal = a.admissionNumber || '';
+          bVal = b.admissionNumber || '';
           break;
         case 'balance':
           aVal = a.payment?.balance || 0;
@@ -234,13 +224,18 @@ const CourseFees = () => {
   const totalCollected = coursePaymentSummary?.totalPaid || 0;
   const outstandingBalance = coursePaymentSummary?.totalBalance || 0;
   const collectionRate = coursePaymentSummary?.collectionRate || 0;
-  const enrolledStudents = coursePaymentSummary?.totalStudents || 0;
+  const enrolledStudents = coursePaymentSummary?.enrolledStudents || 0;
+
+  const owedByStatus = (status) =>
+    getOwedByStatus(filteredStudents.map(s => ({ courses: [s.payment] })), status);
 
   const stats = {
     totalStudents: filteredStudents.length,
-    paidCount: filteredStudents.filter(s => s.payment?.status === 'paid').length,
+    paidCount: filteredStudents.filter(s => ['paid', 'overpaid'].includes(s.payment?.status)).length,
     partialCount: filteredStudents.filter(s => s.payment?.status === 'partial').length,
     unpaidCount: filteredStudents.filter(s => s.payment?.status === 'unpaid').length,
+    terminated: owedByStatus('terminated'),
+    discontinued: owedByStatus('discontinued'),
     totalCollected: totalCollected,
     totalExpected: totalExpected,
     outstandingBalance: outstandingBalance,
@@ -251,11 +246,11 @@ const CourseFees = () => {
   // Prepare export data
   const exportData = studentsList.map(student => ({
     studentName: student.studentName || 'N/A',
-    studentNumber: student.studentNumber || student.studentId || 'N/A',
     admissionNumber: student.admissionNumber || 'Not assigned',
     totalFees: student.payment?.coursePrice || 0,
     amountPaid: student.payment?.totalPaid || 0,
     balance: student.payment?.balance || 0,
+    feeStatus: getFeeStatusBadge(student.payment?.status).label,
     paymentPercentage: `${Math.round(student.payment?.percentage || 0)}%`
   }));
 
@@ -435,11 +430,11 @@ const CourseFees = () => {
         </div>
 
         {/* Status Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
           <div className="bg-green-50 rounded-lg border border-green-200 p-4">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-green-700">Fully Paid</p>
+                <p className="text-sm text-green-700">Cleared</p>
                 <p className="text-2xl font-bold text-green-700">{stats.paidCount}</p>
               </div>
               <CheckCircle className="w-8 h-8 text-green-500" />
@@ -449,7 +444,7 @@ const CourseFees = () => {
           <div className="bg-yellow-50 rounded-lg border border-yellow-200 p-4">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-yellow-700">Partial Payment</p>
+                <p className="text-sm text-yellow-700">Balance</p>
                 <p className="text-2xl font-bold text-yellow-700">{stats.partialCount}</p>
               </div>
               <AlertCircle className="w-8 h-8 text-yellow-500" />
@@ -459,11 +454,23 @@ const CourseFees = () => {
           <div className="bg-red-50 rounded-lg border border-red-200 p-4">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-red-700">Unpaid</p>
+                <p className="text-sm text-red-700">Not paid</p>
                 <p className="text-2xl font-bold text-red-700">{stats.unpaidCount}</p>
               </div>
               <XCircle className="w-8 h-8 text-red-500" />
             </div>
+          </div>
+
+          <div className="bg-gray-50 rounded-lg border border-gray-200 p-4">
+            <p className="text-sm text-gray-700">Terminated</p>
+            <p className="text-2xl font-bold text-gray-700">{stats.terminated.count}</p>
+            <p className="text-xs text-gray-600">{formatCurrency(stats.terminated.owed)} owed at the time</p>
+          </div>
+
+          <div className="bg-gray-50 rounded-lg border border-gray-200 p-4">
+            <p className="text-sm text-gray-700">Discontinued</p>
+            <p className="text-2xl font-bold text-gray-700">{stats.discontinued.count}</p>
+            <p className="text-xs text-gray-600">{formatCurrency(stats.discontinued.owed)} owed at the time</p>
           </div>
         </div>
 
@@ -504,46 +511,25 @@ const CourseFees = () => {
                 Payment Status
               </label>
               <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => setStatusFilter('')}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    statusFilter === ''
-                      ? 'bg-green-600 text-white'
-                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-                >
-                  All
-                </button>
-                <button
-                  onClick={() => setStatusFilter('paid')}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    statusFilter === 'paid'
-                      ? 'bg-green-600 text-white'
-                      : 'bg-green-100 text-green-700 hover:bg-green-200'
-                  }`}
-                >
-                  Fully Paid
-                </button>
-                <button
-                  onClick={() => setStatusFilter('partial')}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    statusFilter === 'partial'
-                      ? 'bg-yellow-600 text-white'
-                      : 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200'
-                  }`}
-                >
-                  Partial Payment
-                </button>
-                <button
-                  onClick={() => setStatusFilter('unpaid')}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    statusFilter === 'unpaid'
-                      ? 'bg-red-600 text-white'
-                      : 'bg-red-100 text-red-700 hover:bg-red-200'
-                  }`}
-                >
-                  Unpaid
-                </button>
+                {[
+                  { value: '', label: 'All', on: 'bg-green-600', off: 'bg-gray-100 text-gray-700 hover:bg-gray-200' },
+                  { value: 'paid', label: 'Cleared', on: 'bg-green-600', off: 'bg-green-100 text-green-700 hover:bg-green-200' },
+                  { value: 'partial', label: 'Balance', on: 'bg-yellow-600', off: 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200' },
+                  { value: 'unpaid', label: 'Not paid', on: 'bg-red-600', off: 'bg-red-100 text-red-700 hover:bg-red-200' },
+                  { value: 'overpaid', label: 'Overpaid', on: 'bg-blue-600', off: 'bg-blue-100 text-blue-700 hover:bg-blue-200' },
+                  { value: 'terminated', label: 'Terminated', on: 'bg-gray-700', off: 'bg-gray-100 text-gray-700 hover:bg-gray-200' },
+                  { value: 'discontinued', label: 'Discontinued', on: 'bg-gray-700', off: 'bg-gray-100 text-gray-700 hover:bg-gray-200' }
+                ].map(option => (
+                  <button
+                    key={option.label}
+                    onClick={() => setStatusFilter(option.value)}
+                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                      statusFilter === option.value ? `${option.on} text-white` : option.off
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -571,21 +557,15 @@ const CourseFees = () => {
                   <th
                     scope="col"
                     className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-700"
-                    onClick={() => handleSort('studentNumber')}
+                    onClick={() => handleSort('admissionNumber')}
                   >
                     <div className="flex items-center space-x-1">
                       <Hash className="w-3 h-3" />
-                      <span>Student Number</span>
-                      {sortField === 'studentNumber' && (
+                      <span>Admission Number</span>
+                      {sortField === 'admissionNumber' && (
                         sortDirection === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />
                       )}
                     </div>
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                  >
-                    Admission Number
                   </th>
                   <th
                     scope="col"
@@ -650,11 +630,6 @@ const CourseFees = () => {
                         </div>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <code className="text-xs font-mono font-medium text-blue-700 bg-blue-50 px-2 py-1 rounded">
-                          {student.studentNumber || 'Not assigned'}
-                        </code>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
                         <code className="text-xs font-mono font-medium text-purple-700 bg-purple-50 px-2 py-1 rounded">
                           {student.admissionNumber || 'Not assigned'}
                         </code>
@@ -688,14 +663,14 @@ const CourseFees = () => {
                         </div>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                          student.payment?.status === 'paid' ? 'bg-green-100 text-green-800' :
-                          student.payment?.status === 'partial' ? 'bg-yellow-100 text-yellow-800' :
-                          'bg-red-100 text-red-800'
-                        }`}>
-                          {student.payment?.status === 'paid' ? '✅ Fully Paid' :
-                           student.payment?.status === 'partial' ? '⚠️ Partial' : '❌ Unpaid'}
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${getFeeStatusBadge(student.payment?.status).color}`}>
+                          {getFeeStatusBadge(student.payment?.status).label}
                         </span>
+                        {student.payment?.unpaidOnLeaving > 0 && (
+                          <p className="text-xs text-gray-500 mt-1">
+                            {formatCurrency(student.payment.unpaidOnLeaving)} {getOwedLabel(student.payment.status)}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap text-right text-sm font-medium">
                         <div className="flex justify-end space-x-2">
@@ -744,15 +719,15 @@ const CourseFees = () => {
                 <div className="flex items-center space-x-4">
                   <span className="flex items-center">
                     <span className="w-2 h-2 rounded-full bg-green-500 mr-1"></span>
-                    Fully Paid: {stats.paidCount}
+                    Cleared: {stats.paidCount}
                   </span>
                   <span className="flex items-center">
                     <span className="w-2 h-2 rounded-full bg-yellow-500 mr-1"></span>
-                    Partial: {stats.partialCount}
+                    Balance: {stats.partialCount}
                   </span>
                   <span className="flex items-center">
                     <span className="w-2 h-2 rounded-full bg-red-500 mr-1"></span>
-                    Unpaid: {stats.unpaidCount}
+                    Not paid: {stats.unpaidCount}
                   </span>
                 </div>
               </div>

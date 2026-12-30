@@ -28,6 +28,7 @@ import { useEnrollmentStore } from '../../stores/enrollmentStore';
 import { useAuthStore } from '../../stores/authStore';
 import { formatCurrency, getPaymentMethodInfo } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const RecordPayment = () => {
   const navigate = useNavigate();
@@ -93,7 +94,7 @@ const RecordPayment = () => {
       // Pre-select student from URL
       if (urlStudentId && students.length > 0) {
         const student = students.find(s => 
-          s._id === urlStudentId || s.studentId === urlStudentId
+          s._id === urlStudentId
         );
         
         if (student) {
@@ -155,7 +156,7 @@ const RecordPayment = () => {
     const searchLower = searchTerm.toLowerCase();
     return (
       student.user?.name?.toLowerCase().includes(searchLower) ||
-      student.studentId?.toLowerCase().includes(searchLower) ||
+      getAdmissionNumber(student).toLowerCase().includes(searchLower) ||
       student.user?.email?.toLowerCase().includes(searchLower)
     );
   });
@@ -431,7 +432,7 @@ const RecordPayment = () => {
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
                 <input
                   type="text"
-                  placeholder="Search students by name, ID, or email..."
+                  placeholder="Search students by name, admission number or email..."
                   value={searchTerm}
                   onChange={(e) => {
                     setSearchTerm(e.target.value);
@@ -470,7 +471,7 @@ const RecordPayment = () => {
                             </p>
                             <p className="text-xs text-gray-500 flex items-center">
                               <Hash className="w-3 h-3 mr-1" />
-                              {student.studentId} • {student.user?.email}
+                              {getAdmissionNumber(student)} • {student.user?.email}
                             </p>
                           </div>
                         </div>
@@ -581,7 +582,7 @@ const RecordPayment = () => {
                   <div>
                     <p className="text-xs text-green-600 mb-1">Student</p>
                     <p className="font-medium text-gray-900">{selectedStudent.user?.name}</p>
-                    <p className="text-sm text-gray-600">{selectedStudent.studentId}</p>
+                    <p className="text-sm text-gray-600">{getAdmissionNumber(selectedStudent, selectedCourse)}</p>
                   </div>
                   <div>
                     <p className="text-xs text-green-600 mb-1">Course</p>

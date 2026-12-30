@@ -23,6 +23,7 @@ import {
   Hash
 } from 'lucide-react';
 import { formatCurrency, getPaymentMethodInfo } from '../../utils/feeFormatter';
+import { getPaymentAdmissionNumber } from '../../utils/admissionNumber';
 
 const PaymentHistoryTable = ({
   payments = [],
@@ -92,7 +93,7 @@ const PaymentHistoryTable = ({
               
               // CORRECT data access - payment object has nested student and course
               const studentName = payment.student?.user?.name || payment.studentName || 'N/A';
-              const studentId = payment.student?.studentId || payment.studentId || 'N/A';
+              const admissionNumber = getPaymentAdmissionNumber(payment);
               const courseName = payment.course?.name || payment.courseName || 'N/A';
               const courseCode = payment.course?.courseCode || payment.courseCode || 'N/A';
 
@@ -109,7 +110,7 @@ const PaymentHistoryTable = ({
                         </div>
                         <div className="ml-3">
                           <div className="text-sm font-medium text-gray-900">{studentName}</div>
-                          <div className="text-xs text-gray-500">ID: {studentId}</div>
+                          <div className="text-xs text-gray-500">{admissionNumber}</div>
                         </div>
                       </div>
                     </td>
@@ -124,6 +125,11 @@ const PaymentHistoryTable = ({
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right">
                       <span className="text-sm font-bold text-gray-900">{formatCurrency(payment.amount)}</span>
+                      {payment.splitGroup && (
+                        <p className="text-xs text-gray-500" title="Part of one payment shared between students or courses">
+                          Split payment
+                        </p>
+                      )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center space-x-2">

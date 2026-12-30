@@ -4,9 +4,11 @@ import api from "./api";
 
 export const enrollmentAPI = {
   // Enroll a student in a course
-  enrollStudent: async (courseId, studentId, notes = "") => {
+  // details can hold an earlier enrollmentDate
+  enrollStudent: async (courseId, studentId, notes = "", details = {}) => {
     try {
       const response = await api.post("/enrollments", {
+        ...details,
         studentId,
         courseId,
         notes,

@@ -8,15 +8,12 @@ const studentSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
-  studentId: {
-    type: String,
-    required: false,
-    unique: true,
-    trim: true,
-    uppercase: true,
-    default: null,
-    sparse: true
-  },
+  // One for each course they enrolled in. Added by the enrollment model.
+  admissionNumbers: [{
+    _id: false,
+    course: { type: mongoose.Schema.Types.ObjectId, ref: 'Course', required: true },
+    admissionNumber: { type: String, required: true }
+  }],
   dateOfBirth: {
     type: Date,
     required: true
@@ -129,22 +126,6 @@ studentSchema.index({ graduationDate: 1 });
 studentSchema.index({ referredBy: 1 });
 studentSchema.index({ isHistoricalRecord: 1 });
 
-// Auto-generate student ID before save and validation
-studentSchema.pre('validate', async function(next) {
-  if (this.isNew && !this.studentId) {
-    try {
-      const currentYear = new Date().getFullYear();
-      const count = await mongoose.model('Student').countDocuments();
-      const sequenceNumber = String(count + 1).padStart(3, '0');
-      this.studentId = `SBTC/${sequenceNumber}/${currentYear}`;
-      console.log(`Generated student ID: ${this.studentId}`);
-    } catch (error) {
-      console.error('Error generating student ID:', error);
-      return next(error);
-    }
-  }
-  next();
-});
 
 // Virtual to check if student has any enrollments (including completed)
 studentSchema.virtual('hasEnrollments').get(async function() {

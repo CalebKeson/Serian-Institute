@@ -643,7 +643,7 @@ const ReferrerManagement = () => {
                                         </div>
                                         <div>
                                           <p className="text-sm font-medium text-gray-900">{student.name}</p>
-                                          <p className="text-xs text-gray-500">{student.studentId}</p>
+                                          <p className="text-xs text-gray-500">{student.admissionNumber}</p>
                                         </div>
                                       </div>
                                     </div>

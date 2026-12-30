@@ -21,6 +21,7 @@ import Layout from "../../components/Layout/Layout";
 import { useStudentStore } from "../../stores/studentStore";
 import { useAuthStore } from "../../stores/authStore";
 import toast from "react-hot-toast";
+import { getAdmissionNumber } from "../../utils/admissionNumber";
 
 const EditStudent = () => {
   const navigate = useNavigate();
@@ -236,11 +237,11 @@ const EditStudent = () => {
                 <p className="mt-2 text-gray-600">
                   Update student information for {currentStudent?.user?.name}
                 </p>
-                {currentStudent?.studentId && (
+                {currentStudent?.admissionNumbers?.length > 0 && (
                   <div className="mt-2 p-2 bg-blue-50 border border-blue-200 rounded-lg">
                     <p className="text-sm text-blue-700 flex items-center">
                       <Hash className="w-4 h-4 mr-2" />
-                      Student ID: <strong className="ml-1 font-mono">{currentStudent.studentId}</strong> (Auto-generated, cannot be edited)
+                      Admission number: <strong className="ml-1 font-mono">{getAdmissionNumber(currentStudent)}</strong>
                     </p>
                   </div>
                 )}
@@ -384,7 +385,7 @@ const EditStudent = () => {
                   )}
                 </div>
 
-                {/* Status - Student ID is NOT editable, only status can be changed */}
+                {/* Status */}
                 <div>
                   <label htmlFor="status" className="block text-sm font-medium text-gray-700 mb-2">
                     Status *

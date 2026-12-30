@@ -18,6 +18,7 @@ import {
 import { gradeAPI } from '../../services/gradeAPI';
 import { useGradeStore } from '../../stores/gradeStore';
 import toast from 'react-hot-toast';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const GradeEntryModal = ({
   isOpen,
@@ -340,7 +341,7 @@ const GradeEntryModal = ({
                   <option value="">Select a student</option>
                   {students.map(student => (
                     <option key={student._id} value={student._id}>
-                      {student.user?.name} ({student.studentId})
+                      {student.user?.name} ({getAdmissionNumber(student)})
                     </option>
                   ))}
                 </select>
@@ -350,7 +351,7 @@ const GradeEntryModal = ({
                   value={formData.student}
                   disabled
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-100"
-                  placeholder="Student ID will be auto-filled"
+                  placeholder="The student is filled in for you"
                 />
               )}
               {errors.student && (

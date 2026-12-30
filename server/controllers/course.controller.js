@@ -7,6 +7,7 @@ import Enrollment from '../models/enrollment.model.js';
 import { errorHandler } from '../utils/error.js';
 import NotificationService from '../services/notificationService.js';
 import { getCourseEnrollmentStats } from '../services/admissionNumberService.js';
+import { FEE_STATUS_LABELS, getCourseFee, getLeftReason } from '../utils/feeStatus.js';
 
 // What can be set on an intake. Everything else, including the price, is copied
 // from the course list. The details start as a copy and can then be changed.
@@ -112,7 +113,7 @@ export const getCourses = async (req, res, next) => {
       .populate('instructor', 'name email role')
       .populate({
         path: 'enrolledStudents',
-        select: 'studentId user',
+        select: 'admissionNumbers user',
         populate: {
           path: 'user',
           select: 'name email'
@@ -163,7 +164,7 @@ export const getCourse = async (req, res, next) => {
       .populate('instructor', 'name email role')
       .populate({
         path: 'enrolledStudents',
-        select: 'studentId user',
+        select: 'admissionNumbers user',
         populate: {
           path: 'user',
           select: 'name email'
@@ -293,7 +294,7 @@ export const updateCourse = async (req, res, next) => {
       .populate('instructor', 'name email role')
       .populate({
         path: 'enrolledStudents',
-        select: 'studentId user',
+        select: 'admissionNumbers user',
         populate: {
           path: 'user',
           select: 'name email'
@@ -456,7 +457,7 @@ export const enrollStudent = async (req, res, next) => {
       .populate('instructor', 'name email role')
       .populate({
         path: 'enrolledStudents',
-        select: 'studentId',
+        select: 'admissionNumbers',
         populate: {
           path: 'user',
           select: 'name email'
@@ -499,7 +500,7 @@ export const removeStudent = async (req, res, next) => {
       .populate('instructor', 'name email role')
       .populate({
         path: 'enrolledStudents',
-        select: 'studentId',
+        select: 'admissionNumbers',
         populate: {
           path: 'user',
           select: 'name email'
@@ -523,7 +524,7 @@ export const getEnrolledStudents = async (req, res, next) => {
     const course = await Course.findById(req.params.id)
       .populate({
         path: 'enrolledStudents',
-        select: 'studentId phone dateOfBirth gender address emergencyContact',
+        select: 'admissionNumbers phone dateOfBirth gender address emergencyContact',
         populate: {
           path: 'user',
           select: 'name email'
@@ -659,6 +660,40 @@ export const getCourseCount = async (req, res, next) => {
   }
 };
 
+// Everyone who has been on the course, including those who finished or left,
+// with their fee status
+export const getCourseFeeRows = async (course) => {
+  const enrollments = await Enrollment.find({
+    course: course._id,
+    status: { $in: ['enrolled', 'completed', 'dropped'] }
+  }).populate({
+    path: 'student',
+    populate: { path: 'user', select: 'name email' }
+  });
+  const current = enrollments.filter(e => e.student);
+
+  const feeRecords = await mongoose.model('StudentFee').find({
+    student: { $in: current.map(e => e.student._id) }
+  });
+  const feesByStudent = new Map(feeRecords.map(f => [f.student.toString(), f]));
+
+  return current.map(enrollment => {
+    const entry = feesByStudent
+      .get(enrollment.student._id.toString())
+      ?.courses.find(c => c.course.toString() === course._id.toString());
+    const price = entry?.coursePrice ?? course.price;
+    const paid = entry?.totalPaid || 0;
+
+    return {
+      enrollment,
+      student: enrollment.student,
+      price,
+      paid,
+      ...getCourseFee({ price, paid, left: getLeftReason(enrollment) })
+    };
+  });
+};
+
 // @desc    Get course payment summary
 // @route   GET /api/courses/:courseId/payments/summary
 export const getCoursePaymentSummary = async (req, res, next) => {
@@ -674,54 +709,33 @@ export const getCoursePaymentSummary = async (req, res, next) => {
       return next(errorHandler(404, 'Course not found'));
     }
 
-    const StudentFee = mongoose.model('StudentFee');
-    const enrollments = await Enrollment.find({ 
-      course: courseId, 
-      status: 'enrolled' 
-    }).select('student');
+    const rows = await getCourseFeeRows(course);
+    const count = (...statuses) => rows.filter(r => statuses.includes(r.status)).length;
+    const sum = (field) => rows.reduce((total, r) => total + r[field], 0);
 
-    const studentIds = enrollments.map(e => e.student);
-    
-    let totalFees = 0;
-    let totalPaid = 0;
-    let fullyPaid = 0;
-    let partial = 0;
-    let unpaid = 0;
-
-    for (const studentId of studentIds) {
-      const studentFee = await StudentFee.findOne({ student: studentId });
-      if (studentFee) {
-        const courseFee = studentFee.courses.find(
-          c => c.course.toString() === courseId
-        );
-        if (courseFee) {
-          totalFees += courseFee.coursePrice;
-          totalPaid += courseFee.totalPaid;
-          const balance = courseFee.coursePrice - courseFee.totalPaid;
-          if (balance === 0) fullyPaid++;
-          else if (courseFee.totalPaid > 0) partial++;
-          else unpaid++;
-        }
-      } else {
-        unpaid++;
-        totalFees += course.price;
-      }
-    }
+    const totalPaid = sum('paid');
+    const totalBalance = sum('balance');
+    const unpaidOnLeaving = sum('unpaidOnLeaving');
+    // Someone who left is only expected to have paid what they paid
+    const totalFees = sum('price') - unpaidOnLeaving;
 
     res.json({
       success: true,
       data: {
         courseCode: course.courseCode,
         courseName: course.name,
-        totalStudents: studentIds.length,
+        totalStudents: rows.length,
+        enrolledStudents: rows.filter(r => r.enrollment.status === 'enrolled').length,
         totalFees,
         totalPaid,
-        totalBalance: totalFees - totalPaid,
-        collectionRate: totalFees > 0 ? (totalPaid / totalFees) * 100 : 0,
+        totalBalance,
+        unpaidOnLeaving,
+        collectionRate: totalFees > 0 ? Math.min(100, (totalPaid / totalFees) * 100) : 0,
         paymentStatus: {
-          fullyPaid,
-          partial,
-          unpaid
+          fullyPaid: count('paid', 'overpaid'),
+          partial: count('partial'),
+          unpaid: count('unpaid'),
+          left: count('terminated', 'discontinued')
         }
       }
     });
@@ -745,57 +759,20 @@ export const getCourseStudentsPaymentStatus = async (req, res, next) => {
       return next(errorHandler(404, 'Course not found'));
     }
 
-    const enrollments = await Enrollment.find({ 
-      course: courseId, 
-      status: 'enrolled' 
-    })
-    .populate({
-      path: 'student',
-      populate: {
-        path: 'user',
-        select: 'name email'
+    const studentsWithPayment = (await getCourseFeeRows(course)).map(row => ({
+      studentId: row.student._id,
+      studentName: row.student.user?.name,
+      studentEmail: row.student.user?.email,
+      admissionNumber: row.enrollment.admissionNumber,
+      payment: {
+        coursePrice: row.price,
+        totalPaid: row.paid,
+        balance: row.balance,
+        unpaidOnLeaving: row.unpaidOnLeaving,
+        percentage: row.percentage,
+        status: row.status
       }
-    })
-    .select('student admissionNumber');
-
-    const StudentFee = mongoose.model('StudentFee');
-    const studentsWithPayment = [];
-
-    for (const enrollment of enrollments) {
-      const student = enrollment.student;
-      const studentFee = await StudentFee.findOne({ student: student._id });
-      let paymentInfo = {
-        coursePrice: course.price,
-        totalPaid: 0,
-        balance: course.price,
-        percentage: 0,
-        status: 'unpaid'
-      };
-
-      if (studentFee) {
-        const courseFee = studentFee.courses.find(
-          c => c.course.toString() === courseId
-        );
-        if (courseFee) {
-          paymentInfo = {
-            coursePrice: courseFee.coursePrice,
-            totalPaid: courseFee.totalPaid,
-            balance: courseFee.coursePrice - courseFee.totalPaid,
-            percentage: (courseFee.totalPaid / courseFee.coursePrice) * 100,
-            status: courseFee.totalPaid === 0 ? 'unpaid' : 
-                    courseFee.totalPaid >= courseFee.coursePrice ? 'paid' : 'partial'
-          };
-        }
-      }
-
-      studentsWithPayment.push({
-        studentId: student._id,
-        studentName: student.user?.name,
-        studentEmail: student.user?.email,
-        admissionNumber: enrollment.admissionNumber,
-        payment: paymentInfo
-      });
-    }
+    }));
 
     res.json({
       success: true,
@@ -839,8 +816,8 @@ export const getStudentCoursePayments = async (req, res, next) => {
     const enrollment = await Enrollment.findOne({
       student: studentId,
       course: courseId,
-      status: 'enrolled'
-    }).select('admissionNumber enrollmentDate');
+      status: { $in: ['enrolled', 'completed', 'dropped'] }
+    }).select('admissionNumber enrollmentDate status leftReason');
 
     const StudentFee = mongoose.model('StudentFee');
     const Payment = mongoose.model('Payment');
@@ -861,6 +838,14 @@ export const getStudentCoursePayments = async (req, res, next) => {
       }
     }
 
+    const totalFees = coursePayment?.coursePrice ?? course.price;
+    const totalPaid = coursePayment?.totalPaid || 0;
+    const paymentSummary = {
+      totalFees,
+      totalPaid,
+      ...getCourseFee({ price: totalFees, paid: totalPaid, left: getLeftReason(enrollment) })
+    };
+
     res.json({
       success: true,
       data: {
@@ -876,20 +861,7 @@ export const getStudentCoursePayments = async (req, res, next) => {
           name: course.name,
           price: course.price
         },
-        paymentSummary: coursePayment ? {
-          totalFees: coursePayment.coursePrice,
-          totalPaid: coursePayment.totalPaid,
-          balance: coursePayment.coursePrice - coursePayment.totalPaid,
-          percentage: (coursePayment.totalPaid / coursePayment.coursePrice) * 100,
-          status: coursePayment.totalPaid === 0 ? 'unpaid' : 
-                  coursePayment.totalPaid >= coursePayment.coursePrice ? 'paid' : 'partial'
-        } : {
-          totalFees: course.price,
-          totalPaid: 0,
-          balance: course.price,
-          percentage: 0,
-          status: 'unpaid'
-        },
+        paymentSummary,
         payments: payments.map(p => ({
           id: p._id,
           amount: p.amount,
@@ -921,51 +893,19 @@ export const exportCoursePaymentReport = async (req, res, next) => {
       return next(errorHandler(404, 'Course not found'));
     }
 
-    const enrollments = await Enrollment.find({ 
-      course: courseId, 
-      status: 'enrolled' 
-    })
-    .populate({
-      path: 'student',
-      populate: {
-        path: 'user',
-        select: 'name email'
-      }
-    })
-    .select('student admissionNumber');
-
-    const StudentFee = mongoose.model('StudentFee');
-    const reportData = [];
-
-    for (const enrollment of enrollments) {
-      const student = enrollment.student;
-      const studentFee = await StudentFee.findOne({ student: student._id });
-      let paidAmount = 0;
-      let balance = course.price;
-
-      if (studentFee) {
-        const courseFee = studentFee.courses.find(
-          c => c.course.toString() === courseId
-        );
-        if (courseFee) {
-          paidAmount = courseFee.totalPaid;
-          balance = courseFee.coursePrice - paidAmount;
-        }
-      }
-
-      reportData.push({
-        'Admission Number': enrollment.admissionNumber,
-        'Student Name': student.user?.name,
-        'Student Email': student.user?.email,
-        'Course Code': course.courseCode,
-        'Course Name': course.name,
-        'Total Fees': course.price,
-        'Amount Paid': paidAmount,
-        'Balance': balance,
-        'Payment Status': balance === 0 ? 'Fully Paid' : paidAmount > 0 ? 'Partial' : 'Unpaid',
-        'Percentage': balance === 0 ? '100%' : paidAmount > 0 ? `${Math.round((paidAmount / course.price) * 100)}%` : '0%'
-      });
-    }
+    const reportData = (await getCourseFeeRows(course)).map(row => ({
+      'Admission Number': row.enrollment.admissionNumber,
+      'Student Name': row.student.user?.name,
+      'Student Email': row.student.user?.email,
+      'Course Code': course.courseCode,
+      'Course Name': course.name,
+      'Total Fees': row.price,
+      'Amount Paid': row.paid,
+      'Balance': row.balance,
+      'Owed When Terminated/Discontinued': row.unpaidOnLeaving,
+      'Fee Status': FEE_STATUS_LABELS[row.status],
+      'Percentage': `${row.percentage}%`
+    }));
 
     // Convert to CSV
     const headers = Object.keys(reportData[0] || {});

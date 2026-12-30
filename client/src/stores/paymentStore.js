@@ -59,26 +59,28 @@ export const usePaymentStore = create((set, get) => ({
     
     try {
       const response = await paymentAPI.recordPayment(paymentData);
-      const newPayment = response.data.data;
+      const newPayments = response.data.data.payments;
       
       const currentCache = get().dataCache;
       set({
-        payments: [newPayment, ...(currentCache.payments || [])],
+        payments: [...newPayments, ...(currentCache.payments || [])],
         dataCache: {
           ...currentCache,
-          payments: [newPayment, ...(currentCache.payments || [])]
+          payments: [...newPayments, ...(currentCache.payments || [])]
         },
         loading: false
       });
       
       toast.success(response.data.message || 'Payment recorded successfully!');
-      return { success: true, data: newPayment };
+      return { success: true, data: response.data.data };
       
     } catch (error) {
       const errorMessage = error.response?.data?.message || 'Failed to record payment';
+      // The code is already recorded, and this could be another share of it
+      const canShare = !!error.response?.data?.data?.canShare;
       set({ error: errorMessage, loading: false });
-      toast.error(errorMessage);
-      return { success: false, message: errorMessage };
+      if (!canShare) toast.error(errorMessage);
+      return { success: false, message: errorMessage, canShare };
     }
   },
 
@@ -86,11 +88,6 @@ export const usePaymentStore = create((set, get) => ({
   // FETCH PAYMENTS
   // ============================================================
   fetchPayments: async (filters = {}) => {
-    // Don't fetch if already loading
-    if (get().loading) {
-      return { success: true, data: get().dataCache.payments };
-    }
-    
     set({ loading: true, error: null });
     
     try {

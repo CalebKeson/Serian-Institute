@@ -1,9 +1,10 @@
 import Payment from '../models/payment.model.js';
-import StudentFee from '../models/student.model.js';
+import StudentFee from '../models/studentFee.model.js';
 import Course from '../models/course.model.js';
 import Student from '../models/student.model.js';
 import Enrollment from '../models/enrollment.model.js';
 import { errorHandler } from '../utils/error.js';
+import { getAdmissionNumber } from '../utils/admissionNumbers.js';
 
 // @desc    Get financial dashboard data
 // @route   GET /api/dashboard/financial
@@ -202,7 +203,7 @@ export const getFinancialDashboard = async (req, res, next) => {
           studentCount: 0
         },
         topDefaulters: topDefaulters.map(d => ({
-          studentId: d.student?.studentId,
+          admissionNumber: getAdmissionNumber(d.student),
           name: d.student?.user?.name,
           balance: d.totalBalance,
           percentage: d.overallPercentage,

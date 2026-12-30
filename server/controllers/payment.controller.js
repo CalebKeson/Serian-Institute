@@ -6,237 +6,247 @@ import Course from '../models/course.model.js';
 import Student from '../models/student.model.js'; 
 import Enrollment from '../models/enrollment.model.js';
 import { errorHandler } from '../utils/error.js';
+import { getAdmissionNumber } from '../utils/admissionNumbers.js';
 import mongoose from 'mongoose';
 import NotificationService from '../services/notificationService.js';
-import { createIncomeFromPayment } from '../services/incomeService.js';
+import { createIncomeFromPayment, syncIncomeWithPayment } from '../services/incomeService.js';
 
-// @desc    Record a new payment (UPDATED with payer info and receipt number)
+const cleanCode = (value) => value?.toString().toUpperCase().trim() || undefined;
+const dayOf = (date) => new Date(date).toISOString().split('T')[0];
+
+// @desc    Record a payment. It can be split between several students or
+//          courses: send `splits: [{ studentId, courseId, amount }]`. If its code
+//          is already recorded, send `shareOfExisting: true` to add this as
+//          another share of that same payment.
 // @route   POST /api/payments
-// @access  Private (Admin, Receptionist)
+// @access  Private (Admin, Instructor)
 export const recordPayment = async (req, res, next) => {
+  const {
+    studentId,
+    courseId,
+    amount,
+    splits,
+    shareOfExisting,
+    paymentMethod,
+    paymentReference,
+    paymentFor,
+    notes,
+    payerName,
+    payerRelationship,
+    payerContact,
+    payerNotes
+  } = req.body;
+
+  const shares = (Array.isArray(splits) && splits.length ? splits : [{ studentId, courseId, amount }])
+    .map(s => ({ ...s, amount: Number(s.amount) }));
+  const receiptNumber = cleanCode(req.body.receiptNumber);
+  const transactionId = cleanCode(req.body.transactionId);
+  const paymentDate = req.body.paymentDate ? new Date(req.body.paymentDate) : new Date();
+
+  if (shares.some(s => !s.studentId || !s.courseId) || !paymentMethod) {
+    return next(errorHandler(400, 'Student, course, amount, and payment method are required'));
+  }
+  if (shares.some(s => !Number.isFinite(s.amount) || s.amount <= 0)) {
+    return next(errorHandler(400, 'Every amount must be more than zero'));
+  }
+  if (new Set(shares.map(s => `${s.studentId}/${s.courseId}`)).size !== shares.length) {
+    return next(errorHandler(400, 'The same student and course is listed twice. Put it on one line'));
+  }
+  if (!payerName?.trim()) return next(errorHandler(400, 'Payer name is required'));
+  if (!receiptNumber) return next(errorHandler(400, 'Receipt number is required'));
+  if (Number.isNaN(paymentDate.getTime())) return next(errorHandler(400, 'Payment date is not valid'));
+
   const session = await mongoose.startSession();
-  session.startTransaction();
+  const saved = [];
 
   try {
-    const {
-      studentId,
-      courseId,
-      amount,
-      paymentMethod,
-      transactionId,
-      paymentReference,
-      receiptNumber,
-      paymentFor,
-      paymentDate,
-      notes,
-      payerName,
-      payerRelationship,
-      payerContact,
-      payerNotes
-    } = req.body;
+    session.startTransaction();
 
-    // Validate required fields
-    if (!studentId || !courseId || !amount || !paymentMethod) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Student, course, amount, and payment method are required'));
-    }
-
-    // Validate payer name
-    if (!payerName) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Payer name is required'));
-    }
-
-    // Validate receipt number
-    if (!receiptNumber) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Receipt number is required'));
-    }
-
-    // Check if student exists
-    const student = await Student.findById(studentId)
-      .populate('user', 'name email')
+    // Has this code or receipt been recorded before?
+    const existing = await Payment.find({
+      $or: [{ receiptNumber }, ...(transactionId ? [{ transactionId }] : [])]
+    })
+      .populate({ path: 'student', populate: { path: 'user', select: 'name' } })
+      .populate('course', 'name')
       .session(session);
-    
-    if (!student) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(404, 'Student not found'));
-    }
 
-    // Check if course exists
-    const course = await Course.findById(courseId).session(session);
-    if (!course) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(404, 'Course not found'));
-    }
+    if (existing.length) {
+      const describe = (p) =>
+        `${p.student?.user?.name || 'a student'}, ${p.course?.name || 'no course'} (KSh ${p.amount.toLocaleString()} on ${new Date(p.paymentDate).toLocaleDateString('en-GB')})`;
 
-    // Check if student is enrolled in the course
-    const enrollment = await Enrollment.findOne({
-      student: studentId,
-      course: courseId,
-      status: 'enrolled'
-    }).session(session);
+      // It is the same payment only if the code (or the receipt, where there is
+      // no code), the method and the day all agree
+      const different = existing.find(p =>
+        (transactionId || p.transactionId
+          ? p.transactionId !== transactionId
+          : p.receiptNumber !== receiptNumber) ||
+        p.paymentMethod !== paymentMethod ||
+        dayOf(p.paymentDate) !== dayOf(paymentDate)
+      );
+      const repeated = existing.find(p =>
+        shares.some(s =>
+          p.student?._id.toString() === s.studentId.toString() &&
+          p.course?._id.toString() === s.courseId.toString()
+        )
+      );
 
-    if (!enrollment) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Student is not enrolled in this course'));
-    }
+      const usedCode = existing.some(p => transactionId && p.transactionId === transactionId);
+      const what = usedCode ? `Code ${transactionId}` : `Receipt ${receiptNumber}`;
+      const list = existing.map(describe).join('; ');
 
-    // Check for duplicate receipt number
-    const existingReceipt = await Payment.findOne({ 
-      receiptNumber: receiptNumber.toUpperCase().trim() 
-    }).session(session);
-    
-    if (existingReceipt) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Receipt number already exists'));
-    }
-
-    // Check for duplicate transaction ID if provided
-    if (transactionId) {
-      const existingTransaction = await Payment.findOne({ 
-        transactionId: transactionId.toUpperCase().trim() 
-      }).session(session);
-      
-      if (existingTransaction) {
+      if (different || repeated || !shareOfExisting) {
         await session.abortTransaction();
-        session.endSession();
-        return next(errorHandler(400, 'Transaction ID already exists'));
+        let message = `${what} is already recorded for ${list}.`;
+        if (repeated) message = `This payment is already recorded for ${describe(repeated)}.`;
+        else if (different) message += ' The code, method or date is different, so it is not the same payment.';
+
+        return res.status(409).json({
+          success: false,
+          message,
+          data: { canShare: !different && !repeated }
+        });
       }
     }
 
-    // Create payment record with new fields
-    const [payment] = await Payment.create([{
-      student: studentId,
-      enrollment: enrollment._id,
-      course: courseId,
-      amount: parseFloat(amount),
-      paymentMethod,
-      transactionId: transactionId ? transactionId.toUpperCase().trim() : undefined,
-      paymentReference: paymentReference || undefined,
-      receiptNumber: receiptNumber.toUpperCase().trim(),
-      paymentFor: paymentFor || 'tuition',
-      paymentDate: paymentDate || new Date(),
-      notes: notes || undefined,
-      recordedBy: req.user._id,
-      status: 'completed',
-      // New fields
-      payerName: payerName.trim(),
-      payerRelationship: payerRelationship || 'self',
-      payerContact: payerContact || undefined,
-      payerNotes: payerNotes || undefined
-    }], { session });
+    const isSplit = shares.length > 1 || existing.length > 0;
+    const splitGroup = isSplit
+      ? existing.find(p => p.splitGroup)?.splitGroup || new mongoose.Types.ObjectId()
+      : undefined;
+    let splitPart = Math.max(0, ...existing.map(p => p.splitPart || 1));
 
-    // Create income transaction
-    try {
-      await createIncomeFromPayment(payment, course, student, req.user._id, session);
-      console.log(`✅ Income transaction created for payment: ${payment._id}`);
-    } catch (incomeError) {
-      console.error('❌ Failed to create income transaction:', incomeError);
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(500, 'Payment processing failed: Unable to create income record'));
+    if (existing.length) {
+      await Payment.updateMany(
+        { _id: { $in: existing.map(p => p._id) } },
+        { $set: { splitGroup } },
+        { session }
+      );
     }
 
-    // Update or create student fee record
-    await StudentFee.updateAfterPayment(studentId, courseId, payment._id, amount, session);
+    for (const share of shares) {
+      const student = await Student.findById(share.studentId)
+        .populate('user', 'name email')
+        .session(session);
+      if (!student) throw errorHandler(404, 'Student not found');
+
+      const course = await Course.findById(share.courseId)
+        .populate('instructor', 'name email')
+        .session(session);
+      if (!course) throw errorHandler(404, 'Course not found');
+
+      // Those who finished or left can still pay what remained
+      const enrollment = await Enrollment.findOne({
+        student: share.studentId,
+        course: share.courseId,
+        status: { $in: ['enrolled', 'completed', 'dropped'] }
+      }).session(session);
+      if (!enrollment) {
+        throw errorHandler(400, `${student.user?.name || 'Student'} is not enrolled in ${course.name}`);
+      }
+
+      splitPart += 1;
+      const [payment] = await Payment.create([{
+        student: share.studentId,
+        enrollment: enrollment._id,
+        course: share.courseId,
+        amount: share.amount,
+        paymentMethod,
+        transactionId,
+        splitGroup,
+        splitPart,
+        paymentReference: paymentReference || undefined,
+        receiptNumber,
+        paymentFor: paymentFor || 'tuition',
+        paymentDate,
+        notes: notes || undefined,
+        recordedBy: req.user._id,
+        status: 'completed',
+        payerName: payerName.trim(),
+        payerRelationship: payerRelationship || 'self',
+        payerContact: payerContact || undefined,
+        payerNotes: payerNotes || undefined
+      }], { session });
+
+      await createIncomeFromPayment(payment, course, student, req.user._id, session);
+      await StudentFee.syncCourse(share.studentId, share.courseId, session);
+
+      saved.push({ payment, student, course });
+    }
 
     await session.commitTransaction();
+  } catch (error) {
+    if (session.inTransaction()) await session.abortTransaction();
+    if (error.statusCode) return next(error);
+
+    console.error('Payment recording error:', error);
+    if (error.code === 11000 && /receiptNumber|transactionId/.test(error.message)) {
+      return next(errorHandler(400, 'This receipt number or code has already been recorded'));
+    }
+    return next(errorHandler(500, 'The payment was not saved. Please try again'));
+  } finally {
     session.endSession();
+  }
 
-    // Get updated outstanding balances for response
-    const outstandingBalances = await Payment.getStudentOutstandingBalances(studentId);
-    const paymentSummary = await Payment.getStudentPaymentSummary(studentId);
-
-    // Populate payment for response
-    const populatedPayment = await Payment.findById(payment._id)
-      .populate({
-        path: 'student',
-        select: 'studentId',
-        populate: {
-          path: 'user',
-          select: 'name email'
-        }
-      })
-      .populate('course', 'courseCode name price')
-      .populate('recordedBy', 'name email');
-
-    // Send notifications
-    try {
+  try {
+    for (const { payment, student, course } of saved) {
       const studentName = student.user?.name || 'Student';
-      const courseName = course.name;
-      const formattedAmount = `KSh ${amount.toLocaleString()}`;
-      const paymentMethodDisplay = {
-        mpesa: 'M-Pesa',
-        cooperative_bank: 'Co-operative Bank',
-        family_bank: 'Family Bank',
-        cash: 'Cash',
-        bank_transfer: 'Bank Transfer'
-      }[paymentMethod] || paymentMethod;
+      const formattedAmount = `KSh ${payment.amount.toLocaleString()}`;
 
-      // Notify admins
       await NotificationService.createForRole('admin', {
         title: '💰 New Payment Received',
-        message: `Payment of ${formattedAmount} received from ${studentName} for ${courseName}. Payer: ${payerName} (${payerRelationship}). Receipt: ${receiptNumber}`,
+        message: `Payment of ${formattedAmount} received from ${studentName} for ${course.name}. Payer: ${payment.payerName} (${payment.payerRelationshipDisplay}). Receipt: ${receiptNumber}`,
         type: 'payment',
         actionUrl: `/payments/${payment._id}`
       });
 
-      // Notify the student
       if (student.user) {
         await NotificationService.createNotification({
           recipientId: student.user._id,
           title: '✅ Payment Confirmed',
-          message: `Your payment of ${formattedAmount} via ${paymentMethodDisplay} has been received for ${courseName}. Receipt Number: ${receiptNumber}. Thank you for your payment!`,
+          message: `Your payment of ${formattedAmount} via ${payment.paymentMethodDisplay} has been received for ${course.name}. Receipt Number: ${receiptNumber}. Thank you for your payment!`,
           type: 'payment',
           actionUrl: `/fees`
         });
       }
 
-      // Notify instructor
-      const courseWithInstructor = await Course.findById(courseId).populate('instructor', 'name email');
-      if (courseWithInstructor?.instructor) {
+      if (course.instructor) {
         await NotificationService.createNotification({
-          recipientId: courseWithInstructor.instructor._id,
+          recipientId: course.instructor._id,
           title: '💰 Student Payment',
-          message: `${studentName} has made a payment of ${formattedAmount} for ${courseName}. Receipt: ${receiptNumber}`,
+          message: `${studentName} has made a payment of ${formattedAmount} for ${course.name}. Receipt: ${receiptNumber}`,
           type: 'payment',
-          actionUrl: `/courses/${courseId}/enrollments`
+          actionUrl: `/courses/${course._id}/enrollments`
         });
       }
-
-    } catch (notificationError) {
-      console.error('Failed to send payment notifications:', notificationError);
     }
+  } catch (notificationError) {
+    console.error('Failed to send payment notifications:', notificationError);
+  }
+
+  try {
+    const payments = await Payment.find({ _id: { $in: saved.map(s => s.payment._id) } })
+      .sort({ splitPart: 1 })
+      .populate({
+        path: 'student',
+        select: 'admissionNumbers',
+        populate: { path: 'user', select: 'name email' }
+      })
+      .populate('course', 'courseCode name price')
+      .populate('recordedBy', 'name email');
+    const firstStudent = shares[0].studentId;
 
     res.status(201).json({
       success: true,
       data: {
-        payment: populatedPayment,
-        outstandingBalances,
-        paymentSummary
+        payment: payments[0],
+        payments,
+        outstandingBalances: await Payment.getStudentOutstandingBalances(firstStudent),
+        paymentSummary: await Payment.getStudentPaymentSummary(firstStudent)
       },
-      message: 'Payment recorded successfully'
+      message: payments.length > 1
+        ? `Payment recorded and split ${payments.length} ways`
+        : 'Payment recorded successfully'
     });
-
   } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    
-    console.error('Payment recording error:', error);
-    
-    if (error.code === 11000) {
-      const field = error.message.includes('receiptNumber') ? 'Receipt number' : 'Transaction ID';
-      return next(errorHandler(400, `${field} already exists`));
-    }
-    
     next(errorHandler(500, error.message));
   }
 };
@@ -288,7 +298,7 @@ export const getPayments = async (req, res, next) => {
     const payments = await Payment.find(query)
       .populate({
         path: 'student',
-        select: 'studentId',
+        select: 'admissionNumbers',
         populate: {
           path: 'user',
           select: 'name email'
@@ -336,7 +346,7 @@ export const getPayment = async (req, res, next) => {
     const payment = await Payment.findById(req.params.id)
       .populate({
         path: 'student',
-        select: 'studentId phone address',
+        select: 'admissionNumbers phone address',
         populate: {
           path: 'user',
           select: 'name email'
@@ -369,8 +379,8 @@ export const updatePayment = async (req, res, next) => {
 
   try {
     const { id } = req.params;
+    const amount = req.body.amount ? Number(req.body.amount) : undefined;
     const { 
-      amount, 
       notes, 
       status, 
       receiptNumber,
@@ -398,7 +408,9 @@ export const updatePayment = async (req, res, next) => {
     if (receiptNumber && receiptNumber !== payment.receiptNumber) {
       const existingReceipt = await Payment.findOne({ 
         receiptNumber: receiptNumber.toUpperCase().trim(),
-        _id: { $ne: id }
+        _id: { $ne: id },
+        // Shares of one split payment may carry the same receipt
+        ...(payment.splitGroup ? { splitGroup: { $ne: payment.splitGroup } } : {})
       }).session(session);
       
       if (existingReceipt) {
@@ -440,28 +452,11 @@ export const updatePayment = async (req, res, next) => {
 
     await payment.save({ session });
 
-    // If amount or status changed, update StudentFee
-    if (amount !== oldAmount || status !== oldStatus) {
-      const studentFee = await StudentFee.findOne({ 
-        student: payment.student._id 
-      }).session(session);
-
-      if (studentFee) {
-        const courseIndex = studentFee.courses.findIndex(
-          c => c.course.toString() === payment.course._id.toString()
-        );
-
-        if (courseIndex !== -1) {
-          if (status === 'refunded') {
-            studentFee.courses[courseIndex].totalPaid -= payment.amount;
-          } else if (amount !== oldAmount) {
-            const diff = parseFloat(amount) - parseFloat(oldAmount);
-            studentFee.courses[courseIndex].totalPaid += diff;
-          }
-          await studentFee.save({ session });
-        }
-      }
+    // Keep the fee record and the income entry in step with the correction
+    if (payment.student && payment.course) {
+      await StudentFee.syncCourse(payment.student._id, payment.course._id, session);
     }
+    await syncIncomeWithPayment(payment, session);
 
     await session.commitTransaction();
     session.endSession();
@@ -498,7 +493,7 @@ export const updatePayment = async (req, res, next) => {
     await session.abortTransaction();
     session.endSession();
     console.error('Update payment error:', error);
-    next(errorHandler(500, error.message));
+    next(errorHandler(error.statusCode || 500, error.message));
   }
 };
 
@@ -568,36 +563,11 @@ export const deletePayment = async (req, res, next) => {
     const courseName = payment.course?.name || 'Course';
     const receiptNumber = payment.receiptNumber;
 
-    // Remove from StudentFee
-    const studentFee = await StudentFee.findOne({ 
-      student: payment.student._id 
-    }).session(session);
-
-    if (studentFee) {
-      const courseIndex = studentFee.courses.findIndex(
-        c => c.course.toString() === payment.course._id.toString()
-      );
-
-      if (courseIndex !== -1) {
-        studentFee.courses[courseIndex].payments = 
-          studentFee.courses[courseIndex].payments.filter(
-            p => p.toString() !== id
-          );
-        
-        const remainingPayments = await Payment.find({
-          _id: { $in: studentFee.courses[courseIndex].payments },
-          status: 'completed'
-        }).session(session);
-
-        studentFee.courses[courseIndex].totalPaid = 
-          remainingPayments.reduce((sum, p) => sum + p.amount, 0);
-
-        await studentFee.save({ session });
-      }
-    }
-
-    // Delete the payment
+    await syncIncomeWithPayment(payment, session, { removed: true });
     await payment.deleteOne({ session });
+    if (payment.student && payment.course) {
+      await StudentFee.syncCourse(payment.student._id, payment.course._id, session);
+    }
 
     await session.commitTransaction();
     session.endSession();
@@ -633,7 +603,7 @@ export const deletePayment = async (req, res, next) => {
     await session.abortTransaction();
     session.endSession();
     console.error('Delete payment error:', error);
-    next(errorHandler(500, error.message));
+    next(errorHandler(error.statusCode || 500, error.message));
   }
 };
 
@@ -704,7 +674,7 @@ export const exportPayments = async (req, res, next) => {
       'Date': new Date(p.paymentDate).toLocaleDateString(),
       'Receipt Number': p.receiptNumber,
       'Student Name': p.student?.user?.name || 'N/A',
-      'Student ID': p.student?.studentId || 'N/A',
+      'Admission Number': getAdmissionNumber(p.student, p.course),
       'Course Code': p.course?.courseCode || 'N/A',
       'Course Name': p.course?.name || 'N/A',
       'Amount': p.amount,

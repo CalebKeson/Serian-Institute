@@ -23,6 +23,7 @@ import { useStudentStore } from '../../stores/studentStore';
 import AttendanceCalendar from './AttendanceCalendar';
 import CourseBreakdownTable from './CourseBreakdownTable';
 import toast from 'react-hot-toast';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const StudentAttendanceSummary = ({ studentId }) => {
   const navigate = useNavigate();
@@ -206,7 +207,7 @@ const StudentAttendanceSummary = ({ studentId }) => {
               <div className="flex items-center space-x-4 mt-1">
                 <span className="text-sm text-gray-500 flex items-center">
                   <User className="w-4 h-4 mr-1" />
-                  ID: {currentStudent?.studentId}
+                  {getAdmissionNumber(currentStudent)}
                 </span>
                 <span className="text-sm text-gray-500 flex items-center">
                   <BookOpen className="w-4 h-4 mr-1" />

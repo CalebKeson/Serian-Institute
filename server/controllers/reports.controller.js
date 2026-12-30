@@ -8,6 +8,8 @@ import Student from '../models/student.model.js';
 import Course from '../models/course.model.js';
 import User from '../models/user.model.js';
 import { errorHandler } from '../utils/error.js';
+import { getAdmissionNumber } from '../utils/admissionNumbers.js';
+import { FEE_STATUS_LABELS, LEFT_REASONS, getCourseFee, getLeftReason, getOverallFeeStatus } from '../utils/feeStatus.js';
 
 // @desc    Generate fee collection report - FOR ALL STUDENTS WITH ENROLLMENTS
 // @route   GET /api/reports/collections
@@ -30,7 +32,7 @@ export const getCollectionReport = async (req, res, next) => {
     
     // Get all students with enrollments (active, completed, or graduated)
     const enrollments = await Enrollment.find({
-      status: { $in: ['enrolled', 'completed', 'graduated'] }
+      status: { $in: ['enrolled', 'completed', 'dropped'] }
     })
     .populate({
       path: 'student',
@@ -78,7 +80,8 @@ export const getCollectionReport = async (req, res, next) => {
       }).lean();
 
       const coursePaid = payments.reduce((sum, p) => sum + p.amount, 0);
-      const courseFee = enrollment.course.price || 0;
+      // Someone who left is only expected to have paid what they paid
+      const courseFee = getLeftReason(enrollment) ? coursePaid : enrollment.course.price || 0;
 
       studentData.totalFees += courseFee;
       studentData.totalPaid += coursePaid;
@@ -348,9 +351,9 @@ export const getOutstandingReport = async (req, res, next) => {
     // ============================================================
     // STEP 1: Get ALL students with enrollments (including completed/graduated)
     // ============================================================
-    // FIXED: Include ALL enrollment statuses - enrolled, completed, graduated
+    // Those who left are listed too, but what they had not paid is not owed
     const enrollmentMatch = { 
-      status: { $in: ['enrolled', 'completed', 'graduated'] } 
+      status: { $in: ['enrolled', 'completed', 'dropped'] } 
     };
     if (courseId) {
       enrollmentMatch.course = new mongoose.Types.ObjectId(courseId);
@@ -410,7 +413,7 @@ export const getOutstandingReport = async (req, res, next) => {
         
         studentMap.set(studentId, {
           studentId: enrollment.student._id,
-          studentNumber: enrollment.student.studentId || 'N/A',
+          admissionNumber: getAdmissionNumber(enrollment.student),
           studentName: enrollment.student.user?.name || 'Unknown',
           email: enrollment.student.user?.email || '',
           phone: enrollment.student.phone || '',
@@ -419,6 +422,7 @@ export const getOutstandingReport = async (req, res, next) => {
           totalFees: 0,
           totalPaid: 0,
           totalBalance: 0,
+          unpaidOnLeaving: 0,
           paymentPercentage: 0,
           status: 'unpaid'
         });
@@ -444,34 +448,41 @@ export const getOutstandingReport = async (req, res, next) => {
       }
 
       const courseFee = enrollment.course.price || 0;
-      const courseBalance = Math.max(0, courseFee - coursePaid);
+      const fee = getCourseFee({
+        price: courseFee,
+        paid: coursePaid,
+        left: getLeftReason(enrollment)
+      });
+      const courseBalance = fee.balance;
 
       studentData.courses.push({
         courseId: enrollment.course._id,
         courseCode: enrollment.course.courseCode,
         courseName: enrollment.course.name,
+        admissionNumber: enrollment.admissionNumber,
         price: courseFee,
         paid: coursePaid,
         balance: courseBalance,
-        status: courseBalance === 0 ? 'paid' : coursePaid > 0 ? 'partial' : 'unpaid',
+        unpaidOnLeaving: fee.unpaidOnLeaving,
+        status: fee.status,
         lastPaymentDate,
         paymentsCount,
         enrollmentStatus: enrollment.status // Track the enrollment status
       });
 
-      studentData.totalFees += courseFee;
+      studentData.totalFees += courseFee - fee.unpaidOnLeaving;
       studentData.totalPaid += coursePaid;
       studentData.totalBalance += courseBalance;
+      studentData.unpaidOnLeaving += fee.unpaidOnLeaving;
     }
 
     // Step 3: Calculate percentages and status for each student
     const allStudents = Array.from(studentMap.values()).map(student => {
       student.paymentPercentage = student.totalFees > 0 
-        ? Math.round((student.totalPaid / student.totalFees) * 100) 
+        ? Math.min(100, Math.round((student.totalPaid / student.totalFees) * 100))
         : 0;
       
-      student.status = student.totalBalance === 0 ? 'paid' : 
-                       student.totalPaid > 0 ? 'partial' : 'unpaid';
+      student.status = getOverallFeeStatus(student.courses);
       
       return student;
     });
@@ -492,9 +503,11 @@ export const getOutstandingReport = async (req, res, next) => {
       averageOutstanding: filteredStudents.length > 0 
         ? Math.round(filteredStudents.reduce((sum, s) => sum + s.totalBalance, 0) / filteredStudents.length)
         : 0,
-      unpaidCount: filteredStudents.filter(s => s.totalPaid === 0 && s.totalBalance > 0).length,
-      partialCount: filteredStudents.filter(s => s.totalPaid > 0 && s.totalBalance > 0).length,
-      paidCount: filteredStudents.filter(s => s.totalBalance === 0).length,
+      unpaidCount: filteredStudents.filter(s => s.status === 'unpaid').length,
+      partialCount: filteredStudents.filter(s => s.status === 'partial').length,
+      paidCount: filteredStudents.filter(s => ['paid', 'overpaid'].includes(s.status)).length,
+      leftCount: filteredStudents.filter(s => LEFT_REASONS.includes(s.status)).length,
+      unpaidOnLeaving: filteredStudents.reduce((sum, s) => sum + s.unpaidOnLeaving, 0),
       totalFees: filteredStudents.reduce((sum, s) => sum + s.totalFees, 0),
       totalPaid: filteredStudents.reduce((sum, s) => sum + s.totalPaid, 0),
       // Additional breakdown by enrollment status
@@ -509,7 +522,7 @@ export const getOutstandingReport = async (req, res, next) => {
       summary,
       students: filteredStudents.map(s => ({
         studentId: s.studentId,
-        studentNumber: s.studentNumber,
+        admissionNumber: s.admissionNumber,
         studentName: s.studentName,
         email: s.email,
         phone: s.phone,
@@ -517,6 +530,7 @@ export const getOutstandingReport = async (req, res, next) => {
         totalFees: s.totalFees,
         totalPaid: s.totalPaid,
         totalBalance: s.totalBalance,
+        unpaidOnLeaving: s.unpaidOnLeaving,
         paymentPercentage: s.paymentPercentage,
         status: s.status,
         courses: s.courses
@@ -530,7 +544,7 @@ export const getOutstandingReport = async (req, res, next) => {
         if (student.courses.length > 0) {
           student.courses.forEach(course => {
             csvData.push({
-              'Student ID': student.studentNumber,
+              'Admission Number': course.admissionNumber,
               'Student Name': student.studentName,
               'Email': student.email,
               'Phone': student.phone,
@@ -540,13 +554,14 @@ export const getOutstandingReport = async (req, res, next) => {
               'Course Price': course.price,
               'Amount Paid': course.paid,
               'Balance': course.balance,
-              'Payment Status': course.status,
+              'Owed When Terminated/Discontinued': course.unpaidOnLeaving,
+              'Fee Status': FEE_STATUS_LABELS[course.status],
               'Last Payment': course.lastPaymentDate ? new Date(course.lastPaymentDate).toLocaleDateString() : 'N/A'
             });
           });
         } else {
           csvData.push({
-            'Student ID': student.studentNumber,
+            'Admission Number': student.admissionNumber,
             'Student Name': student.studentName,
             'Email': student.email,
             'Phone': student.phone,
@@ -556,7 +571,8 @@ export const getOutstandingReport = async (req, res, next) => {
             'Course Price': 0,
             'Amount Paid': 0,
             'Balance': 0,
-            'Payment Status': 'No courses',
+            'Owed When Terminated/Discontinued': 0,
+            'Fee Status': 'No courses',
             'Last Payment': 'N/A'
           });
         }

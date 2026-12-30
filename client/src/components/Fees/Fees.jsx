@@ -19,15 +19,18 @@ import {
   X,
   CheckCircle,
   XCircle,
+  UserMinus,
+  UserX,
 } from "lucide-react";
 import { usePaymentStore } from "../../stores/paymentStore";
 import { useAuthStore } from "../../stores/authStore";
-import { formatCurrency, getPaymentMethodInfo } from "../../utils/feeFormatter";
+import { formatCurrency, getOwedByStatus, getPaymentMethodInfo } from "../../utils/feeFormatter";
 import PaymentMethodChart from "./PaymentMethodChart";
 import OutstandingTable from "./OutstandingTable";
 import ExportButtons from "./ExportButtons";
 import { feesDashboardExportConfig } from "../../utils/exportConfigs";
 import toast from "react-hot-toast";
+import { getPaymentAdmissionNumber } from "../../utils/admissionNumber";
 
 const Fees = () => {
   const navigate = useNavigate();
@@ -125,7 +128,7 @@ const Fees = () => {
         ...payment,
         studentName:
           payment.student?.user?.name || payment.studentName || "N/A",
-        studentId: payment.student?.studentId || payment.studentId || "N/A",
+        admissionNumber: getPaymentAdmissionNumber(payment),
         courseName: payment.course?.name || payment.courseName || "N/A",
         courseCode: payment.course?.courseCode || payment.courseCode || "N/A",
         paymentMethodDisplay:
@@ -200,31 +203,27 @@ const Fees = () => {
       let fullyPaidStudents = 0;
       let partialStudents = 0;
       let unpaidStudents = 0;
+      let outstandingBalance = 0;
 
       allStudents.forEach((student) => {
         // Skip students with no fees
-        if (!student.totalFees && !student.totalPaid) return;
+        if (!student.totalFees && !student.totalPaid && !student.unpaidOnLeaving) return;
 
         totalFees += student.totalFees || 0;
         totalPaid += student.totalPaid || 0;
         totalStudents++;
 
-        const balance = (student.totalFees || 0) - (student.totalPaid || 0);
-        if (balance === 0 && (student.totalPaid || 0) > 0) {
-          fullyPaidStudents++;
-        } else if ((student.totalPaid || 0) > 0 && balance > 0) {
-          partialStudents++;
-        } else if (
-          (student.totalPaid || 0) === 0 &&
-          (student.totalFees || 0) > 0
-        ) {
-          unpaidStudents++;
-        }
+        outstandingBalance += student.totalBalance || 0;
+
+        if (["paid", "overpaid"].includes(student.status)) fullyPaidStudents++;
+        else if (student.status === "partial") partialStudents++;
+        else if (student.status === "unpaid") unpaidStudents++;
       });
 
-      const outstandingBalance = totalFees - totalPaid;
       const collectionRate =
-        totalFees > 0 ? Math.round((totalPaid / totalFees) * 100) : 0;
+        totalFees > 0
+          ? Math.min(100, Math.round((totalPaid / totalFees) * 100))
+          : 0;
 
       setCalculatedTotals({
         totalFees,
@@ -236,6 +235,8 @@ const Fees = () => {
         fullyPaidStudents,
         partialStudents,
         unpaidStudents,
+        terminated: getOwedByStatus(allStudents, "terminated"),
+        discontinued: getOwedByStatus(allStudents, "discontinued"),
       });
 
       console.log("📊 Calculated Totals (ALL STUDENTS):", {
@@ -297,11 +298,6 @@ const Fees = () => {
 
       console.log("✅ Dashboard data loaded successfully");
       setIsInitialized(true);
-
-      // Calculate totals after data is loaded
-      if (outstandingResult?.data || statsResult?.data) {
-        await calculateTotalFees();
-      }
     } catch (error) {
       console.error("❌ Error loading dashboard:", error);
       toast.error("Failed to load dashboard data");
@@ -321,7 +317,6 @@ const Fees = () => {
         fetchPaymentStats(),
         fetchOutstandingReport(),
       ]);
-      await calculateTotalFees();
       toast.success("Dashboard refreshed", { id: "refresh" });
     } catch (error) {
       toast.error("Failed to refresh", { id: "refresh" });
@@ -415,7 +410,7 @@ const Fees = () => {
     return paymentsToExport.map((payment) => ({
       date: new Date(payment.paymentDate).toLocaleDateString(),
       studentName: payment.studentName || payment.student?.user?.name || "N/A",
-      studentId: payment.studentId || payment.student?.studentId || "N/A",
+      admissionNumber: getPaymentAdmissionNumber(payment),
       course: payment.courseName || payment.course?.name || "N/A",
       courseCode: payment.courseCode || payment.course?.courseCode || "N/A",
       amount: payment.amount,
@@ -786,11 +781,11 @@ const Fees = () => {
         </div>
 
         {/* Student Payment Status Summary */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
           <div className="bg-green-50 rounded-lg border border-green-200 p-4">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-green-700">Fully Paid</p>
+                <p className="text-sm text-green-700">Cleared</p>
                 <p className="text-2xl font-bold text-green-700">
                   {calculatedTotals.fullyPaidStudents}
                 </p>
@@ -812,7 +807,7 @@ const Fees = () => {
           <div className="bg-yellow-50 rounded-lg border border-yellow-200 p-4">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-yellow-700">Partial Payment</p>
+                <p className="text-sm text-yellow-700">Balance</p>
                 <p className="text-2xl font-bold text-yellow-700">
                   {calculatedTotals.partialStudents}
                 </p>
@@ -834,7 +829,7 @@ const Fees = () => {
           <div className="bg-red-50 rounded-lg border border-red-200 p-4">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-red-700">Unpaid</p>
+                <p className="text-sm text-red-700">Not paid</p>
                 <p className="text-2xl font-bold text-red-700">
                   {calculatedTotals.unpaidStudents}
                 </p>
@@ -850,6 +845,35 @@ const Fees = () => {
                 </p>
               </div>
               <XCircle className="w-8 h-8 text-red-500" />
+            </div>
+          </div>
+
+          <div className="bg-gray-50 rounded-lg border border-gray-200 p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-700">Terminated</p>
+                <p className="text-2xl font-bold text-gray-700">
+                  {calculatedTotals.terminated?.count || 0}
+                </p>
+                <p className="text-xs text-gray-600 mt-1">
+                  {formatCurrency(calculatedTotals.terminated?.owed || 0)} owed at the time
+                </p>
+              </div>
+              <UserX className="w-8 h-8 text-gray-400" />
+            </div>
+          </div>
+          <div className="bg-gray-50 rounded-lg border border-gray-200 p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-700">Discontinued</p>
+                <p className="text-2xl font-bold text-gray-700">
+                  {calculatedTotals.discontinued?.count || 0}
+                </p>
+                <p className="text-xs text-gray-600 mt-1">
+                  {formatCurrency(calculatedTotals.discontinued?.owed || 0)} owed at the time
+                </p>
+              </div>
+              <UserMinus className="w-8 h-8 text-gray-400" />
             </div>
           </div>
         </div>
@@ -1065,12 +1089,13 @@ const Fees = () => {
           </div>
         </div>
 
-        {/* Outstanding Table - Shows only students with balance > 0 */}
+        {/* Outstanding Table - those with a balance, and on request those who were
+            terminated or discontinued while owing */}
         <div className="mt-6">
           <OutstandingTable
             students={
               outstandingReport?.students?.filter(
-                (student) => student.totalBalance > 0,
+                (student) => student.totalBalance > 0 || student.unpaidOnLeaving > 0,
               ) || []
             }
             loading={loading}

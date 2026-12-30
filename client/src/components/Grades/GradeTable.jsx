@@ -25,6 +25,7 @@ import {
 import { gradeAPI } from '../../services/gradeAPI';
 import { useGradeStore } from '../../stores/gradeStore';
 import toast from 'react-hot-toast';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const GradeTable = ({
   grades = [],
@@ -96,8 +97,8 @@ const GradeTable = ({
       aVal = a.student?.user?.name || '';
       bVal = b.student?.user?.name || '';
     } else if (sortConfig.key === 'studentId') {
-      aVal = a.student?.studentId || '';
-      bVal = b.student?.studentId || '';
+      aVal = getAdmissionNumber(a.student, a.course);
+      bVal = getAdmissionNumber(b.student, b.course);
     } else if (sortConfig.key === 'courseName') {
       aVal = a.course?.name || '';
       bVal = b.course?.name || '';
@@ -119,12 +120,12 @@ const GradeTable = ({
     
     const searchLower = searchTerm.toLowerCase();
     const studentName = grade.student?.user?.name?.toLowerCase() || '';
-    const studentId = grade.student?.studentId?.toLowerCase() || '';
+    const admissionNumber = getAdmissionNumber(grade.student, grade.course).toLowerCase();
     const assessmentName = grade.assessmentName?.toLowerCase() || '';
     const courseName = grade.course?.name?.toLowerCase() || '';
     
     return studentName.includes(searchLower) ||
-           studentId.includes(searchLower) ||
+           admissionNumber.includes(searchLower) ||
            assessmentName.includes(searchLower) ||
            courseName.includes(searchLower);
   });
@@ -598,7 +599,7 @@ const GradeTable = ({
                             {grade.student?.user?.name || 'Unknown'}
                           </div>
                           <div className="text-xs text-gray-500">
-                            {grade.student?.studentId || ''}
+                            {getAdmissionNumber(grade.student, grade.course)}
                           </div>
                         </div>
                       </div>

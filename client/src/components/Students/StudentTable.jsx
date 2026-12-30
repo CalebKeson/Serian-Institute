@@ -20,6 +20,7 @@ import {
   MoreVertical
 } from 'lucide-react';
 import { useEnrollmentStore } from '../../stores/enrollmentStore';
+import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const StudentTable = ({ 
   students, 
@@ -180,9 +181,6 @@ const StudentTable = ({
                 Student
               </th>
               <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-blue-900 uppercase tracking-wider">
-                Student ID
-              </th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-blue-900 uppercase tracking-wider">
                 Contact
               </th>
               <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-blue-900 uppercase tracking-wider">
@@ -232,12 +230,6 @@ const StudentTable = ({
                     </div>
                   </td>
 
-                  {/* Student ID */}
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <code className="text-xs font-mono font-medium text-blue-700 bg-blue-50 px-2 py-1 rounded">
-                      {student.studentId || 'Not assigned'}
-                    </code>
-                  </td>
 
                   {/* Contact Info */}
                   <td className="px-4 py-3">
@@ -257,21 +249,16 @@ const StudentTable = ({
 
                   {/* Admission Numbers */}
                   <td className="px-4 py-3">
-                    {admissionData.hasEnrollments && admissionData.admissionNumbers.length > 0 ? (
-                      <div className="flex flex-wrap gap-1">
-                        {admissionData.admissionNumbers.slice(0, 2).map((admissionNumber, idx) => (
-                          <code key={idx} className="text-xs font-mono font-medium text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded">
+                    {student.admissionNumbers?.length > 0 ? (
+                      <div className="flex flex-col items-start gap-1">
+                        {student.admissionNumbers.map(({ admissionNumber }) => (
+                          <code key={admissionNumber} className="text-xs font-mono font-medium text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded whitespace-nowrap">
                             {admissionNumber}
                           </code>
                         ))}
-                        {admissionData.admissionNumbers.length > 2 && (
-                          <span className="text-xs text-gray-500">
-                            +{admissionData.admissionNumbers.length - 2}
-                          </span>
-                        )}
                       </div>
                     ) : (
-                      <span className="text-xs text-gray-400 italic">None</span>
+                      <span className="text-xs text-gray-500">Not enrolled yet</span>
                     )}
                   </td>
 
@@ -363,7 +350,7 @@ const StudentTable = ({
                       {student.user?.name || 'Unknown'}
                     </div>
                     <div className="text-xs text-gray-500">
-                      {student.studentId || 'No ID'}
+                      {getAdmissionNumber(student)}
                     </div>
                   </div>
                 </div>
@@ -400,19 +387,6 @@ const StudentTable = ({
                     <span className="text-sm text-gray-700">{formatDate(student.enrollmentDate)}</span>
                   </div>
                   
-                  {/* Admission Numbers */}
-                  {admissionData.hasEnrollments && admissionData.admissionNumbers.length > 0 && (
-                    <div className="flex items-start justify-between">
-                      <span className="text-xs text-gray-500 pt-1">Admission #:</span>
-                      <div className="flex flex-wrap gap-1 justify-end max-w-[180px]">
-                        {admissionData.admissionNumbers.map((num, idx) => (
-                          <code key={idx} className="text-xs font-mono font-medium text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded">
-                            {num}
-                          </code>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                   
                   {/* Status */}
                   <div className="flex items-center justify-between pt-2 border-t border-gray-100">

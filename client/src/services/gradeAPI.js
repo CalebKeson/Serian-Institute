@@ -71,7 +71,7 @@ export const gradeAPI = {
           ...grade,
           student: grade.student || {
             _id: grade.student?._id,
-            studentId: grade.student?.studentId || "N/A",
+            admissionNumbers: grade.student?.admissionNumbers || [],
             user: {
               name: grade.student?.user?.name || "Unknown Student",
               email: grade.student?.user?.email || "",

@@ -141,7 +141,7 @@ attendanceSchema.statics.getCourseAttendance = function(courseId, date, session 
   }
 
   return this.find(query)
-    .populate('student', 'studentId user')
+    .populate('student', 'admissionNumbers user')
     .populate('markedBy', 'name email')
     .sort({ 'student.user.name': 1 });
 };
@@ -163,7 +163,7 @@ attendanceSchema.statics.getCourseAttendance = function(courseId, date, session 
   return this.find(query)
     .populate({
       path: 'student',
-      select: 'studentId phone user',  // Add 'phone' here
+      select: 'admissionNumbers phone user',  // Add 'phone' here
       populate: {
         path: 'user',
         select: 'name email'

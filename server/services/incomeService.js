@@ -13,6 +13,35 @@ const generateTransactionNumber = async () => {
   return `INC-${year}${month}-${sequence}`;
 };
 
+// Income keeps one "bank transfer" method for all banks
+const toIncomeMethod = (method) =>
+  ['cooperative_bank', 'family_bank'].includes(method) ? 'bank_transfer' : method;
+
+// ==================== KEEP INCOME IN STEP WITH A PAYMENT ====================
+// Call after a payment is corrected, or with `removed` when it is deleted
+export const syncIncomeWithPayment = async (payment, session, { removed = false } = {}) => {
+  const income = await IncomeTransaction.findOne({ paymentId: payment._id }).session(session);
+  if (!income) return;
+
+  const counted = !removed && payment.status === 'completed';
+  if (income.allocatedAmount > (counted ? payment.amount : 0)) {
+    const error = new Error(
+      `KSh ${income.allocatedAmount.toLocaleString()} of this payment has already been used to pay an expense. Undo that expense payment first.`
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (removed) {
+    await income.deleteOne({ session });
+    return;
+  }
+
+  income.amount = payment.amount;
+  income.status = counted ? 'received' : 'cancelled';
+  await income.save({ session });
+};
+
 // ==================== CREATE INCOME FROM PAYMENT ====================
 export const createIncomeFromPayment = async (payment, course, student, userId, session = null) => {
   try {
@@ -41,7 +70,7 @@ export const createIncomeFromPayment = async (payment, course, student, userId, 
       incomeDate: payment.paymentDate,
       description: `Fee payment for ${course.name} (${course.courseCode})`,
       reference: payment.transactionId || payment.paymentReference,
-      paymentMethod: payment.paymentMethod,
+      paymentMethod: toIncomeMethod(payment.paymentMethod),
       status: 'received',
       recordedBy: userId
     }], { session });

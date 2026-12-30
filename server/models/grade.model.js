@@ -204,7 +204,7 @@ gradeSchema.statics.getCourseGrades = function(courseId, term = null, academicYe
   if (academicYear) query.academicYear = academicYear;
   
   return this.find(query)
-    .populate('student', 'studentId user')
+    .populate('student', 'admissionNumbers user')
     .populate('gradedBy', 'name email')
     .sort({ assessmentDate: -1, assessmentName: 1 });
 };

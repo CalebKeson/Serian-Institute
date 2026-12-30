@@ -5,6 +5,7 @@ import Course from '../models/course.model.js';
 import Student from '../models/student.model.js';
 import Enrollment from '../models/enrollment.model.js';
 import { errorHandler } from '../utils/error.js';
+import { getAdmissionNumber } from '../utils/admissionNumbers.js';
 import { validateAcademicYear, getCurrentAcademicYear, validateGradeData } from '../utils/gradeValidation.js';
 import mongoose from 'mongoose';
 import NotificationService from '../services/notificationService.js';
@@ -75,7 +76,7 @@ export const createGrade = async (req, res, next) => {
 
     // Populate and return
     const populatedGrade = await Grade.findById(grade._id)
-      .populate('student', 'studentId user')
+      .populate({ path: 'student', select: 'admissionNumbers user', populate: { path: 'user', select: 'name email' } })
       .populate('course', 'courseCode name')
       .populate('gradedBy', 'name email');
 
@@ -288,7 +289,7 @@ export const getCourseGrades = async (req, res, next) => {
     }
 
     const grades = await Grade.find(query)
-      .populate('student', 'studentId user')
+      .populate({ path: 'student', select: 'admissionNumbers user', populate: { path: 'user', select: 'name email' } })
       .populate('course', 'courseCode name')
       .populate('gradedBy', 'name email')
       .sort({ assessmentDate: -1, assessmentName: 1 })
@@ -481,7 +482,7 @@ export const updateGrade = async (req, res, next) => {
     const updates = req.body;
 
     const grade = await Grade.findById(id)
-      .populate('student', 'studentId')
+      .populate('student', 'admissionNumbers')
       .populate('student.user', 'name email')
       .populate('course', 'courseCode name');
     
@@ -523,7 +524,7 @@ export const updateGrade = async (req, res, next) => {
       { ...updates, updatedAt: Date.now() },
       { new: true, runValidators: true }
     )
-      .populate('student', 'studentId user')
+      .populate({ path: 'student', select: 'admissionNumbers user', populate: { path: 'user', select: 'name email' } })
       .populate('course', 'courseCode name')
       .populate('gradedBy', 'name email');
 
@@ -584,7 +585,7 @@ export const deleteGrade = async (req, res, next) => {
     const { id } = req.params;
 
     const grade = await Grade.findById(id)
-      .populate('student', 'studentId')
+      .populate('student', 'admissionNumbers')
       .populate('student.user', 'name email')
       .populate('course', 'courseCode name');
     
@@ -667,7 +668,7 @@ export const publishGrades = async (req, res, next) => {
     }
 
     const gradesToPublish = await Grade.find(query)
-      .populate('student', 'studentId')
+      .populate('student', 'admissionNumbers')
       .populate('student.user', 'name email')
       .populate('course', 'courseCode name');
 
@@ -935,14 +936,14 @@ export const exportGrades = async (req, res, next) => {
     if (academicYear) query.academicYear = academicYear;
 
     const grades = await Grade.find(query)
-      .populate('student', 'studentId user')
+      .populate({ path: 'student', select: 'admissionNumbers user', populate: { path: 'user', select: 'name email' } })
       .populate('course', 'courseCode name')
       .sort({ 'student.user.name': 1, assessmentDate: 1 });
 
     if (format === 'csv') {
       // Create CSV header
       const headers = [
-        'Student ID',
+        'Admission Number',
         'Student Name',
         'Email',
         'Course Code',
@@ -963,7 +964,7 @@ export const exportGrades = async (req, res, next) => {
 
       // Create CSV rows
       const rows = grades.map(grade => [
-        grade.student?.studentId || '',
+        getAdmissionNumber(grade.student, grade.course),
         grade.student?.user?.name || '',
         grade.student?.user?.email || '',
         grade.course?.courseCode || '',

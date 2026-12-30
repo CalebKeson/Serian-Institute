@@ -20,16 +20,16 @@ router.use(auth);
 
 // ============= ENROLLMENT OPERATIONS (Instructor/Admin only) =============
 // Enroll a single student in a course
-router.post('/', instructorAuth, enrollStudent);
+router.post('/', adminAuth, enrollStudent);
 
 // Remove a student from a course
-router.delete('/', instructorAuth, removeStudent);
+router.delete('/', adminAuth, removeStudent);
 
 // Update enrollment status (e.g., mark as completed, dropped)
 router.put('/:id', instructorAuth, updateEnrollmentStatus);
 
 // Bulk enroll multiple students in a course
-router.post('/bulk', instructorAuth, bulkEnrollStudents);
+router.post('/bulk', adminAuth, bulkEnrollStudents);
 
 // ============= ADMISSION NUMBER ROUTES =============
 // Validate an admission number format and check if it exists

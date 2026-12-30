@@ -21,6 +21,7 @@ import {
   calculateProgress,
   getProgressColor,
   getFeeStatusBadge,
+  getOverallFeeStatus,
   getPaymentMethodInfo
 } from '../../utils/feeFormatter';
 
@@ -42,7 +43,8 @@ const FeeSummary = ({
   const progressPercentage = calculateProgress(summary.totalPaid, summary.totalFees);
   const progressColor = getProgressColor(progressPercentage);
   const statusBadge = getFeeStatusBadge(
-    summary.totalBalance === 0 ? 'paid' : 
+    courseBreakdown.length ? getOverallFeeStatus(courseBreakdown) :
+    summary.totalBalance === 0 ? 'paid' :
     summary.totalPaid > 0 ? 'partial' : 'unpaid'
   );
 
@@ -68,7 +70,7 @@ const FeeSummary = ({
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-medium text-gray-700">Fee Summary</h3>
           <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusBadge.color}`}>
-            {statusBadge.icon} {statusBadge.label}
+            {statusBadge.label}
           </span>
         </div>
 
@@ -125,7 +127,7 @@ const FeeSummary = ({
             <h2 className="text-lg font-semibold text-gray-900">Fee Summary</h2>
           </div>
           <span className={`px-3 py-1 rounded-full text-sm font-medium ${statusBadge.color}`}>
-            {statusBadge.icon} {statusBadge.label}
+            {statusBadge.label}
           </span>
         </div>
       </div>
@@ -181,7 +183,7 @@ const FeeSummary = ({
               {courseBreakdown.map((course, index) => {
                 const courseProgress = calculateProgress(course.paid, course.price);
                 const courseProgressColor = getProgressColor(courseProgress);
-                const courseStatus = course.paid >= course.price ? 'paid' : course.paid > 0 ? 'partial' : 'unpaid';
+                const courseStatus = course.status || (course.paid >= course.price ? 'paid' : course.paid > 0 ? 'partial' : 'unpaid');
                 const courseStatusBadge = getFeeStatusBadge(courseStatus);
 
                 return (

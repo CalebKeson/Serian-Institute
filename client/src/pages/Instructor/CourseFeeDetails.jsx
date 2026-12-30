@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { ArrowLeft, DollarSign, Download, Users, TrendingUp } from 'lucide-react';
-import { formatCurrency } from '../../utils/feeFormatter';
+import { formatCurrency, getFeeStatusBadge } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
 
 const CourseFeeDetails = () => {
@@ -130,7 +130,7 @@ const CourseFeeDetails = () => {
               <thead className="bg-gray-50">
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Student ID</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Admission No.</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Course Price</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Paid</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Balance</th>
@@ -145,7 +145,7 @@ const CourseFeeDetails = () => {
                       <div className="text-sm font-medium text-gray-900">{student.name}</div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {student.studentNumber}
+                      {student.admissionNumber}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                       {formatCurrency(student.financials?.coursePrice || 0)}
@@ -157,12 +157,8 @@ const CourseFeeDetails = () => {
                       {formatCurrency(student.financials?.balance || 0)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`px-2 py-1 text-xs rounded-full ${
-                        student.financials?.status === 'paid' ? 'bg-green-100 text-green-800' :
-                        student.financials?.status === 'partial' ? 'bg-yellow-100 text-yellow-800' :
-                        'bg-red-100 text-red-800'
-                      }`}>
-                        {student.financials?.status || 'unpaid'}
+                      <span className={`px-2 py-1 text-xs rounded-full ${getFeeStatusBadge(student.financials?.status || 'unpaid').color}`}>
+                        {getFeeStatusBadge(student.financials?.status || 'unpaid').label}
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">

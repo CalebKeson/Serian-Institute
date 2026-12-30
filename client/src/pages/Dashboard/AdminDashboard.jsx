@@ -576,7 +576,7 @@ const AdminDashboard = () => {
                 <div 
                   key={index} 
                   className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
-                  onClick={() => navigate(`/fees/student/${payment.studentId}`)}
+                  onClick={() => navigate(`/fees/student/${payment.student}`)}
                 >
                   <div>
                     <p className="font-medium text-gray-900">{payment.studentName}</p>

@@ -38,7 +38,8 @@ import {
   prepareMethodChartData,
   preparePurposeChartData,
   prepareDailyTrendData,
-  prepareMonthlyTrendData
+  prepareMonthlyTrendData,
+  getOwedByStatus
 } from '../../utils/feeFormatter';
 import {
   LineChart,
@@ -61,6 +62,7 @@ import ExportButtons from './ExportButtons';
 import { outstandingReportExportConfig, feesDashboardExportConfig } from '../../utils/exportConfigs';
 import PaymentHistoryTable from './PaymentHistoryTable';
 import toast from 'react-hot-toast';
+import { getPaymentAdmissionNumber } from '../../utils/admissionNumber';
 
 // Chart colors
 const CHART_COLORS = {
@@ -144,7 +146,7 @@ const FeeReports = () => {
     if (outstandingReport?.summary) {
       const summary = outstandingReport.summary;
       const studentsWithBalance = outstandingReport.students?.filter(s => s.totalBalance > 0) || [];
-      const fullyPaidStudents = outstandingReport.students?.filter(s => s.totalBalance === 0) || [];
+      const fullyPaidStudents = outstandingReport.students?.filter(s => ['paid', 'overpaid'].includes(s.status)) || [];
       
       setOutstandingExportSummary({
         totalFees: summary.totalFees || 0,
@@ -360,7 +362,7 @@ const FeeReports = () => {
   const collectionExportData = recentPayments.map(payment => ({
     date: new Date(payment.paymentDate).toLocaleDateString(),
     studentName: payment.studentName || payment.student?.user?.name || 'N/A',
-    studentId: payment.studentId || payment.student?.studentId || 'N/A',
+    admissionNumber: getPaymentAdmissionNumber(payment),
     course: payment.courseName || payment.course?.name || 'N/A',
     courseCode: payment.courseCode || payment.course?.courseCode || 'N/A',
     amount: payment.amount,
@@ -371,15 +373,16 @@ const FeeReports = () => {
 
   // Prepare export data for Outstanding Report
   const outstandingExportData = outstandingReport?.students
-    ?.filter(student => student.totalBalance > 0)
+    ?.filter(student => student.totalBalance > 0 || student.unpaidOnLeaving > 0)
     .map(student => ({
       studentName: student.studentName || 'N/A',
-      studentId: student.studentNumber || student.studentId || 'N/A',
+      admissionNumber: student.admissionNumber,
       phone: student.phone || 'N/A',
       course: student.courses?.map(c => `${c.courseName} (${c.courseCode})`).join(', ') || 'N/A',
       totalFees: student.totalFees || 0,
       totalPaid: student.totalPaid || 0,
       balance: student.totalBalance || 0,
+      owedWhenEnded: student.unpaidOnLeaving || 0,
       progress: `${student.paymentPercentage || 0}%`
     })) || [];
 
@@ -417,9 +420,12 @@ const FeeReports = () => {
     { id: 'trend', label: 'Trend Analysis' }
   ];
 
+  const terminated = getOwedByStatus(outstandingReport?.students, 'terminated');
+  const discontinued = getOwedByStatus(outstandingReport?.students, 'discontinued');
+
   // Calculate outstanding stats correctly
   const outstandingStudents = outstandingReport?.students?.filter(s => s.totalBalance > 0) || [];
-  const fullyPaidStudents = outstandingReport?.students?.filter(s => s.totalBalance === 0) || [];
+  const fullyPaidStudents = outstandingReport?.students?.filter(s => ['paid', 'overpaid'].includes(s.status)) || [];
 
   if (loading) {
     return (
@@ -708,17 +714,17 @@ const FeeReports = () => {
                     </p>
                   </div>
                   <div className="bg-gradient-to-br from-green-50 to-emerald-50 rounded-lg p-4">
-                    <p className="text-sm text-green-600 mb-1">Fully Paid</p>
+                    <p className="text-sm text-green-600 mb-1">Cleared</p>
                     <p className="text-2xl font-bold text-gray-900">
                       {outstandingExportSummary.fullyPaidStudents}
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-6 grid grid-cols-2 gap-4">
+                <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4">
                   <div className="bg-yellow-50 rounded-lg p-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm text-yellow-700">Partial Payments</span>
+                      <span className="text-sm text-yellow-700">Balance</span>
                       <span className="text-lg font-bold text-yellow-700">
                         {outstandingReport.summary.partialCount || 0}
                       </span>
@@ -726,11 +732,25 @@ const FeeReports = () => {
                   </div>
                   <div className="bg-red-50 rounded-lg p-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm text-red-700">Unpaid</span>
+                      <span className="text-sm text-red-700">Not paid</span>
                       <span className="text-lg font-bold text-red-700">
                         {outstandingReport.summary.unpaidCount || 0}
                       </span>
                     </div>
+                  </div>
+                  <div className="bg-gray-50 rounded-lg p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-gray-700">Terminated</span>
+                      <span className="text-lg font-bold text-gray-700">{terminated.count}</span>
+                    </div>
+                    <p className="text-xs text-gray-600">{formatCurrency(terminated.owed)} owed at the time</p>
+                  </div>
+                  <div className="bg-gray-50 rounded-lg p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-gray-700">Discontinued</span>
+                      <span className="text-lg font-bold text-gray-700">{discontinued.count}</span>
+                    </div>
+                    <p className="text-xs text-gray-600">{formatCurrency(discontinued.owed)} owed at the time</p>
                   </div>
                 </div>
               </div>
@@ -935,7 +955,7 @@ const FeeReports = () => {
                       <thead className="bg-gray-50">
                         <tr>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Student Name</th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Student ID</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Admission No.</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Phone</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Course(s)</th>
                           <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Total Fees</th>
@@ -951,7 +971,7 @@ const FeeReports = () => {
                               {student.studentName}
                             </td>
                             <td className="px-6 py-4 whitespace-nowrap text-sm font-mono text-blue-600 font-semibold">
-                              {student.studentNumber || student.studentId || 'N/A'}
+                              {student.admissionNumber}
                             </td>
                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                               {student.phone || 'N/A'}
@@ -1013,7 +1033,7 @@ const FeeReports = () => {
               <div className="flex items-center space-x-2">
                 <CheckCircle className="w-5 h-5 text-green-600" />
                 <span className="text-sm text-green-700">
-                  <strong>{fullyPaidStudents.length}</strong> student{fullyPaidStudents.length > 1 ? 's' : ''} fully paid
+                  <strong>{fullyPaidStudents.length}</strong> student{fullyPaidStudents.length > 1 ? 's' : ''} cleared
                 </span>
               </div>
               <span className="text-xs text-green-600">

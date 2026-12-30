@@ -352,7 +352,7 @@ export const dashboardAPI = {
             type: 'warning',
             title: 'Low Payment Alert',
             message: `${defaulter.name} has only paid ${defaulter.percentage}% of total fees. Balance: KSh ${defaulter.balance.toLocaleString()}`,
-            studentId: defaulter.studentId,
+            admissionNumber: defaulter.admissionNumber,
             severity: defaulter.percentage < 25 ? 'high' : 'medium'
           });
         }

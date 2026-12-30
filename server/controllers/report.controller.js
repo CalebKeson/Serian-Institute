@@ -28,7 +28,7 @@ export const getAttendanceReport = async (req, res, next) => {
     
     // Get all attendance records in date range
     const records = await Attendance.find(query)
-      .populate('student', 'studentId user')
+      .populate('student', 'admissionNumbers user')
       .populate('course', 'courseCode name')
       .sort({ date: 1 });
     
