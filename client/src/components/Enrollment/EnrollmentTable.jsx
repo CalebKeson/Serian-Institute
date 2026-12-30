@@ -13,6 +13,7 @@ import {
   Wallet
 } from 'lucide-react';
 import { formatCurrency, getOwedLabel } from '../../utils/feeFormatter';
+import { getInstructorName } from '../../utils/courseInstructor';
 
 const EnrollmentTable = ({ 
   enrollments, 
@@ -299,7 +300,7 @@ const EnrollmentTable = ({
             const studentEmail = enrollment.student?.user?.email || '';
             const courseName = enrollment.course?.name || enrollment.courseName || 'N/A';
             const courseCode = enrollment.course?.courseCode || enrollment.courseCode || 'N/A';
-            const instructorName = enrollment.course?.instructor?.name || 'Unassigned';
+            const instructorName = getInstructorName(enrollment.course) || 'Unassigned';
             
             return (
               <tr key={enrollment._id} className="hover:bg-gray-50 transition-colors">

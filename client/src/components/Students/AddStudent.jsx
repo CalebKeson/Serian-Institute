@@ -116,9 +116,9 @@ const AddStudent = () => {
       if (!formData.password) newErrors.password = 'Password is required';
       if (!formData.confirmPassword) newErrors.confirmPassword = 'Please confirm password';
       if (!formData.dateOfBirth) newErrors.dateOfBirth = 'Date of birth is required';
+      if (!formData.phone.trim()) newErrors.phone = 'Phone number is required';
     }
     if (!formData.gender) newErrors.gender = 'Gender is required';
-    if (!formData.phone.trim()) newErrors.phone = 'Phone number is required';
     if (!isPast) {
       if (!formData.address.street.trim()) newErrors['address.street'] = 'Street address is required';
       if (!formData.address.city.trim()) newErrors['address.city'] = 'City is required';
@@ -250,7 +250,7 @@ const AddStudent = () => {
               </label>
               <p className="mt-1 ml-6 text-sm text-gray-600">
                 {isPast
-                  ? 'Only the name, gender and phone are needed. Nobody is notified and no password is set. If you add their email, they can set a password with "Forgot password". Give the date they joined when you enroll them.'
+                  ? 'Only the name and gender are needed. Nobody is notified and no password is set. If you add their email, they can set a password with "Forgot password". Give the date they joined when you enroll them.'
                   : 'Tick this when entering someone from before the system was in use.'}
               </p>
             </div>
@@ -364,7 +364,7 @@ const AddStudent = () => {
 
                 <div>
                   <label htmlFor="phone" className="block text-sm font-medium text-gray-700 mb-2">
-                    Phone Number *
+                    Phone Number {isPast ? '(optional)' : '*'}
                   </label>
                   <div className="relative">
                     <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />

@@ -135,9 +135,9 @@ const EditStudent = () => {
     if (!isPast) {
       if (!formData.email.trim()) newErrors.email = "Email is required";
       if (!formData.dateOfBirth) newErrors.dateOfBirth = "Date of birth is required";
+      if (!formData.phone.trim()) newErrors.phone = "Phone number is required";
     }
     if (!formData.gender) newErrors.gender = "Gender is required";
-    if (!formData.phone.trim()) newErrors.phone = "Phone number is required";
     if (!isPast) {
       if (!formData.address.street.trim()) newErrors["address.street"] = "Street address is required";
       if (!formData.address.city.trim()) newErrors["address.city"] = "City is required";
@@ -368,7 +368,7 @@ const EditStudent = () => {
 
                 <div>
                   <label htmlFor="phone" className="block text-sm font-medium text-gray-700 mb-2">
-                    Phone Number *
+                    Phone Number {isPast ? '(optional)' : '*'}
                   </label>
                   <div className="relative">
                     <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />

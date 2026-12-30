@@ -248,7 +248,7 @@ export const enrollStudent = async (req, res, next) => {
           select: 'name email'
         }
       })
-      .populate('course', 'courseCode name maxStudents instructor price intakeMonth intakeYear')
+      .populate('course', 'courseCode name maxStudents instructor instructorName price intakeMonth intakeYear')
       .populate('enrolledBy', 'name email');
 
     // Entering an old record tells nobody
@@ -1110,7 +1110,7 @@ export const getStudentEnrollments = async (req, res, next) => {
     })
       .populate({
         path: 'course',
-        select: 'courseCode name instructor schedule price duration intakeMonth intakeYear',
+        select: 'courseCode name instructor instructorName schedule price duration intakeMonth intakeYear',
         populate: {
           path: 'instructor',
           select: 'name email'

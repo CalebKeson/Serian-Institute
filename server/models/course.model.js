@@ -5,6 +5,7 @@
 
 import mongoose from 'mongoose';
 import { feeLineSchema } from './courseListing.model.js';
+import { hasIntakePassed } from '../utils/pastRecords.js';
 
 const courseSchema = new mongoose.Schema({
   listing: {
@@ -82,7 +83,7 @@ const courseSchema = new mongoose.Schema({
   instructor: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: [true, 'Instructor is required'],
+    required: [function() { return !this.instructorName; }, 'Instructor is required'],
     validate: {
       validator: async function(instructorId) {
         const User = mongoose.model('User');
@@ -90,6 +91,17 @@ const courseSchema = new mongoose.Schema({
         return instructor && ['admin', 'instructor'].includes(instructor.role);
       },
       message: 'Instructor must be an instructor or admin'
+    }
+  },
+  // Used instead of instructor when a past course was taught by someone who has
+  // left and has no account
+  instructorName: {
+    type: String,
+    trim: true,
+    maxlength: [100, 'Instructor name cannot exceed 100 characters'],
+    validate: {
+      validator: function(name) { return !name || hasIntakePassed(this); },
+      message: "An instructor's name can only be typed for an earlier intake. Choose an instructor from the list"
     }
   },
   schedule: {

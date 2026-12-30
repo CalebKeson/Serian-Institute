@@ -11,12 +11,14 @@ import {
   CourseStep,
   DetailsStep,
   FeesStep,
+  PAST_INSTRUCTOR,
   ReviewStep,
   ScheduleStep,
 } from "./CourseFormSteps";
 import { courseAPI } from "../../services/courseAPI";
 import { courseListAPI, getErrorMessage } from "../../services/courseListAPI";
 import { useCourseStore } from "../../stores/courseStore";
+import { hasIntakePassed } from "../../utils/pastRecords";
 
 const STEPS = [
   "Course",
@@ -39,6 +41,7 @@ const emptyForm = () => ({
   workshopRequired: false,
   skillsLabRequired: false,
   instructor: "",
+  instructorName: "",
   days: [],
   time: "",
   room: "",
@@ -57,7 +60,8 @@ const toForm = (course) => ({
   notes: course.notes || "",
   workshopRequired: Boolean(course.workshopRequired),
   skillsLabRequired: Boolean(course.skillsLabRequired),
-  instructor: course.instructor?._id || "",
+  instructor: course.instructor?._id || (course.instructorName ? PAST_INSTRUCTOR : ""),
+  instructorName: course.instructorName || "",
   days: course.schedule?.days || [],
   time: course.schedule?.time || "",
   room: course.schedule?.room || "",
@@ -186,6 +190,10 @@ const CourseForm = ({ course }) => {
   if (isEditing) facts = factsFromCourse(course);
   else if (chosen) facts = factsFromListing(chosen);
 
+  // The days, time and place of an earlier intake may not be known any more
+  const isPast = hasIntakePassed(form);
+  const daysMissing = !isPast && form.days.length === 0;
+
   // The current instructor stays selectable even if their account was deactivated
   const instructorChoices =
     course?.instructor && !instructors.some((i) => i._id === course.instructor._id)
@@ -237,7 +245,7 @@ const CourseForm = ({ course }) => {
         return false;
       }
     }
-    if (step === 3 && form.days.length === 0) {
+    if (step === 3 && daysMissing) {
       toast.error("Choose at least one class day");
       return false;
     }
@@ -259,7 +267,7 @@ const CourseForm = ({ course }) => {
     if (target < step) {
       // A step left unfinished has to be passed again before the later ones open
       const complete =
-        formRef.current.checkValidity() && !(step === 3 && form.days.length === 0);
+        formRef.current.checkValidity() && !(step === 3 && daysMissing);
       if (!complete) setReached(step);
       openStep(target);
       return;
@@ -271,9 +279,10 @@ const CourseForm = ({ course }) => {
 
   const save = async () => {
     setBusy(true);
-    const { days, time, room, listing, courseType: _type, ...rest } = form;
+    const { days, time, room, listing, courseType: _type, instructor, instructorName, ...rest } = form;
     const data = {
       ...rest,
+      ...(instructor === PAST_INSTRUCTOR ? { instructorName: instructorName.trim() } : { instructor }),
       maxStudents: Number(form.maxStudents),
       schedule: { days, time: time.trim(), room: room.trim() },
     };
@@ -304,6 +313,7 @@ const CourseForm = ({ course }) => {
     form,
     details: facts,
     isEditing,
+    isPast,
     listings,
     instructors: instructorChoices,
     onInput: handleInput,

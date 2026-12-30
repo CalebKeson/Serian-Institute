@@ -549,7 +549,7 @@ const StudentProfile = () => {
                     </label>
                     <div className="flex items-center text-gray-900">
                       <Phone className="w-4 h-4 mr-2 text-blue-500" />
-                      {currentStudent?.phone}
+                      {currentStudent?.phone || 'Not given'}
                     </div>
                   </div>
 

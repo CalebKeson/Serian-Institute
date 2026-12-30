@@ -23,6 +23,13 @@ const pickIntakeFields = (body = {}) => Object.fromEntries(
   INTAKE_FIELDS.filter((field) => body[field] !== undefined).map((field) => [field, body[field]])
 );
 
+// A course has either an instructor with an account or a typed name, never both
+const pickInstructor = (body = {}) => {
+  const instructorName = String(body.instructorName ?? '').trim();
+  if (instructorName) return { instructor: undefined, instructorName };
+  return body.instructor ? { instructorName: undefined } : {};
+};
+
 const copyFromListing = (listing) => ({
   listing: listing._id,
   courseCode: listing.code,
@@ -62,6 +69,8 @@ const intakeSaveError = (error, course) => {
 
 // Totals across every course, not just the page being viewed
 const getCourseTotals = async () => {
+  // Everyone who has enrolled, including on courses that have finished
+  const students = await Enrollment.countDocuments({ status: { $in: ['enrolled', 'completed', 'graduated', 'dropped'] } });
   const [totals] = await Course.aggregate([
     {
       $group: {
@@ -74,9 +83,9 @@ const getCourseTotals = async () => {
       }
     }
   ]);
-  if (!totals) return { courses: 0, active: 0, enrolled: 0, capacity: 0, courseTypes: [] };
+  if (!totals) return { courses: 0, active: 0, students: 0, enrolled: 0, capacity: 0, courseTypes: [] };
   const { _id, ...rest } = totals;
-  return { ...rest, courseTypes: rest.courseTypes.sort() };
+  return { ...rest, students, courseTypes: rest.courseTypes.sort() };
 };
 
 // What each course's students are expected to pay in total, by course id.
@@ -248,7 +257,7 @@ export const createCourse = async (req, res, next) => {
       return next(errorHandler(400, `${listing.displayName} has no fixed price, so it cannot be opened yet`));
     }
 
-    course = new Course({ ...copyFromListing(listing), ...pickIntakeFields(req.body) });
+    course = new Course({ ...copyFromListing(listing), ...pickIntakeFields(req.body), ...pickInstructor(req.body) });
     await course.validate();
 
     const { intakeMonth, intakeYear } = course;
@@ -269,7 +278,7 @@ export const createCourse = async (req, res, next) => {
         actionUrl: `/courses/${populatedCourse._id}`
       });
 
-      await NotificationService.createNotification({
+      if (course.instructor) await NotificationService.createNotification({
         recipientId: course.instructor,
         title: '📝 New Course Assignment',
         message: `You have been assigned as instructor for "${populatedCourse.name}" (${populatedCourse.courseCode}). The course starts in ${populatedCourse.intakeMonth} ${populatedCourse.intakeYear}.`,
@@ -300,7 +309,7 @@ export const updateCourse = async (req, res, next) => {
       return next(errorHandler(404, 'Course not found'));
     }
 
-    const isOwner = existingCourse.instructor.toString() === req.user._id.toString();
+    const isOwner = existingCourse.instructor?.toString() === req.user._id.toString();
     if (req.user.role !== 'admin' && !isOwner) {
       return next(errorHandler(403, 'You can only update your own courses'));
     }
@@ -310,7 +319,11 @@ export const updateCourse = async (req, res, next) => {
     let newInstructor = null;
 
     // If updating instructor, validate and track change
-    if (req.body.instructor && req.body.instructor !== existingCourse.instructor.toString()) {
+    const instructorFields = pickInstructor(req.body);
+    if (instructorFields.instructorName) {
+      oldInstructor = existingCourse.instructor;
+      instructorChanged = Boolean(oldInstructor) || instructorFields.instructorName !== existingCourse.instructorName;
+    } else if (req.body.instructor && req.body.instructor !== existingCourse.instructor?.toString()) {
       const newInstructorData = await User.findById(req.body.instructor);
       if (!newInstructorData || !['admin', 'instructor'].includes(newInstructorData.role)) {
         return next(errorHandler(400, 'Selected instructor is not valid'));
@@ -321,7 +334,7 @@ export const updateCourse = async (req, res, next) => {
     }
 
     course = await Course.findById(req.params.id);
-    course.set(pickIntakeFields(req.body));
+    course.set({ ...pickIntakeFields(req.body), ...instructorFields });
     if (course.maxStudents < course.enrolledStudents.length) {
       return next(errorHandler(400, `${course.enrolledStudents.length} students are already enrolled, so the maximum cannot be lower than that`));
     }

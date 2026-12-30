@@ -15,6 +15,7 @@ import {
 import { useCourseStore } from '../../stores/courseStore';
 import { useAuthStore } from '../../stores/authStore';
 import { getCourseTypeStyle } from '../../utils/courseTypes';
+import { getInstructorName } from '../../utils/courseInstructor';
 import toast from 'react-hot-toast';
 
 const AttendanceCourseSelection = () => {
@@ -203,7 +204,7 @@ const AttendanceCourseSelection = () => {
                       </div>
                       <div className="flex items-center text-sm text-gray-600">
                         <User className="w-4 h-4 mr-2 text-gray-400" />
-                        {course.instructor?.name?.split(' ')[0] || 'Unassigned'}
+                        {getInstructorName(course).split(' ')[0] || 'Unassigned'}
                       </div>
                       <div className="flex items-center text-sm text-gray-600">
                         <Clock className="w-4 h-4 mr-2 text-gray-400" />

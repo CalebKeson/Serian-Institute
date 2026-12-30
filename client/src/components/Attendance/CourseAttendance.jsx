@@ -27,6 +27,7 @@ import DateRangePicker from '../../components/Attendance/DateRangePicker';
 import ReportSummary from '../../components/Attendance/ReportSummary';
 import toast from 'react-hot-toast';
 import { getAdmissionNumber } from '../../utils/admissionNumber';
+import { getInstructorName } from '../../utils/courseInstructor';
 
 const CourseAttendance = () => {
   const navigate = useNavigate();
@@ -468,7 +469,7 @@ const CourseAttendance = () => {
                     {currentCourse.courseCode} - {currentCourse.name}
                   </h3>
                   <p className="text-gray-600">
-                    Instructor: {currentCourse.instructor?.name} • 
+                    Instructor: {getInstructorName(currentCourse) || 'Unassigned'} • 
                     Students: {currentCourse.enrolledCount || currentCourse.enrolledStudents?.length || 0} enrolled
                   </p>
                   {currentCourse.schedule && (

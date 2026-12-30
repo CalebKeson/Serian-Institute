@@ -815,7 +815,7 @@ export const getStudentCourseBreakdown = async (req, res, next) => {
         courseId: course._id,
         courseCode: course.courseCode,
         courseName: course.name,
-        instructor: course.instructor?.name || 'Unknown',
+        instructor: course.instructor?.name || course.instructorName || 'Unknown',
         totalClasses, present, absent, late, excused, attendanceRate,
         recentAttendance: records.slice(0, 5).map(r => ({ date: r.date, status: r.status, checkInTime: r.checkInTime, notes: r.notes }))
       });

@@ -173,7 +173,7 @@ export const createStudent = async (req, res, next) => {
     } = req.body;
     delete studentData.admissionNumbers; // only enrolling gives a number
 
-    // A past student's email and date of birth may not be known. They get a
+    // A past student's email, phone and date of birth may not be known. They get a
     // password nobody has seen; with an email, they can set their own through
     // "Forgot password".
     const email = studentData.email?.trim() || undefined;
@@ -189,11 +189,11 @@ export const createStudent = async (req, res, next) => {
       return next(errorHandler(400, 'Name, email, and password are required'));
     }
 
-    if (!studentData.gender || !studentData.phone || (!studentData.dateOfBirth && !isHistoricalRecord)) {
+    if (!studentData.gender || (!isHistoricalRecord && (!studentData.phone || !studentData.dateOfBirth))) {
       await session.abortTransaction();
       session.endSession();
       return next(errorHandler(400, isHistoricalRecord
-        ? 'Gender and phone are required'
+        ? 'Gender is required'
         : 'Date of birth, gender, and phone are required'));
     }
 
@@ -318,6 +318,10 @@ export const updateStudent = async (req, res, next) => {
         return next(errorHandler(400, 'Date of birth is required'));
       }
       delete studentData.dateOfBirth;
+    }
+
+    if ('phone' in studentData && !studentData.phone && !student.isHistoricalRecord) {
+      return next(errorHandler(400, 'Phone number is required'));
     }
 
     const changes = [];
