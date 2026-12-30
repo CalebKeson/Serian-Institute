@@ -1206,6 +1206,12 @@ export const getEnrollmentStats = async (req, res, next) => {
       }
     ]);
 
+    // Those who left, by why
+    const leftStats = await Enrollment.aggregate([
+      { $match: { status: 'dropped' } },
+      { $group: { _id: { $ifNull: ['$leftReason', 'discontinued'] }, count: { $sum: 1 } } }
+    ]);
+
     const formattedStats = {
       total: await Enrollment.countDocuments(),
       active: activeEnrollments,
@@ -1216,6 +1222,7 @@ export const getEnrollmentStats = async (req, res, next) => {
         acc[stat._id] = stat.count;
         return acc;
       }, {}),
+      byLeftReason: Object.fromEntries(leftStats.map((stat) => [stat._id, stat.count])),
       topCourses
     };
 

@@ -76,7 +76,7 @@ const PaymentMethodsChart = ({ data = [], chartType = 'pie' }) => {
               outerRadius={80}
               paddingAngle={2}
               dataKey="value"
-              label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+              label={({ percent }) => `${(percent * 100).toFixed(0)}%`}
               labelLine={{ stroke: '#9ca3af', strokeWidth: 1 }}
             >
               {chartData.map((entry, index) => (

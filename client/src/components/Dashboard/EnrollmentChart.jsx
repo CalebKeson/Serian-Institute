@@ -17,13 +17,17 @@ import {
 const COLORS = {
   enrolled: '#3b82f6',
   completed: '#10b981',
-  dropped: '#ef4444',
+  terminated: '#ef4444',
+  discontinued: '#f97316',
   waitlisted: '#f59e0b'
 };
 
 const EnrollmentChart = ({ data = {}, chartType = 'bar' }) => {
   // Prepare data for pie/bar chart
-  const chartData = Object.entries(data.byStatus || {}).map(([status, count]) => ({
+  // Those who left are shown by why: terminated or discontinued
+  const { dropped, ...statuses } = data?.byStatus || {};
+  const left = data?.byLeftReason || { discontinued: dropped };
+  const chartData = Object.entries({ ...statuses, ...left }).map(([status, count]) => ({
     name: status.charAt(0).toUpperCase() + status.slice(1),
     value: count,
     color: COLORS[status] || '#6b7280'
@@ -39,7 +43,7 @@ const EnrollmentChart = ({ data = {}, chartType = 'bar' }) => {
           </p>
           <p className="text-xs text-gray-600">
             Percentage: <span className="font-bold">
-              {((payload[0].value / (data.total || 1)) * 100).toFixed(1)}%
+              {((payload[0].value / (data?.total || 1)) * 100).toFixed(1)}%
             </span>
           </p>
         </div>

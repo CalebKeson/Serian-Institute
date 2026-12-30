@@ -24,6 +24,7 @@ import {
   LineChart
 } from 'lucide-react';
 import { useIncomeStore } from '../../stores/incomeStore';
+import { incomeAPI } from '../../services/incomeAPI';
 import { useAuthStore } from '../../stores/authStore';
 import IncomeTable from '../../components/Income/IncomeTable';
 import IncomeSummaryCards from '../../components/Income/IncomeSummaryCards';
@@ -31,6 +32,15 @@ import IncomeBySourceChart from '../../components/Income/IncomeBySourceChart';
 import IncomeTrendChart from '../../components/Income/IncomeTrendChart';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
+
+const SOURCE_BUTTONS = [
+  { value: '', label: 'All' },
+  { value: 'fees', label: 'Fees' },
+  { value: 'director_investment', label: 'Director' },
+  { value: 'grant', label: 'Grant' },
+  { value: 'donation', label: 'Donation' },
+  { value: 'auxiliary', label: 'Auxiliary' }
+];
 
 const Income = () => {
   const navigate = useNavigate();
@@ -170,14 +180,24 @@ const Income = () => {
     setDeleteConfirm(null);
   };
 
-  const handleExport = () => {
-    if (incomeTransactions.length === 0) {
+  // Everything that matches the search and filters, not only the page on screen
+  const handleExport = async () => {
+    let records;
+    try {
+      const response = await incomeAPI.getIncomeTransactions({ ...filters, page: 1, limit: Math.max(1, pagination.results) });
+      records = response.data.data || [];
+    } catch {
+      toast.error('Could not export the income');
+      return;
+    }
+
+    if (records.length === 0) {
       toast.error('No income to export');
       return;
     }
 
     const headers = ['Date', 'Transaction #', 'Source', 'Amount', 'Status', 'Allocated', 'Reference', 'Description'];
-    const csvData = incomeTransactions.map(t => [
+    const csvData = records.map(t => [
       new Date(t.incomeDate).toLocaleDateString(),
       t.transactionNumber,
       t.sourceType?.toUpperCase() || 'Other',
@@ -468,8 +488,28 @@ const Income = () => {
 
         {/* Income Table */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+          <div className="px-6 py-3 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center gap-3">
+            <span className="text-sm text-gray-500">Filter by source:</span>
+            <div className="flex flex-wrap gap-2">
+              {SOURCE_BUTTONS.map((source) => (
+                <button
+                  key={source.value}
+                  onClick={() => handleFilterChange('sourceType', source.value)}
+                  className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
+                    filters.sourceType === source.value
+                      ? 'bg-green-600 text-white'
+                      : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                  }`}
+                >
+                  {source.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <IncomeTable
             transactions={incomeTransactions}
+            summary={summary}
+            isFiltered={activeFilterCount > 0}
             loading={loading}
             onView={handleViewIncome}
             onEdit={handleEditIncome}

@@ -3,6 +3,9 @@ import { create } from 'zustand';
 import { incomeAPI } from '../services/incomeAPI';
 import toast from 'react-hot-toast';
 
+// Income records shown at a time
+const PAGE_SIZE = 10;
+
 export const useIncomeStore = create((set, get) => ({
   // ==================== STATE ====================
   // Income Sources
@@ -25,7 +28,7 @@ export const useIncomeStore = create((set, get) => ({
     current: 1,
     total: 1,
     results: 0,
-    limit: 20
+    limit: PAGE_SIZE
   },
   filters: {
     sourceType: '',
@@ -34,7 +37,9 @@ export const useIncomeStore = create((set, get) => ({
     endDate: '',
     search: '',
     sortBy: 'incomeDate',
-    sortOrder: 'desc'
+    sortOrder: 'desc',
+    page: 1,
+    limit: PAGE_SIZE
   },
   summary: {
     totalAmount: 0,
@@ -159,7 +164,7 @@ export const useIncomeStore = create((set, get) => ({
           current: mergedFilters.page || 1,
           total: 1,
           results: 0,
-          limit: mergedFilters.limit || 20
+          limit: mergedFilters.limit || PAGE_SIZE
         },
         summary: response.data.summary || {
           totalAmount: 0,
@@ -329,8 +334,9 @@ export const useIncomeStore = create((set, get) => ({
   },
 
   // ==================== UTILITY ACTIONS ====================
+  // Another search or filter starts again from the first page
   setFilters: (filters) => {
-    set({ filters: { ...get().filters, ...filters } });
+    set({ filters: { ...get().filters, page: 1, ...filters } });
   },
 
   resetFilters: () => {
@@ -342,13 +348,15 @@ export const useIncomeStore = create((set, get) => ({
         endDate: '',
         search: '',
         sortBy: 'incomeDate',
-        sortOrder: 'desc'
+        sortOrder: 'desc',
+        page: 1,
+        limit: PAGE_SIZE
       },
       pagination: {
         current: 1,
         total: 1,
         results: 0,
-        limit: 20
+        limit: PAGE_SIZE
       }
     });
   },
@@ -384,7 +392,7 @@ export const useIncomeStore = create((set, get) => ({
         current: 1,
         total: 1,
         results: 0,
-        limit: 20
+        limit: PAGE_SIZE
       },
       filters: {
         sourceType: '',

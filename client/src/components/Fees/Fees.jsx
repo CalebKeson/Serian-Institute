@@ -272,11 +272,12 @@ const Fees = () => {
       console.log("🔄 Loading dashboard data (ALL records)...");
 
       // Force clear cache before fetching
-      const { clearCache, refreshOutstandingReport } =
+      const { clearCache, refreshOutstandingReport, resetFilters } =
         usePaymentStore.getState();
 
       // Clear any stale cache
       clearCache();
+      resetFilters();
 
       // Fetch fresh data
       const paymentsResult = await fetchPayments({ limit: 100 });
@@ -343,7 +344,7 @@ const Fees = () => {
   const handleDateRangeClear = () => {
     setDateRange({ startDate: "", endDate: "" });
     setShowDatePicker(false);
-    fetchPayments({ limit: 100 });
+    fetchPayments({ startDate: "", endDate: "", limit: 100 });
     fetchPaymentStats();
     toast.success("Date filter cleared");
   };
@@ -355,7 +356,7 @@ const Fees = () => {
 
   const clearFilters = () => {
     setFilters({ paymentMethod: "", paymentFor: "", status: "completed" });
-    fetchPayments({ limit: 100 });
+    fetchPayments({ paymentMethod: "", paymentFor: "", status: "completed", limit: 100 });
     toast.success("Filters cleared");
   };
 

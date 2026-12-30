@@ -18,7 +18,6 @@ import {
   XCircle,
   Clock,
   AlertCircle,
-  Search
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '../../utils/feeFormatter';
 
@@ -29,6 +28,8 @@ const IncomeTable = ({
   onEdit,
   onDelete,
   onAllocate,
+  summary = {},
+  isFiltered = false,
   showActions = true
 }) => {
   const [sortConfig, setSortConfig] = useState({
@@ -36,8 +37,6 @@ const IncomeTable = ({
     direction: 'desc'
   });
   const [expandedRows, setExpandedRows] = useState([]);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [sourceFilter, setSourceFilter] = useState('');
 
   const handleSort = (key) => {
     setSortConfig({
@@ -90,18 +89,7 @@ const IncomeTable = ({
     );
   };
 
-  const filteredTransactions = transactions.filter(t => {
-    if (sourceFilter && t.sourceType !== sourceFilter) return false;
-    if (!searchTerm) return true;
-    const searchLower = searchTerm.toLowerCase();
-    return (
-      t.transactionNumber?.toLowerCase().includes(searchLower) ||
-      t.description?.toLowerCase().includes(searchLower) ||
-      t.reference?.toLowerCase().includes(searchLower)
-    );
-  });
-
-  const sortedTransactions = [...filteredTransactions].sort((a, b) => {
+  const sortedTransactions = [...transactions].sort((a, b) => {
     let aVal = a[sortConfig.key];
     let bVal = b[sortConfig.key];
 
@@ -120,8 +108,8 @@ const IncomeTable = ({
     }
   });
 
-  const totalAmount = sortedTransactions.reduce((sum, t) => sum + (t.amount || 0), 0);
-  const allocatedAmount = sortedTransactions.reduce((sum, t) => sum + (t.allocatedAmount || 0), 0);
+  // Totals of every matching record, not only the ones on this page
+  const { totalAmount = 0, allocatedAmount = 0 } = summary;
 
   if (loading) {
     return (
@@ -145,7 +133,7 @@ const IncomeTable = ({
         <TrendingUp className="mx-auto h-12 w-12 text-gray-400" />
         <h3 className="mt-2 text-sm font-medium text-gray-900">No income records found</h3>
         <p className="mt-1 text-sm text-gray-500">
-          {searchTerm || sourceFilter ? 'Try adjusting your search or filters' : 'Get started by recording your first income.'}
+          {isFiltered ? 'Try adjusting your search or filters' : 'Get started by recording your first income.'}
         </p>
       </div>
     );
@@ -153,75 +141,6 @@ const IncomeTable = ({
 
   return (
     <div className="overflow-x-auto">
-      {/* Quick Filters */}
-      <div className="px-6 py-3 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center gap-3">
-        <span className="text-sm text-gray-500">Filter by source:</span>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => setSourceFilter('')}
-            className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
-              sourceFilter === '' ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-            }`}
-          >
-            All
-          </button>
-          <button
-            onClick={() => setSourceFilter('fees')}
-            className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
-              sourceFilter === 'fees' ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-            }`}
-          >
-            Fees
-          </button>
-          <button
-            onClick={() => setSourceFilter('director_investment')}
-            className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
-              sourceFilter === 'director_investment' ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-            }`}
-          >
-            Director
-          </button>
-          <button
-            onClick={() => setSourceFilter('grant')}
-            className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
-              sourceFilter === 'grant' ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-            }`}
-          >
-            Grant
-          </button>
-          <button
-            onClick={() => setSourceFilter('donation')}
-            className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
-              sourceFilter === 'donation' ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-            }`}
-          >
-            Donation
-          </button>
-          <button
-            onClick={() => setSourceFilter('auxiliary')}
-            className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
-              sourceFilter === 'auxiliary' ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-            }`}
-          >
-            Auxiliary
-          </button>
-        </div>
-      </div>
-
-      {/* Search */}
-      <div className="px-6 py-3 border-b border-gray-200">
-        <div className="relative max-w-xs">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search by number, description, reference..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500 focus:border-green-500"
-          />
-        </div>
-      </div>
-
       <table className="min-w-full divide-y divide-gray-200">
         <thead className="bg-gray-50">
           <tr>
@@ -410,7 +329,7 @@ const IncomeTable = ({
         <tfoot className="bg-gray-50 border-t border-gray-200">
           <tr>
             <td colSpan={3} className="px-6 py-3 text-right text-sm font-medium text-gray-700">
-              Total
+              Total ({summary.totalTransactions || 0} records)
             </td>
             <td className="px-6 py-3 text-right text-sm font-bold text-green-600">
               {formatCurrency(totalAmount)}

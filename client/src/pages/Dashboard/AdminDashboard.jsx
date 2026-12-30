@@ -32,6 +32,18 @@ import EnrollmentChart from '../../components/Dashboard/EnrollmentChart';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
 
+const PERIODS = [
+  { value: 'all', label: 'All Time' },
+  { value: 'today', label: 'Today' },
+  { value: 'week', label: 'This Week' },
+  { value: 'month', label: 'This Month' },
+  { value: 'quarter', label: 'This Quarter' },
+  { value: 'year', label: 'This Year' }
+];
+
+// Before the first record, for figures that need a start date
+const EARLIEST_DATE = '2000-01-01';
+
 const AdminDashboard = () => {
   const navigate = useNavigate();
   const { user } = useAuthStore();
@@ -49,7 +61,7 @@ const AdminDashboard = () => {
 
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(new Date());
-  const [dateRange, setDateRange] = useState('month');
+  const [dateRange, setDateRange] = useState('all');
   const [dataErrors, setDataErrors] = useState({});
   
   // Chart type states
@@ -74,13 +86,14 @@ const AdminDashboard = () => {
     setLoading(true);
     setDataErrors({});
     
+    const { startDate, endDate } = getDateRangeParams();
     const promises = [
       { name: 'students', fn: fetchStudentCount() },
       { name: 'courses', fn: fetchCourseCount() },
-      { name: 'payments', fn: fetchPaymentStats(getDateRangeParams()) },
+      { name: 'payments', fn: fetchPaymentStats({ startDate, endDate }) },
       { name: 'outstanding', fn: fetchOutstandingReport() },
       { name: 'enrollments', fn: fetchEnrollmentStats() },
-      { name: 'attendance', fn: fetchAttendanceStats(null, null, getDateRangeParams().startDate, getDateRangeParams().endDate) }
+      { name: 'attendance', fn: fetchAttendanceStats(null, null, startDate || EARLIEST_DATE, endDate || new Date().toISOString().split('T')[0]) }
     ];
 
     const results = await Promise.allSettled(promises.map(p => p.fn));
@@ -103,6 +116,8 @@ const AdminDashboard = () => {
   };
 
   const getDateRangeParams = () => {
+    if (dateRange === 'all') return {};
+
     const end = new Date();
     const start = new Date();
 
@@ -158,21 +173,26 @@ const AdminDashboard = () => {
   const averagePayment = paymentStats?.totalStats?.[0]?.averageAmount || 0;
   
   const totalOutstanding = outstandingReport?.summary?.totalOutstanding || 0;
-  const studentsWithBalance = outstandingReport?.summary?.totalStudents || 0;
+  const studentsWithBalance = outstandingReport?.students?.filter(s => s.totalBalance > 0).length || 0;
   
-  const collectionRate = totalRevenue + totalOutstanding > 0 
-    ? Math.round((totalRevenue / (totalRevenue + totalOutstanding)) * 100) 
+  // Of everything students were to pay, whatever period is chosen
+  const totalFees = outstandingReport?.summary?.totalFees || 0;
+  const collectionRate = totalFees > 0
+    ? Math.min(100, Math.round(((totalFees - totalOutstanding) / totalFees) * 100))
     : 0;
 
   const recentPayments = paymentStats?.recentPayments || [];
 
+  const periodLabel = PERIODS.find(period => period.value === dateRange).label;
+
   // Get enrollment stats with fallbacks
   const activeEnrollments = enrollmentStats?.active || 0;
+  const completedEnrollments = enrollmentStats?.completed || 0;
   const todayEnrollments = enrollmentStats?.today || 0;
   const monthEnrollments = enrollmentStats?.thisMonth || 0;
 
   // Get attendance stats with fallbacks
-  const todayAttendance = attendanceStats || { 
+  const attendance = attendanceStats || { 
     total: 0, 
     present: 0, 
     absent: 0, 
@@ -182,11 +202,14 @@ const AdminDashboard = () => {
   };
   const attendanceRate = attendanceStats?.attendanceRate || 0;
 
-  // Prepare chart data
-  const revenueChartData = paymentStats?.byDay?.map(day => ({
-    date: new Date(day._id).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-    total: day.total,
-    count: day.count
+  // By month over a long period, by day over a short one
+  const byMonth = ['all', 'year'].includes(dateRange);
+  const revenueChartData = (byMonth ? paymentStats?.byMonth : paymentStats?.byDay)?.map(period => ({
+    date: new Date(period._id).toLocaleDateString('en-US', byMonth
+      ? { month: 'short', year: 'numeric' }
+      : { month: 'short', day: 'numeric' }),
+    total: period.total,
+    count: period.count
   })) || [];
 
   const paymentMethodData = paymentStats?.byMethod || [];
@@ -251,56 +274,19 @@ const AdminDashboard = () => {
           <div className="flex items-center space-x-4">
             <span className="text-sm font-medium text-gray-700">Time Period:</span>
             <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => handleDateRangeChange('today')}
-                className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                  dateRange === 'today'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                Today
-              </button>
-              <button
-                onClick={() => handleDateRangeChange('week')}
-                className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                  dateRange === 'week'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                This Week
-              </button>
-              <button
-                onClick={() => handleDateRangeChange('month')}
-                className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                  dateRange === 'month'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                This Month
-              </button>
-              <button
-                onClick={() => handleDateRangeChange('quarter')}
-                className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                  dateRange === 'quarter'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                This Quarter
-              </button>
-              <button
-                onClick={() => handleDateRangeChange('year')}
-                className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                  dateRange === 'year'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                This Year
-              </button>
+              {PERIODS.map((period) => (
+                <button
+                  key={period.value}
+                  onClick={() => handleDateRangeChange(period.value)}
+                  className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
+                    dateRange === period.value
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  {period.label}
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -319,7 +305,7 @@ const AdminDashboard = () => {
           <p className="text-sm text-gray-600 mb-1">Total Students</p>
           <p className="text-3xl font-bold text-gray-900">{totalStudents}</p>
           <p className="text-xs text-gray-500 mt-2">
-            <span className="text-green-600">↑ 12</span> new this month
+            {activeEnrollments} training now
           </p>
         </div>
 
@@ -329,12 +315,12 @@ const AdminDashboard = () => {
             <div className="p-2 bg-purple-100 rounded-lg">
               <BookOpen className="w-6 h-6 text-purple-600" />
             </div>
-            <span className="text-xs text-gray-400">Active</span>
+            <span className="text-xs text-gray-400">Total</span>
           </div>
           <p className="text-sm text-gray-600 mb-1">Total Courses</p>
           <p className="text-3xl font-bold text-gray-900">{totalCourses}</p>
           <p className="text-xs text-gray-500 mt-2">
-            <span className="text-green-600">↑ 3</span> new this month
+            All intakes
           </p>
         </div>
 
@@ -344,12 +330,12 @@ const AdminDashboard = () => {
             <div className="p-2 bg-green-100 rounded-lg">
               <DollarSign className="w-6 h-6 text-green-600" />
             </div>
-            <span className="text-xs text-gray-400 capitalize">{dateRange}</span>
+            <span className="text-xs text-gray-400">{periodLabel}</span>
           </div>
           <p className="text-sm text-gray-600 mb-1">Total Revenue</p>
           <p className="text-3xl font-bold text-gray-900">{formatCurrency(totalRevenue)}</p>
           <p className="text-xs text-gray-500 mt-2">
-            {totalPayments} payments • Avg {formatCurrency(averagePayment)}
+            {totalPayments} payments • Avg {formatCurrency(Math.round(averagePayment))}
           </p>
         </div>
 
@@ -364,7 +350,7 @@ const AdminDashboard = () => {
           <p className="text-sm text-gray-600 mb-1">Outstanding</p>
           <p className="text-3xl font-bold text-orange-600">{formatCurrency(totalOutstanding)}</p>
           <p className="text-xs text-gray-500 mt-2">
-            {studentsWithBalance} students • {collectionRate}% collected
+            {studentsWithBalance} {studentsWithBalance === 1 ? 'student' : 'students'} • {collectionRate}% collected
           </p>
         </div>
       </div>
@@ -508,7 +494,7 @@ const AdminDashboard = () => {
         >
           <div className="flex items-center space-x-2">
             <Calendar className="w-5 h-5 text-orange-600" />
-            <span className="font-medium text-gray-900">Today's Attendance</span>
+            <span className="font-medium text-gray-900">Attendance ({periodLabel})</span>
           </div>
           {expandedSections.attendance ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
         </button>
@@ -517,19 +503,19 @@ const AdminDashboard = () => {
           <div className="p-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
               <div className="bg-green-50 rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-green-600">{todayAttendance.present || 0}</p>
+                <p className="text-2xl font-bold text-green-600">{attendance.present || 0}</p>
                 <p className="text-xs text-gray-500">Present</p>
               </div>
               <div className="bg-red-50 rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-red-600">{todayAttendance.absent || 0}</p>
+                <p className="text-2xl font-bold text-red-600">{attendance.absent || 0}</p>
                 <p className="text-xs text-gray-500">Absent</p>
               </div>
               <div className="bg-yellow-50 rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-yellow-600">{todayAttendance.late || 0}</p>
+                <p className="text-2xl font-bold text-yellow-600">{attendance.late || 0}</p>
                 <p className="text-xs text-gray-500">Late</p>
               </div>
               <div className="bg-blue-50 rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-blue-600">{todayAttendance.excused || 0}</p>
+                <p className="text-2xl font-bold text-blue-600">{attendance.excused || 0}</p>
                 <p className="text-xs text-gray-500">Excused</p>
               </div>
             </div>
@@ -636,10 +622,14 @@ const AdminDashboard = () => {
       </div>
 
       {/* Footer Stats */}
-      <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-white rounded-lg p-4 border border-gray-200">
           <p className="text-xs text-gray-500 mb-1">Active Enrollments</p>
           <p className="text-xl font-bold text-gray-900">{activeEnrollments}</p>
+        </div>
+        <div className="bg-white rounded-lg p-4 border border-gray-200">
+          <p className="text-xs text-gray-500 mb-1">Completed Enrollments</p>
+          <p className="text-xl font-bold text-blue-600">{completedEnrollments}</p>
         </div>
         <div className="bg-white rounded-lg p-4 border border-gray-200">
           <p className="text-xs text-gray-500 mb-1">Today's Enrollments</p>

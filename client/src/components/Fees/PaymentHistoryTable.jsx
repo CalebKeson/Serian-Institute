@@ -25,6 +25,8 @@ import {
 import { formatCurrency, getPaymentMethodInfo } from '../../utils/feeFormatter';
 import { getPaymentAdmissionNumber } from '../../utils/admissionNumber';
 
+const PAGE_SIZE = 10;
+
 const PaymentHistoryTable = ({
   payments = [],
   loading = false,
@@ -34,6 +36,13 @@ const PaymentHistoryTable = ({
   showActions = true
 }) => {
   const [expandedId, setExpandedId] = useState(null);
+  const [page, setPage] = useState(1);
+
+  // A search or filter can leave fewer pages than the one being looked at
+  const pageCount = Math.max(1, Math.ceil(payments.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const firstShown = (currentPage - 1) * PAGE_SIZE;
+  const shownPayments = payments.slice(firstShown, firstShown + PAGE_SIZE);
 
   const toggleExpand = (id) => {
     setExpandedId(expandedId === id ? null : id);
@@ -87,7 +96,7 @@ const PaymentHistoryTable = ({
             </tr>
           </thead>
           <tbody className="bg-white divide-y divide-gray-200">
-            {payments.map((payment) => {
+            {shownPayments.map((payment) => {
               const isExpanded = expandedId === payment._id;
               const methodInfo = getPaymentMethodInfo(payment.paymentMethod);
               
@@ -201,8 +210,34 @@ const PaymentHistoryTable = ({
         </table>
       </div>
       
+      {pageCount > 1 && (
+        <div className="px-6 py-3 border-t border-gray-200 flex items-center justify-between text-sm text-gray-600">
+          <span>
+            Showing {firstShown + 1} to {firstShown + shownPayments.length} of {payments.length}
+          </span>
+          <div className="flex space-x-2">
+            <button
+              type="button"
+              onClick={() => setPage(currentPage - 1)}
+              disabled={currentPage === 1}
+              className="px-3 py-1 border border-gray-300 rounded-lg font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage(currentPage + 1)}
+              disabled={currentPage === pageCount}
+              className="px-3 py-1 border border-gray-300 rounded-lg font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="px-6 py-3 bg-gray-50 border-t border-gray-200">
-        <div className="flex items-center justify-between text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <div className="text-gray-600">Total Collected: <span className="font-bold text-gray-900">{formatCurrency(payments.reduce((sum, p) => sum + (p.amount || 0), 0))}</span></div>
           <div className="flex space-x-3">
             <span className="flex items-center text-xs"><span className="w-2 h-2 rounded-full bg-green-500 mr-1"></span>Completed: {payments.filter(p => p.status === 'completed').length}</span>
