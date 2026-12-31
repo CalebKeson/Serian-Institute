@@ -6,6 +6,7 @@ import Student from '../models/student.model.js';
 import User from '../models/user.model.js';
 import Enrollment from '../models/enrollment.model.js';
 import Referral from '../models/referral.model.js';
+import StudentFee from '../models/studentFee.model.js';
 import { errorHandler } from '../utils/error.js';
 import mongoose from 'mongoose';
 import NotificationService from '../services/notificationService.js';
@@ -46,6 +47,11 @@ export const getStudents = async (req, res, next) => {
       .skip((page - 1) * limit)
       .sort({ createdAt: -1 });
 
+    // What each still owes, for staff only
+    const fees = req.user.role === 'student' ? [] : await StudentFee
+      .find({ student: { $in: students.map(s => s._id) } }).select('student totalBalance').lean();
+    const balances = new Map(fees.map(fee => [fee.student.toString(), fee.totalBalance]));
+
     const studentsWithStatus = await Promise.all(
       students.map(async (student) => {
         const hasEnrollments = await hasAnyAdmissionNumber(student._id);
@@ -66,6 +72,7 @@ export const getStudents = async (req, res, next) => {
         
         return {
           ...student.toObject(),
+          ...(req.user.role !== 'student' && { feeBalance: balances.get(student._id.toString()) || 0 }),
           hasEnrollments,
           admissionNumbers,
           activeEnrollments,

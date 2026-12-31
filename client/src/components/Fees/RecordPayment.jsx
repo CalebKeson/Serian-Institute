@@ -1,54 +1,95 @@
-// src/components/Fees/RecordPayment.jsx - COMPLETE FIXED VERSION
+// src/components/Fees/RecordPayment.jsx
+// Records a payment in three steps: the student, the course, then the payment itself.
 
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
-import {
-  ArrowLeft,
-  CreditCard,
-  User,
-  BookOpen,
-  DollarSign,
-  Calendar,
-  Smartphone,
-  Landmark,
-  Wallet,
-  FileText,
-  CheckCircle,
-  AlertCircle,
-  Search,
-  Loader,
-  Receipt,
-  Hash,
-  Mail,
-  Phone,
-  Users,
-  Info,
-  TrendingDown
-} from 'lucide-react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { AlertCircle, Check, CheckCircle, CreditCard, GraduationCap, Landmark, Loader, Smartphone, UserPlus, Wallet } from 'lucide-react';
 import { usePaymentStore } from '../../stores/paymentStore';
 import { useStudentStore } from '../../stores/studentStore';
 import { useCourseStore } from '../../stores/courseStore';
 import { useEnrollmentStore } from '../../stores/enrollmentStore';
 import { useAuthStore } from '../../stores/authStore';
-import { formatCurrency, getFeeStatusBadge } from '../../utils/feeFormatter';
+import { formatCurrency, formatDate } from '../../utils/feeFormatter';
+import { NO_PAYMENT_NOTE, PAYMENT_PURPOSES, canRecordPayment } from '../../utils/payments';
+import { CARD, INPUT, LABEL, PAGE, PRIMARY, SECONDARY, SELECT } from '../../utils/feesStyles';
 import { courseAPI } from '../../services/courseAPI';
 import { enrollmentAPI } from '../../services/enrollmentAPI';
 import { amountLeftToShare, newSplitLine } from '../../utils/splitPayment';
 import SplitPaymentLines from './SplitPaymentLines';
-import { OLD_RECORD_NOTE, isPastRecord } from '../../utils/pastRecords';
+import { LoadFailed, PageHeader, Person, Progress, RowsOutline, SearchBox, StatusBadge } from './FeesKit';
+import { OLD_RECORD_NOTE, isPastRecord, today } from '../../utils/pastRecords';
 import toast from 'react-hot-toast';
 import { getAdmissionNumber } from '../../utils/admissionNumber';
 
 const needsCode = (method) => ['mpesa', 'cooperative_bank', 'family_bank'].includes(method);
 
-const RecordPayment = () => {
+const METHODS = [
+  { value: 'mpesa', label: 'M-Pesa', icon: Smartphone },
+  { value: 'cooperative_bank', label: 'Co-op Bank', icon: Landmark },
+  { value: 'family_bank', label: 'Family Bank', icon: Landmark },
+  { value: 'cash', label: 'Cash', icon: Wallet },
+  { value: 'other', label: 'Other', icon: CreditCard }
+];
+
+const PAYERS = [
+  { value: 'self', label: 'Self (student)' },
+  { value: 'parent', label: 'Parent' },
+  { value: 'guardian', label: 'Guardian' },
+  { value: 'sponsor', label: 'Sponsor' },
+  { value: 'employer', label: 'Employer' },
+  { value: 'other', label: 'Other' }
+];
+
+// More than this and it is quicker to search
+const STUDENTS_SHOWN = 10;
+
+const Steps = ({ step }) => (
+  <ol className="flex items-center gap-2 sm:gap-3">
+    {['Student', 'Course', 'Payment'].map((label, i) => {
+      const number = i + 1;
+      return (
+        <React.Fragment key={label}>
+          {i > 0 && <li aria-hidden="true" className={`flex-1 max-w-24 h-0.5 rounded ${step >= number ? 'bg-blue-600' : 'bg-gray-200'}`} />}
+          <li className="flex items-center gap-2" aria-current={step === number ? 'step' : undefined}>
+            <span className={`h-8 w-8 rounded-full flex items-center justify-center text-sm font-semibold ${
+              step >= number ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-500'}`}
+            >
+              {step > number ? <Check className="w-4 h-4" aria-label="Done" /> : number}
+            </span>
+            <span className={`text-sm font-medium ${step >= number ? 'text-gray-900' : 'text-gray-500'}`}>{label}</span>
+          </li>
+        </React.Fragment>
+      );
+    })}
+  </ol>
+);
+
+const Field = ({ id, label, error, note, className = '', children }) => (
+  <div className={`min-w-0 ${className}`}>
+    <label htmlFor={id} className={LABEL}>{label}</label>
+    {children}
+    {error
+      ? <p id={`${id}-error`} className="mt-1.5 text-sm text-red-600 flex items-center"><AlertCircle className="w-4 h-4 mr-1 flex-shrink-0" />{error}</p>
+      : note && <p className="mt-1.5 text-xs text-gray-500">{note}</p>}
+  </div>
+);
+
+const Group = ({ title, children }) => (
+  <fieldset className="p-5 border-t border-gray-100 first:border-t-0">
+    <legend className="sr-only">{title}</legend>
+    <p aria-hidden="true" className="font-semibold text-gray-900 mb-4">{title}</p>
+    <div className="grid sm:grid-cols-2 gap-4">{children}</div>
+  </fieldset>
+);
+
+const PaymentSteps = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuthStore();
   const canEnroll = user?.role === 'admin';
-  const { students, fetchStudents, loading: studentsLoading } = useStudentStore();
+  const { students, fetchStudents } = useStudentStore();
   const { fetchStudentWithEnrollments } = useStudentStore();
-  const { courses, fetchCourses, loading: coursesLoading } = useCourseStore();
+  const { courses, fetchCourses } = useCourseStore();
   const { enrollStudent } = useEnrollmentStore();
   const { recordPayment, loading: paymentLoading, fetchStudentFeeSummary } = usePaymentStore();
 
@@ -64,8 +105,6 @@ const RecordPayment = () => {
   const [studentFeeData, setStudentFeeData] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [courseSearchTerm, setCourseSearchTerm] = useState('');
-  const [showStudentDropdown, setShowStudentDropdown] = useState(false);
-  const [showCourseDropdown, setShowCourseDropdown] = useState(false);
   const [formData, setFormData] = useState({
     amount: '',
     paymentMethod: 'mpesa',
@@ -73,7 +112,7 @@ const RecordPayment = () => {
     paymentReference: '',
     receiptNumber: '',
     paymentFor: 'tuition',
-    paymentDate: new Date().toISOString().split('T')[0],
+    paymentDate: today(),
     notes: '',
     payerName: '',
     payerRelationship: 'self',
@@ -84,6 +123,9 @@ const RecordPayment = () => {
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [dataLoaded, setDataLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // A student named in the link is opened without showing the list first
+  const [isOpening, setIsOpening] = useState(Boolean(urlStudentId));
   const [studentEnrollments, setStudentEnrollments] = useState([]);
   const [isSplit, setIsSplit] = useState(false);
   const [firstAmount, setFirstAmount] = useState('');
@@ -93,46 +135,28 @@ const RecordPayment = () => {
   const [fetchingEnrollments, setFetchingEnrollments] = useState(false);
   const [fetchingFeeData, setFetchingFeeData] = useState(false);
 
-  const payerRelationships = [
-    { value: 'self', label: 'Self (Student)' },
-    { value: 'parent', label: 'Parent' },
-    { value: 'guardian', label: 'Guardian' },
-    { value: 'sponsor', label: 'Sponsor' },
-    { value: 'employer', label: 'Employer' },
-    { value: 'other', label: 'Other' }
-  ];
+  const loadData = async () => {
+    setLoadFailed(false);
+    await Promise.all([fetchStudents(1, 1000, ''), fetchCourses(1, 1000, '')]);
+    if (useStudentStore.getState().error || useCourseStore.getState().error) setLoadFailed(true);
+    else setDataLoaded(true);
+  };
 
-  // Load students and courses on mount
   useEffect(() => {
-    const loadData = async () => {
-      setDataLoaded(false);
-      try {
-        await Promise.all([
-          fetchStudents(1, 1000, ''),
-          fetchCourses(1, 1000, '')
-        ]);
-        setDataLoaded(true);
-      } catch (error) {
-        console.error('Error loading data:', error);
-        toast.error('Failed to load data');
-      }
-    };
     loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // FIXED: Load student fee summary when a student is selected
+  // Load student fee summary when a student is selected
   useEffect(() => {
     const loadStudentFees = async () => {
       if (selectedStudent && selectedStudent._id) {
         setFetchingFeeData(true);
         try {
-          console.log('🔄 Fetching fee summary for student:', selectedStudent._id);
           const result = await fetchStudentFeeSummary(selectedStudent._id);
-          console.log('📊 Fee summary result:', result);
           
           if (result.success && result.data) {
             setStudentFeeData(result.data);
-            console.log('✅ Student fee data set:', result.data);
           }
         } catch (error) {
           console.error('Error loading student fee summary:', error);
@@ -145,6 +169,7 @@ const RecordPayment = () => {
     if (selectedStudent) {
       loadStudentFees();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedStudent]);
 
   // Handle URL parameters to pre-select student and course
@@ -157,7 +182,7 @@ const RecordPayment = () => {
           s._id === urlStudentId
         );
         
-        if (student) {
+        if (student && canRecordPayment(student.status, student.feeBalance)) {
           setFetchingEnrollments(true);
           try {
             const result = await fetchStudentWithEnrollments(student._id);
@@ -183,14 +208,13 @@ const RecordPayment = () => {
         }
       } else if (urlCourseId && courses.length > 0) {
         const course = courses.find(c => c._id === urlCourseId);
-        if (course) {
-          setSelectedCourse(course);
-          setStep(2);
-        }
+        // The student comes first; choosing one then goes straight to the payment
+        if (course) setSelectedCourse(course);
       }
     };
 
-    preSelectFromUrl();
+    preSelectFromUrl().finally(() => setIsOpening(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlStudentId, urlCourseId, students, courses, dataLoaded]);
 
   // Check enrollment status
@@ -214,7 +238,7 @@ const RecordPayment = () => {
     setSplitLines([]);
   };
 
-  // FIXED: Handle course selection - properly calculate fee details
+  // What this student has paid and still owes for the course
   const handleCourseSelection = async (course, student) => {
     setSelectedCourse(course);
     setFetchingFeeData(true);
@@ -244,7 +268,7 @@ const RecordPayment = () => {
       // Auto-populate amount with outstanding balance
       setFormData(prev => ({ 
         ...prev, 
-        amount: remainingBalance > 0 ? remainingBalance.toString() : '0'
+        amount: remainingBalance > 0 ? remainingBalance.toString() : ''
       }));
       
     } catch (error) {
@@ -273,7 +297,6 @@ const RecordPayment = () => {
     setStudentFeeData(null);
     stopSplitting();
     setSearchTerm('');
-    setShowStudentDropdown(false);
     
     setFetchingEnrollments(true);
     try {
@@ -300,7 +323,6 @@ const RecordPayment = () => {
   const handleSelectCourse = async (course) => {
     await handleCourseSelection(course, selectedStudent);
     setCourseSearchTerm('');
-    setShowCourseDropdown(false);
     setStep(3);
   };
 
@@ -438,7 +460,6 @@ const RecordPayment = () => {
     );
   });
 
-  // Filter courses - FIXED to show fee status
   // Intakes still running, plus any the student is already on
   const filteredCourses = courses.filter(course =>
     course.status === 'active' || studentEnrollments.some(e => e.course?._id === course._id)
@@ -492,771 +513,327 @@ const RecordPayment = () => {
     );
   });
 
-  if (!dataLoaded) {
-    return (
-      <>
-        <div className="flex items-center justify-center min-h-96">
-          <div className="text-center">
-            <Loader className="w-12 h-12 animate-spin text-green-600 mx-auto mb-4" />
-            <p className="text-gray-600">Loading data...</p>
-          </div>
-        </div>
-      </>
-    );
+  const isOnCourse = (course) => studentEnrollments.some(e => e.course?._id === course._id);
+  // A graduate can still pay for a course they owe for, or be put on a new one
+  const isCourseBlocked = (course) =>
+    isOnCourse(course) && !canRecordPayment(selectedStudent?.status, course.outstandingBalance);
+
+  const goBack = () => {
+    if (step === 1) navigate('/fees');
+    else setStep(step - 1);
+  };
+  const header = <PageHeader title="Record payment" note="Pick the student and the course, then enter the payment" onBack={goBack} />;
+
+  if (loadFailed) {
+    return <div className={PAGE}>{header}<LoadFailed onRetry={loadData}>The students and courses could not be loaded.</LoadFailed></div>;
   }
 
+  const isWaiting = !dataLoaded || isOpening || fetchingEnrollments || (step === 2 && fetchingFeeData);
+  const linkedStudent = dataLoaded && urlStudentId ? students.find(s => s._id === urlStudentId) : null;
+  const isLinkBlocked = linkedStudent && !canRecordPayment(linkedStudent.status, linkedStudent.feeBalance);
+  const isSaving = isSubmitting || paymentLoading;
+  const isCourseSettled = isStudentEnrolled && courseFeeDetails && !canRecordPayment(selectedStudent?.status, courseFeeDetails.balance);
+
+  const inputProps = (name) => ({
+    id: name, name, value: formData[name], onChange: handleChange,
+    'aria-invalid': Boolean(errors[name]) || undefined,
+    'aria-describedby': errors[name] ? `${name}-error` : undefined,
+    className: `${INPUT} ${errors[name] ? '!border-red-400' : ''}`
+  });
+
   return (
-    <>
-      <div className="max-w-4xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <div className="flex items-center space-x-4">
-            <button
-              onClick={() => step > 1 ? setStep(step - 1) : navigate('/fees')}
-              className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-                <CreditCard className="w-8 h-8 mr-3 text-green-600" />
-                Record Payment
-              </h1>
-              <p className="mt-2 text-gray-600">
-                {step === 1 && 'Select a student to record payment for'}
-                {step === 2 && 'Select the course for this payment'}
-                {step === 3 && 'Enter payment details'}
-              </p>
-            </div>
-          </div>
-        </div>
+    <div className={PAGE}>
+      {header}
 
-        {/* Progress Steps */}
-        <div className="mb-8">
-          <div className="flex items-center">
-            <div className={`flex items-center ${step >= 1 ? 'text-green-600' : 'text-gray-400'}`}>
-              <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 ${
-                step >= 1 ? 'border-green-600 bg-green-50' : 'border-gray-300'
-              }`}>
-                1
-              </div>
-              <span className="ml-2 text-sm font-medium">Select Student</span>
-            </div>
-            <div className={`flex-1 h-0.5 mx-4 ${step >= 2 ? 'bg-green-600' : 'bg-gray-300'}`} />
-            
-            <div className={`flex items-center ${step >= 2 ? 'text-green-600' : 'text-gray-400'}`}>
-              <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 ${
-                step >= 2 ? 'border-green-600 bg-green-50' : 'border-gray-300'
-              }`}>
-                2
-              </div>
-              <span className="ml-2 text-sm font-medium">Select Course</span>
-            </div>
-            <div className={`flex-1 h-0.5 mx-4 ${step >= 3 ? 'bg-green-600' : 'bg-gray-300'}`} />
-            
-            <div className={`flex items-center ${step >= 3 ? 'text-green-600' : 'text-gray-400'}`}>
-              <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 ${
-                step >= 3 ? 'border-green-600 bg-green-50' : 'border-gray-300'
-              }`}>
-                3
-              </div>
-              <span className="ml-2 text-sm font-medium">Payment Details</span>
-            </div>
-          </div>
-        </div>
+      <div className={`${CARD} p-5`}><Steps step={step} /></div>
 
-        {/* Step 1: Select Student */}
-        {step === 1 && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-            <div className="p-6 border-b border-gray-200 bg-gray-50">
-              <h2 className="text-lg font-semibold text-gray-900">Select Student</h2>
+      <div className="grid xl:grid-cols-3 gap-5 items-start">
+        <div className="xl:col-span-2 min-w-0">
+          {isWaiting && (
+            <div className={`${CARD} py-3`} role="status">
+              <span className="sr-only">Loading</span>
+              <RowsOutline />
             </div>
+          )}
 
-            <div className="p-6">
-              <div className="relative mb-6">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="text"
-                  placeholder="Search students by name, admission number or email..."
-                  value={searchTerm}
-                  onChange={(e) => {
-                    setSearchTerm(e.target.value);
-                    setShowStudentDropdown(true);
-                  }}
-                  onFocus={() => setShowStudentDropdown(true)}
-                  className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                  autoFocus
-                />
-              </div>
-
-              {showStudentDropdown && (
-                <div className="absolute z-10 w-full max-w-2xl mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                  {fetchingEnrollments ? (
-                    <div className="p-8 text-center">
-                      <Loader className="w-6 h-6 animate-spin text-green-600 mx-auto mb-2" />
-                      <p className="text-sm text-gray-500">Loading student details...</p>
-                    </div>
-                  ) : filteredStudents.length > 0 ? (
-                    filteredStudents.map((student) => (
-                      <button
-                        key={student._id}
-                        onClick={() => handleSelectStudent(student)}
-                        className="w-full px-4 py-3 text-left hover:bg-green-50 transition-colors border-b border-gray-100 last:border-b-0"
-                      >
-                        <div className="flex items-center space-x-3">
-                          <div className="h-8 w-8 bg-gradient-to-r from-green-600 to-emerald-700 rounded-full flex items-center justify-center flex-shrink-0">
-                            <span className="text-white font-medium text-xs">
-                              {student.user?.name?.charAt(0).toUpperCase()}
-                            </span>
-                          </div>
-                          <div className="flex-1">
-                            <p className="text-sm font-medium text-gray-900">
-                              {student.user?.name}
-                            </p>
-                            <p className="text-xs text-gray-500 flex items-center">
-                              <Hash className="w-3 h-3 mr-1" />
-                              {getAdmissionNumber(student)} • {student.user?.email}
-                            </p>
-                          </div>
-                        </div>
-                      </button>
-                    ))
-                  ) : (
-                    <div className="p-8 text-center text-gray-500">
-                      <User className="mx-auto h-8 w-8 text-gray-400 mb-2" />
-                      <p className="text-sm">No students found</p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Step 2: Select Course */}
-        {step === 2 && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-            <div className="p-6 border-b border-gray-200 bg-gray-50">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-gray-900">Select Course</h2>
-                {selectedStudent && (
-                  <div className="text-sm text-gray-600">
-                    Student: <span className="font-medium">{selectedStudent.user?.name}</span>
-                  </div>
+          {/* Step 1: the student */}
+          {!isWaiting && step === 1 && (
+            <section className={`${CARD} overflow-hidden`} aria-label="Choose the student">
+              <div className="p-5 space-y-4">
+                <h2 className="font-semibold text-gray-900">Who is this payment for?</h2>
+                {isLinkBlocked && (
+                  <p className="px-4 py-3 rounded-xl bg-blue-50 border border-blue-100 text-sm text-blue-900">
+                    {linkedStudent.user?.name} has graduated and owes nothing, so no more payments can be recorded.
+                  </p>
                 )}
+                <SearchBox value={searchTerm} onChange={setSearchTerm} placeholder="Search name, admission number or email" autoFocus />
               </div>
-            </div>
-
-            <div className="p-6">
-              <div className="relative mb-6">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="text"
-                  placeholder="Search courses by code or name..."
-                  value={courseSearchTerm}
-                  onChange={(e) => {
-                    setCourseSearchTerm(e.target.value);
-                    setShowCourseDropdown(true);
-                  }}
-                  onFocus={() => setShowCourseDropdown(true)}
-                  className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                  autoFocus
-                />
-              </div>
-
-              {fetchingFeeData && (
-                <div className="text-center py-4">
-                  <Loader className="w-6 h-6 animate-spin text-green-600 mx-auto" />
-                  <p className="text-sm text-gray-500 mt-2">Loading fee data...</p>
-                </div>
-              )}
-
-              {showCourseDropdown && !fetchingFeeData && filteredCourses.length > 0 && (
-                <div className="absolute z-10 w-full max-w-2xl mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-80 overflow-y-auto">
-                  {filteredCourses.map((course) => {
-                    const isEnrolled = studentEnrollments.some(e => e.course?._id === course._id);
-                    
-                    const statusBadge = getFeeStatusBadge(course.paymentStatus);
-                    const StatusIcon = statusBadge.icon;
-                    
+              {filteredStudents.length ? (
+                <ul className="border-t border-gray-100 divide-y divide-gray-100">
+                  {filteredStudents.slice(0, STUDENTS_SHOWN).map(student => {
+                    const isBlocked = !canRecordPayment(student.status, student.feeBalance);
                     return (
-                      <button
-                        key={course._id}
-                        onClick={() => handleSelectCourse(course)}
-                        className="w-full px-4 py-3 text-left hover:bg-green-50 transition-colors border-b border-gray-100 last:border-b-0"
-                      >
-                        <div className="flex flex-col space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-sm font-medium text-gray-900">
-                                {course.courseCode} - {course.name}
-                              </p>
-                              <p className="text-xs text-gray-500">
-                                Duration: {course.duration} • Intake: {course.intakeMonth} {course.intakeYear}
-                                {isEnrolled && (
-                                  <span className="ml-2 inline-flex items-center px-1.5 py-0.5 bg-green-100 text-green-700 rounded-full text-xs">
-                                    ✓ Enrolled
-                                  </span>
-                                )}
-                              </p>
-                            </div>
-                            <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${statusBadge.color}`}>
-                              <StatusIcon className="w-3 h-3 mr-1" />
-                              {statusBadge.text}
+                      <li key={student._id}>
+                        <button
+                          type="button" onClick={() => handleSelectStudent(student)} disabled={isBlocked}
+                          className="w-full flex items-center justify-between gap-4 px-5 py-3 text-left text-sm enabled:hover:bg-blue-50 disabled:cursor-not-allowed disabled:bg-gray-50"
+                        >
+                          <div className={`min-w-0 ${isBlocked ? 'opacity-60' : ''}`}>
+                            <Person name={student.user?.name} note={getAdmissionNumber(student)} />
+                          </div>
+                          {isBlocked ? (
+                            <span className="inline-flex items-center text-xs text-gray-600 text-right">
+                              <GraduationCap className="w-4 h-4 mr-1.5 flex-shrink-0" />{NO_PAYMENT_NOTE}
                             </span>
-                          </div>
-                          
-                          <div className="grid grid-cols-3 gap-2 text-xs bg-gray-50 p-2 rounded-lg">
-                            <div className="text-center">
-                              <p className="text-gray-500">Total Fee</p>
-                              <p className="font-bold text-gray-900">{formatCurrency(course.fee)}</p>
-                            </div>
-                            <div className="text-center">
-                              <p className="text-gray-500">Paid</p>
-                              <p className="font-bold text-green-600">{formatCurrency(course.paidAmount)}</p>
-                            </div>
-                            <div className="text-center">
-                              <p className="text-gray-500">Outstanding</p>
-                              <p className={`font-bold ${course.outstandingBalance > 0 ? 'text-orange-600' : 'text-green-600'}`}>
-                                {formatCurrency(course.outstandingBalance)}
-                              </p>
-                            </div>
-                          </div>
-                          
-                          {course.fee > 0 && (
-                            <div className="flex items-center space-x-2">
-                              <div className="flex-1 bg-gray-200 rounded-full h-1.5">
-                                <div
-                                  className={`h-1.5 rounded-full ${
-                                    course.paymentStatus === 'paid' ? 'bg-green-500' :
-                                    course.paymentStatus === 'partial' ? 'bg-yellow-500' : 'bg-red-500'
-                                  }`}
-                                  style={{ width: `${((course.fee - course.outstandingBalance) / course.fee) * 100}%` }}
-                                />
-                              </div>
-                              <span className="text-xs text-gray-500">
-                                {Math.round(((course.fee - course.outstandingBalance) / course.fee) * 100)}% paid
-                              </span>
-                            </div>
+                          ) : student.feeBalance > 0 && (
+                            <span className="text-right whitespace-nowrap">
+                              <span className="block font-semibold text-orange-700">{formatCurrency(student.feeBalance)}</span>
+                              <span className="block text-xs text-gray-500">still owed</span>
+                            </span>
                           )}
-                        </div>
-                      </button>
+                        </button>
+                      </li>
                     );
                   })}
-                </div>
-              )}
-
-              {showCourseDropdown && courseSearchTerm && filteredCourses.length === 0 && !fetchingFeeData && (
-                <div className="absolute z-10 w-full max-w-2xl mt-1 bg-white border border-gray-200 rounded-lg shadow-lg p-4 text-center text-gray-500">
-                  No courses found
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Step 3: Payment Details */}
-        {step === 3 && selectedStudent && selectedCourse && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-            <div className="p-6 border-b border-gray-200 bg-gray-50">
-              <h2 className="text-lg font-semibold text-gray-900">Payment Details</h2>
-            </div>
-
-            <form onSubmit={handleSubmit} className="p-6 space-y-6">
-              {/* Student and Course Summary */}
-              <div className="bg-green-50 rounded-lg p-4 border border-green-200">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-xs text-green-600 mb-1">Student</p>
-                    <p className="font-medium text-gray-900">{selectedStudent.user?.name}</p>
-                    <p className="text-sm text-gray-600">{getAdmissionNumber(selectedStudent, selectedCourse)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-green-600 mb-1">Course</p>
-                    <p className="font-medium text-gray-900">{selectedCourse.courseCode}</p>
-                    <p className="text-sm text-gray-600">{selectedCourse.name}</p>
-                    {isStudentEnrolled && (
-                      <p className="text-xs text-green-600 mt-1 flex items-center">
-                        <CheckCircle className="w-3 h-3 mr-1" />
-                        Enrolled
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Fee Balance Summary Card - FIXED with accurate data */}
-              {courseFeeDetails && (
-                <div className={`rounded-lg p-4 border ${
-                  courseFeeDetails.balance > 0 
-                    ? 'bg-yellow-50 border-yellow-200' 
-                    : 'bg-green-50 border-green-200'
-                }`}>
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-sm font-medium text-gray-700">Current Fee Status</p>
-                    <TrendingDown className={`w-4 h-4 ${
-                      courseFeeDetails.balance > 0 ? 'text-yellow-600' : 'text-green-600'
-                    }`} />
-                  </div>
-                  <div className="grid grid-cols-3 gap-4 text-center">
-                    <div>
-                      <p className="text-xs text-gray-500">Total Fee</p>
-                      <p className="text-sm font-bold text-gray-900">
-                        {formatCurrency(courseFeeDetails.price)}
-                      </p>
-                      {courseFeeDetails.normalPrice !== undefined && (
-                        <p className="text-xs text-gray-500">Normally {formatCurrency(courseFeeDetails.normalPrice)}</p>
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-xs text-gray-500">Paid</p>
-                      <p className="text-sm font-bold text-green-600">
-                        {formatCurrency(courseFeeDetails.paid)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-gray-500">Outstanding</p>
-                      <p className={`text-sm font-bold ${
-                        courseFeeDetails.balance > 0 ? 'text-orange-600' : 'text-green-600'
-                      }`}>
-                        {formatCurrency(courseFeeDetails.balance)}
-                      </p>
-                    </div>
-                  </div>
-                  {courseFeeDetails.paymentsCount > 0 && (
-                    <div className="mt-2 text-xs text-gray-500 text-center">
-                      {courseFeeDetails.paymentsCount} payment{courseFeeDetails.paymentsCount > 1 ? 's' : ''} made
-                      {courseFeeDetails.lastPaymentDate && ` • Last: ${new Date(courseFeeDetails.lastPaymentDate).toLocaleDateString()}`}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Receipt Number */}
-              <div>
-                <label htmlFor="receiptNumber" className="block text-sm font-medium text-gray-700 mb-2">
-                  Receipt Number *
-                </label>
-                <div className="relative">
-                  <Receipt className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                  <input
-                    type="text"
-                    id="receiptNumber"
-                    name="receiptNumber"
-                    value={formData.receiptNumber}
-                    onChange={handleChange}
-                    placeholder="Enter receipt number from receipt book"
-                    className={`w-full pl-10 pr-4 py-3 border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                      errors.receiptNumber ? 'border-red-300' : 'border-gray-300'
-                    }`}
-                  />
-                </div>
-                {errors.receiptNumber && (
-                  <p className="mt-1 text-sm text-red-600 flex items-center">
-                    <AlertCircle className="w-4 h-4 mr-1" />
-                    {errors.receiptNumber}
-                  </p>
-                )}
-                <p className="mt-1 text-xs text-gray-500">
-                  Enter the receipt number from your physical receipt book
+                </ul>
+              ) : <p className="py-12 text-center text-sm text-gray-500 border-t border-gray-100">No students found</p>}
+              {filteredStudents.length > STUDENTS_SHOWN && (
+                <p className="px-5 py-3 border-t border-gray-100 text-sm text-gray-500">
+                  Showing {STUDENTS_SHOWN} of {filteredStudents.length}. Search to find the others.
                 </p>
+              )}
+            </section>
+          )}
+
+          {/* Step 2: the course */}
+          {!isWaiting && step === 2 && selectedStudent && (
+            <section className={`${CARD} overflow-hidden`} aria-label="Choose the course">
+              <div className="p-5 space-y-4">
+                <h2 className="font-semibold text-gray-900">Which course is it for?</h2>
+                <SearchBox value={courseSearchTerm} onChange={setCourseSearchTerm} placeholder="Search course name or code" />
               </div>
-
-              {/* Amount */}
-              <div>
-                <label htmlFor="amount" className="block text-sm font-medium text-gray-700 mb-2">
-                  Amount *
-                </label>
-                <div className="relative">
-                  <DollarSign className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                  <input
-                    type="number"
-                    id="amount"
-                    name="amount"
-                    value={formData.amount}
-                    onChange={handleChange}
-                    step="0.01"
-                    min="0"
-                    className={`w-full pl-10 pr-4 py-3 border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                      errors.amount ? 'border-red-300' : 'border-gray-300'
-                    }`}
-                    placeholder="0.00"
-                  />
-                </div>
-                {errors.amount && (
-                  <p className="mt-1 text-sm text-red-600 flex items-center">
-                    <AlertCircle className="w-4 h-4 mr-1" />
-                    {errors.amount}
-                  </p>
-                )}
-                {courseFeeDetails?.balance > 0 && (
-                  <p className="mt-1 text-xs text-blue-600">
-                    Outstanding balance: {formatCurrency(courseFeeDetails.balance)}
-                  </p>
-                )}
-
-                <label className="mt-3 inline-flex items-center text-sm text-gray-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isSplit}
-                    onChange={(e) => {
-                      if (!e.target.checked) return stopSplitting();
-                      setIsSplit(true);
-                      setSplitLines([newSplitLine()]);
-                    }}
-                    className="w-4 h-4 mr-2 accent-green-600"
-                  />
-                  This payment covers more than one student or course
-                </label>
-                {isSplit && (
-                  <SplitPaymentLines
-                    total={formData.amount}
-                    students={students}
-                    mainStudent={selectedStudent}
-                    mainCourse={selectedCourse}
-                    firstAmount={firstAmount}
-                    onFirstAmountChange={setFirstAmount}
-                    lines={splitLines}
-                    onChange={setSplitLines}
-                    error={errors.split}
-                  />
-                )}
-              </div>
-
-              {/* Payer Information */}
-              <div className="border-t border-gray-200 pt-4">
-                <h3 className="text-md font-medium text-gray-900 mb-4 flex items-center">
-                  <Users className="w-4 h-4 mr-2 text-green-600" />
-                  Payer Information
-                </h3>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="md:col-span-2">
-                    <label htmlFor="payerName" className="block text-sm font-medium text-gray-700 mb-2">
-                      Payer Name *
-                    </label>
-                    <input
-                      type="text"
-                      id="payerName"
-                      name="payerName"
-                      value={formData.payerName}
-                      onChange={handleChange}
-                      className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                        errors.payerName ? 'border-red-300' : 'border-gray-300'
-                      }`}
-                      placeholder="Full name of person making payment"
-                    />
-                    {errors.payerName && (
-                      <p className="mt-1 text-sm text-red-600 flex items-center">
-                        <AlertCircle className="w-4 h-4 mr-1" />
-                        {errors.payerName}
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="payerRelationship" className="block text-sm font-medium text-gray-700 mb-2">
-                      Relationship to Student *
-                    </label>
-                    <select
-                      id="payerRelationship"
-                      name="payerRelationship"
-                      value={formData.payerRelationship}
-                      onChange={handleChange}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                    >
-                      {payerRelationships.map(rel => (
-                        <option key={rel.value} value={rel.value}>{rel.label}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label htmlFor="payerContact" className="block text-sm font-medium text-gray-700 mb-2">
-                      Payer Contact (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      id="payerContact"
-                      name="payerContact"
-                      value={formData.payerContact}
-                      onChange={handleChange}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                      placeholder="Phone number or email"
-                    />
-                  </div>
-
-                  <div className="md:col-span-2">
-                    <label htmlFor="payerNotes" className="block text-sm font-medium text-gray-700 mb-2">
-                      Additional Notes (Optional)
-                    </label>
-                    <textarea
-                      id="payerNotes"
-                      name="payerNotes"
-                      value={formData.payerNotes}
-                      onChange={handleChange}
-                      rows={2}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                      placeholder="Any additional notes about the payer..."
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Payment Method */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Payment Method *
-                </label>
-                <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                  {[
-                    { value: 'mpesa', label: 'M-Pesa', icon: Smartphone },
-                    { value: 'cooperative_bank', label: 'Co-op Bank', icon: Landmark },
-                    { value: 'family_bank', label: 'Family Bank', icon: Landmark },
-                    { value: 'cash', label: 'Cash', icon: Wallet },
-                    { value: 'other', label: 'Other', icon: CreditCard }
-                  ].map((method) => {
-                    const Icon = method.icon;
-                    const isSelected = formData.paymentMethod === method.value;
+              {filteredCourses.length ? (
+                <ul className="border-t border-gray-100 divide-y divide-gray-100">
+                  {/* Their own courses first */}
+                  {[...filteredCourses].sort((a, b) => isOnCourse(b) - isOnCourse(a)).map(course => {
+                    const isBlocked = isCourseBlocked(course);
                     return (
-                      <button
-                        key={method.value}
-                        type="button"
-                        onClick={() => setFormData(prev => ({ ...prev, paymentMethod: method.value }))}
-                        className={`p-3 border rounded-lg flex flex-col items-center space-y-2 transition-all ${
-                          isSelected
-                            ? 'border-green-500 bg-green-50 ring-2 ring-green-200'
-                            : 'border-gray-200 hover:border-green-300 hover:bg-green-50/50'
-                        }`}
-                      >
-                        <Icon className={`w-5 h-5 ${isSelected ? 'text-green-600' : 'text-gray-400'}`} />
-                        <span className={`text-xs font-medium ${isSelected ? 'text-green-700' : 'text-gray-600'}`}>
-                          {method.label}
-                        </span>
-                      </button>
+                      <li key={course._id}>
+                        <button
+                          type="button" onClick={() => handleSelectCourse(course)} disabled={isBlocked}
+                          className="w-full px-5 py-4 text-left text-sm enabled:hover:bg-blue-50 disabled:cursor-not-allowed disabled:bg-gray-50"
+                        >
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="min-w-0">
+                              <p className="font-medium text-gray-900">{course.name}</p>
+                              <p className="text-xs text-gray-500 mt-0.5">{course.intakeMonth} {course.intakeYear} intake · {course.courseCode}</p>
+                            </div>
+                            {isOnCourse(course)
+                              ? <StatusBadge status={course.paymentStatus} />
+                              : <span className="text-xs text-gray-500 whitespace-nowrap">Not enrolled</span>}
+                          </div>
+                          <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-600">
+                            <span>Fee {formatCurrency(course.fee)}</span>
+                            {isOnCourse(course) && <span>Paid {formatCurrency(course.paidAmount)}</span>}
+                            {isOnCourse(course) && <span>Balance {formatCurrency(course.outstandingBalance)}</span>}
+                            {isBlocked && <span className="font-medium text-gray-700">{NO_PAYMENT_NOTE}</span>}
+                          </div>
+                        </button>
+                      </li>
                     );
                   })}
-                </div>
-                {errors.paymentMethod && (
-                  <p className="mt-2 text-sm text-red-600 flex items-center">
-                    <AlertCircle className="w-4 h-4 mr-1" />
-                    {errors.paymentMethod}
-                  </p>
-                )}
-              </div>
+                </ul>
+              ) : <p className="py-12 text-center text-sm text-gray-500 border-t border-gray-100">No courses found</p>}
+            </section>
+          )}
 
-              {/* Transaction ID */}
-              {(formData.paymentMethod === 'mpesa' || 
-                formData.paymentMethod === 'cooperative_bank' || 
-                formData.paymentMethod === 'family_bank') && (
-                <div>
-                  <label htmlFor="transactionId" className="block text-sm font-medium text-gray-700 mb-2">
-                    {formData.paymentMethod === 'mpesa' ? 'M-Pesa Transaction ID' : 'Bank Reference Number'} *
-                  </label>
-                  <div className="relative">
-                    <Receipt className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+          {/* Step 3: the payment */}
+          {!isWaiting && step === 3 && selectedStudent && selectedCourse && (
+            <form onSubmit={handleSubmit} noValidate className={`${CARD} overflow-hidden`}>
+              <Group title="The payment">
+                <Field id="amount" label="Amount (KSh) *" error={errors.amount}
+                  note={courseFeeDetails?.balance > 0 ? `${formatCurrency(courseFeeDetails.balance)} is still owed` : undefined}
+                >
+                  <input type="number" min="0" step="0.01" placeholder="0" {...inputProps('amount')} />
+                </Field>
+                <Field id="paymentDate" label="Date paid *" error={errors.paymentDate}
+                  note={isPastRecord(formData.paymentDate) ? OLD_RECORD_NOTE : undefined}
+                >
+                  <input type="date" max={today()} {...inputProps('paymentDate')} />
+                </Field>
+
+                <div className="sm:col-span-2 space-y-3">
+                  <label className="inline-flex items-center text-sm text-gray-700 cursor-pointer">
                     <input
-                      type="text"
-                      id="transactionId"
-                      name="transactionId"
-                      value={formData.transactionId}
-                      onChange={handleChange}
-                      className={`w-full pl-10 pr-4 py-3 border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                        errors.transactionId ? 'border-red-300' : 'border-gray-300'
-                      }`}
-                      placeholder={formData.paymentMethod === 'mpesa' ? 'e.g., QW22G4H5J6' : 'e.g., REF-2024-001'}
+                      type="checkbox" checked={isSplit} className="w-4 h-4 mr-2 accent-blue-600"
+                      onChange={(e) => {
+                        if (!e.target.checked) return stopSplitting();
+                        setIsSplit(true);
+                        setSplitLines([newSplitLine()]);
+                      }}
                     />
-                  </div>
-                  {errors.transactionId && (
-                    <p className="mt-1 text-sm text-red-600 flex items-center">
-                      <AlertCircle className="w-4 h-4 mr-1" />
-                      {errors.transactionId}
-                    </p>
+                    This payment covers more than one student or course
+                  </label>
+                  {isSplit && (
+                    <SplitPaymentLines
+                      total={formData.amount} students={students} mainStudent={selectedStudent} mainCourse={selectedCourse}
+                      firstAmount={firstAmount} onFirstAmountChange={setFirstAmount} lines={splitLines} onChange={setSplitLines} error={errors.split}
+                    />
                   )}
                 </div>
-              )}
 
-              {/* Payment Reference */}
-              <div>
-                <label htmlFor="paymentReference" className="block text-sm font-medium text-gray-700 mb-2">
-                  Payment Reference (Optional)
-                </label>
-                <input
-                  type="text"
-                  id="paymentReference"
-                  name="paymentReference"
-                  value={formData.paymentReference}
-                  onChange={handleChange}
-                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                  placeholder="Internal reference number"
-                />
-              </div>
-
-              {/* Payment Purpose */}
-              <div>
-                <label htmlFor="paymentFor" className="block text-sm font-medium text-gray-700 mb-2">
-                  Payment Purpose *
-                </label>
-                <select
-                  id="paymentFor"
-                  name="paymentFor"
-                  value={formData.paymentFor}
-                  onChange={handleChange}
-                  className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                    errors.paymentFor ? 'border-red-300' : 'border-gray-300'
-                  }`}
-                >
-                  <option value="tuition">Tuition Fee</option>
-                  <option value="registration">Registration Fee</option>
-                  <option value="exam_fee">Examination Fee</option>
-                  <option value="lab_fee">Skills Lab Fee</option>
-                  <option value="materials">Learning Materials</option>
-                  <option value="other">Other</option>
-                </select>
-                {errors.paymentFor && (
-                  <p className="mt-1 text-sm text-red-600 flex items-center">
-                    <AlertCircle className="w-4 h-4 mr-1" />
-                    {errors.paymentFor}
-                  </p>
-                )}
-              </div>
-
-              {/* Payment Date */}
-              <div>
-                <label htmlFor="paymentDate" className="block text-sm font-medium text-gray-700 mb-2">
-                  Payment Date *
-                </label>
-                <div className="relative">
-                  <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                  <input
-                    type="date"
-                    id="paymentDate"
-                    name="paymentDate"
-                    value={formData.paymentDate}
-                    onChange={handleChange}
-                    max={new Date().toISOString().split('T')[0]}
-                    className={`w-full pl-10 pr-4 py-3 border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                      errors.paymentDate ? 'border-red-300' : 'border-gray-300'
-                    }`}
-                  />
-                </div>
-                {errors.paymentDate && (
-                  <p className="mt-1 text-sm text-red-600 flex items-center">
-                    <AlertCircle className="w-4 h-4 mr-1" />
-                    {errors.paymentDate}
-                  </p>
-                )}
-                {isPastRecord(formData.paymentDate) && (
-                  <p className="mt-1 text-sm text-gray-500">{OLD_RECORD_NOTE}</p>
-                )}
-              </div>
-
-              {/* Notes */}
-              <div>
-                <label htmlFor="notes" className="block text-sm font-medium text-gray-700 mb-2">
-                  Notes (Optional)
-                </label>
-                <textarea
-                  id="notes"
-                  name="notes"
-                  value={formData.notes}
-                  onChange={handleChange}
-                  rows={3}
-                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                  placeholder="Any additional notes about this payment..."
-                />
-              </div>
-
-              {/* Enrollment Warning */}
-              {!isStudentEnrolled && (
-                <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-                  <div className="flex items-start">
-                    <AlertCircle className="w-5 h-5 text-yellow-600 mt-0.5 mr-3" />
-                    <div>
-                      <h4 className="text-sm font-medium text-yellow-800">Student Not Enrolled</h4>
-                      <p className="text-sm text-yellow-700 mt-1">
-                        {canEnroll
-                          ? 'This student is not enrolled in this course. You can enroll them now and record the payment.'
-                          : 'This student is not enrolled in this course. Ask an admin to enroll them before you record the payment.'}
-                      </p>
-                    </div>
+                <div className="sm:col-span-2">
+                  <p className={LABEL}>How it was paid *</p>
+                  <div role="group" aria-label="How it was paid" className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    {METHODS.map(({ value, label, icon }) => {
+                      const Icon = icon;
+                      const isChosen = formData.paymentMethod === value;
+                      return (
+                        <button
+                          key={value} type="button" aria-pressed={isChosen}
+                          onClick={() => setFormData(prev => ({ ...prev, paymentMethod: value }))}
+                          className={`flex items-center sm:flex-col gap-2 p-3 rounded-xl border text-sm font-medium ${
+                            isChosen ? 'border-blue-600 bg-blue-50 text-blue-800 ring-1 ring-blue-600' : 'border-gray-200 text-gray-700 hover:border-blue-300'}`}
+                        >
+                          <Icon className={`w-5 h-5 ${isChosen ? 'text-blue-600' : 'text-gray-400'}`} />
+                          {label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-              )}
 
-              {/* The code is already recorded: another share of it, or a mistake? */}
-              {alreadyRecorded && (
-                <div role="alert" className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-                  <p className="text-sm text-yellow-800">{alreadyRecorded}</p>
-                  <p className="text-sm text-yellow-800 mt-1">
-                    If this is another share of that same payment, save it as a share. If not, correct the code or receipt number.
+                <Field id="receiptNumber" label="Receipt number *" error={errors.receiptNumber} note="From the receipt book">
+                  <input type="text" autoComplete="off" {...inputProps('receiptNumber')} />
+                </Field>
+                {needsCode(formData.paymentMethod) && (
+                  <Field id="transactionId" label={formData.paymentMethod === 'mpesa' ? 'M-Pesa code *' : 'Bank reference *'} error={errors.transactionId}>
+                    <input type="text" autoComplete="off" placeholder={formData.paymentMethod === 'mpesa' ? 'e.g. QW22G4H5J6' : 'e.g. REF-2026-001'} {...inputProps('transactionId')} />
+                  </Field>
+                )}
+                <Field id="paymentFor" label="What it is for *" error={errors.paymentFor}>
+                  <select {...inputProps('paymentFor')} className={`${SELECT} w-full`}>
+                    {Object.entries(PAYMENT_PURPOSES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </Field>
+                <Field id="paymentReference" label="Your own reference (optional)">
+                  <input type="text" {...inputProps('paymentReference')} />
+                </Field>
+              </Group>
+
+              <Group title="Who paid">
+                <Field id="payerName" label="Name *" error={errors.payerName}>
+                  <input type="text" placeholder="Full name" {...inputProps('payerName')} />
+                </Field>
+                <Field id="payerRelationship" label="Relationship to the student *">
+                  <select {...inputProps('payerRelationship')} className={`${SELECT} w-full`}>
+                    {PAYERS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </Field>
+                <Field id="payerContact" label="Phone or email (optional)">
+                  <input type="text" {...inputProps('payerContact')} />
+                </Field>
+                <Field id="payerNotes" label="Note about the payer (optional)">
+                  <input type="text" {...inputProps('payerNotes')} />
+                </Field>
+                <Field id="notes" label="Notes about this payment (optional)" className="sm:col-span-2">
+                  <textarea rows={3} {...inputProps('notes')} className={`${INPUT} !h-auto py-2`} />
+                </Field>
+              </Group>
+
+              <div className="px-5 pb-5 space-y-4">
+                {!isStudentEnrolled && (
+                  <div className="px-4 py-3 rounded-xl bg-yellow-50 border border-yellow-200 text-sm text-yellow-900">
+                    <p className="font-medium">This student is not enrolled in this course</p>
+                    <p className="mt-0.5">
+                      {canEnroll ? 'You can enrol them and record the payment together.' : 'Ask an admin to enrol them before you record the payment.'}
+                    </p>
+                  </div>
+                )}
+
+                {isCourseSettled && (
+                  <p className="px-4 py-3 rounded-xl bg-blue-50 border border-blue-100 text-sm text-blue-900">
+                    {selectedStudent.user?.name} has graduated and owes nothing for this course, so no more payments can be recorded.
                   </p>
+                )}
+
+                {/* The code is already recorded: another share of it, or a mistake? */}
+                {alreadyRecorded && (
+                  <div role="alert" className="px-4 py-3 rounded-xl bg-yellow-50 border border-yellow-200 text-sm text-yellow-900">
+                    <p>{alreadyRecorded}</p>
+                    <p className="mt-1">If this is another share of that same payment, save it as a share. If not, correct the code or receipt number.</p>
+                    <button type="button" disabled={isSubmitting} onClick={(e) => handleSubmit(e, { shareOfExisting: true })} className={`${SECONDARY} mt-3`}>
+                      Save as a share of that payment
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setStep(2)} className={SECONDARY}>Back</button>
                   <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={(e) => handleSubmit(e, { shareOfExisting: true })}
-                    className="mt-3 px-4 py-2 rounded-lg text-sm font-medium text-white bg-yellow-700 hover:bg-yellow-800 disabled:opacity-50"
+                    type={isStudentEnrolled ? 'submit' : 'button'} onClick={isStudentEnrolled ? undefined : handleEnrollAndPay}
+                    disabled={isSaving || isCourseSettled || (!isStudentEnrolled && !canEnroll)} className={PRIMARY}
                   >
-                    Save as a share of that payment
+                    {isSaving ? <Loader className="w-4 h-4 mr-2 animate-spin" />
+                      : isStudentEnrolled ? <CheckCircle className="w-4 h-4 mr-2" /> : <UserPlus className="w-4 h-4 mr-2" />}
+                    {isSaving ? 'Saving…' : isStudentEnrolled ? 'Record payment' : 'Enrol and record payment'}
                   </button>
                 </div>
-              )}
-
-              {/* Form Actions */}
-              <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
-                <button
-                  type="button"
-                  onClick={() => setStep(2)}
-                  className="px-6 py-3 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-                >
-                  Back
-                </button>
-                
-                {!isStudentEnrolled ? (
-                  <button
-                    type="button"
-                    onClick={handleEnrollAndPay}
-                    disabled={isSubmitting || paymentLoading || !canEnroll}
-                    className="px-6 py-3 border border-transparent rounded-lg text-sm font-medium text-white bg-gradient-to-r from-yellow-600 to-orange-700 hover:from-yellow-700 hover:to-orange-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center"
-                  >
-                    {isSubmitting || paymentLoading ? (
-                      <>
-                        <Loader className="w-4 h-4 mr-2 animate-spin" />
-                        Processing...
-                      </>
-                    ) : (
-                      <>
-                        <User className="w-4 h-4 mr-2" />
-                        Enroll & Record Payment
-                      </>
-                    )}
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={isSubmitting || paymentLoading}
-                    className="px-6 py-3 border border-transparent rounded-lg text-sm font-medium text-white bg-gradient-to-r from-green-600 to-emerald-700 hover:from-green-700 hover:to-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center"
-                  >
-                    {isSubmitting || paymentLoading ? (
-                      <>
-                        <Loader className="w-4 h-4 mr-2 animate-spin" />
-                        Processing...
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle className="w-4 h-4 mr-2" />
-                        Record Payment
-                      </>
-                    )}
-                  </button>
-                )}
               </div>
             </form>
+          )}
+        </div>
+
+        {/* What has been chosen so far */}
+        <aside className={`${CARD} p-5 xl:sticky xl:top-5`} aria-label="Chosen so far">
+          <h2 className="font-semibold text-gray-900 mb-4">Chosen so far</h2>
+          <div className="space-y-4 text-sm">
+            {selectedStudent ? (
+              <div className="flex items-start justify-between gap-3">
+                <Person name={selectedStudent.user?.name} note={getAdmissionNumber(selectedStudent, isStudentEnrolled ? selectedCourse : null)} />
+                {step > 1 && <button type="button" onClick={() => setStep(1)} className="font-medium text-blue-600 hover:text-blue-800">Change</button>}
+              </div>
+            ) : <p className="text-gray-500">No student yet</p>}
+
+            {selectedCourse && (
+              <div className="pt-4 border-t border-gray-100 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-medium text-gray-900">{selectedCourse.name}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{selectedCourse.intakeMonth} {selectedCourse.intakeYear} intake</p>
+                </div>
+                {step > 2 && <button type="button" onClick={() => setStep(2)} className="font-medium text-blue-600 hover:text-blue-800">Change</button>}
+              </div>
+            )}
+
+            {step === 3 && courseFeeDetails && !fetchingFeeData && (
+              <div className="pt-4 border-t border-gray-100">
+                <dl className="space-y-2">
+                  {[
+                    ['Fee', courseFeeDetails.price],
+                    ['Paid', courseFeeDetails.paid],
+                    ['Balance', courseFeeDetails.balance]
+                  ].map(([label, amount]) => (
+                    <div key={label} className="flex justify-between">
+                      <dt className="text-gray-500">{label}</dt>
+                      <dd className={`font-semibold ${label === 'Balance' && amount > 0 ? 'text-orange-700' : 'text-gray-900'}`}>{formatCurrency(amount)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <Progress value={courseFeeDetails.percentage} label="Paid so far" className="mt-3" />
+                <p className="mt-3 text-xs text-gray-500">
+                  {courseFeeDetails.normalPrice !== undefined && `Normal fee ${formatCurrency(courseFeeDetails.normalPrice)}. `}
+                  {courseFeeDetails.lastPaymentDate ? `Last paid on ${formatDate(courseFeeDetails.lastPaymentDate)}.` : 'No payments yet.'}
+                </p>
+              </div>
+            )}
           </div>
-        )}
+        </aside>
       </div>
-    </>
+    </div>
   );
 };
+
+// Another link, such as the menu's, starts the steps again
+const RecordPayment = () => <PaymentSteps key={useLocation().search} />;
 
 export default RecordPayment;

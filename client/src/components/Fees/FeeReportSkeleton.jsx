@@ -4,45 +4,40 @@ import React from 'react';
 
 const Bar = ({ className = '' }) => <div className={`bg-gray-200 rounded ${className}`} />;
 
-const Section = ({ children }) => (
-  <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-6">
-    <div className="px-6 py-5 bg-gray-50 flex items-center gap-2">
-      <Bar className="h-5 w-5" />
-      <Bar className="h-4 w-44" />
-    </div>
-    <div className="p-6">{children}</div>
+const Section = ({ children, className = '' }) => (
+  <div className={`bg-white rounded-2xl shadow-sm border border-gray-200 p-5 ${className}`}>
+    <Bar className="h-4 w-44 mb-6" />
+    {children}
   </div>
 );
 
 const Summary = () => (
-  <Section>
-    <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
-      {[0, 1, 2, 3, 4].map(card => (
-        <div key={card} className="bg-gray-50 rounded-lg p-4 space-y-3">
-          <Bar className="h-3 w-20" />
-          <Bar className="h-6 w-28" />
-        </div>
-      ))}
-    </div>
-    <Bar className="h-3 w-full rounded-full mt-6" />
-  </Section>
+  <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-5">
+    {[0, 1, 2, 3].map(card => (
+      <div key={card} className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5">
+        <Bar className="h-3 w-24" />
+        <Bar className="mt-5 h-6 w-32" />
+        <Bar className="mt-3 h-3 w-28" />
+      </div>
+    ))}
+  </div>
 );
 
 const Donut = ({ className }) => <div className={`rounded-full border-gray-200 mx-auto ${className}`} />;
 
 const Trend = () => (
-  <Section>
-    <div className="flex flex-col lg:flex-row items-center gap-6">
-      <div className="lg:w-1/3">
-        <Donut className="h-48 w-48 border-[40px]" />
-      </div>
-      <div className="w-full lg:w-2/3 h-80 flex items-end gap-3">
+  <div className="grid xl:grid-cols-3 gap-5">
+    <Section className="xl:col-span-2">
+      <div className="h-80 flex items-end gap-3">
         {[45, 70, 30, 85, 55, 95, 40, 65, 50, 75].map((height, i) => (
           <div key={i} className="flex-1 bg-gray-200 rounded-t" style={{ height: `${height}%` }} />
         ))}
       </div>
-    </div>
-  </Section>
+    </Section>
+    <Section>
+      <Donut className="h-44 w-44 border-[28px]" />
+    </Section>
+  </div>
 );
 
 const Bars = () => (
@@ -76,13 +71,13 @@ const Table = () => (
 const FeeReportSkeleton = ({ type }) => (
   <div role="status">
     <span className="sr-only">Loading the report</span>
-    <div aria-hidden="true" className="animate-pulse">
+    <div aria-hidden="true" className="animate-pulse space-y-5">
       {(type === 'collection' || type === 'outstanding') && <Summary />}
       {(type === 'collection' || type === 'trend') && <Trend />}
       {type === 'comparison' && <Bars />}
       {type === 'method' && (
         <Section>
-          <Donut className="h-72 w-72 border-[56px] my-10" />
+          <Donut className="h-44 w-44 border-[28px]" />
         </Section>
       )}
       {['collection', 'outstanding', 'comparison'].includes(type) && <Table />}

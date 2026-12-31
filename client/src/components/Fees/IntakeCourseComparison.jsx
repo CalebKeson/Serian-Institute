@@ -2,7 +2,6 @@
 // Fee Reports: how the intakes compare, and what each course brings in.
 
 import React, { useState } from 'react';
-import { BookOpen, CalendarDays, Table } from 'lucide-react';
 import {
   Bar, BarChart, CartesianGrid, LabelList, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
@@ -10,7 +9,7 @@ import { formatCompact, formatCurrency } from '../../utils/feeFormatter';
 import { compareCourses, compareIntakes } from '../../utils/feeReportUtils';
 
 // Told apart by colour-blind readers too
-const COLLECTED = '#059669';
+const COLLECTED = '#2563eb';
 const OWED = '#ea580c';
 const TEXT = '#4b5563';
 const ROWS_SHOWN = 10;
@@ -20,21 +19,13 @@ const scrollToEnd = (element) => {
   if (element) element.scrollLeft = element.scrollWidth;
 };
 
-const Section = ({ icon, title, note, children }) => {
-  const Icon = icon;
-  return (
-    <section className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-6">
-      <div className="px-6 py-4 bg-gray-50">
-        <h2 className="font-medium text-gray-900 flex items-center">
-          <Icon className="w-5 h-5 mr-2 text-green-600 flex-shrink-0" />
-          {title}
-        </h2>
-        {note && <p className="text-sm text-gray-500 mt-1">{note}</p>}
-      </div>
-      <div className="p-4 sm:p-6">{children}</div>
-    </section>
-  );
-};
+const Section = ({ title, note, children }) => (
+  <section className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 min-w-0">
+    <h2 className="font-semibold text-gray-900">{title}</h2>
+    {note && <p className="text-sm text-gray-500 mt-0.5">{note}</p>}
+    <div className="mt-4">{children}</div>
+  </section>
+);
 
 const FiguresTooltip = ({ active, payload, name, totalCollected }) => {
   if (!active || !payload?.length) return null;
@@ -79,7 +70,7 @@ const IntakeChart = ({ data }) => (
         </span>
       ))}
     </div>
-    <div ref={scrollToEnd} className="overflow-x-auto">
+    <div ref={scrollToEnd} className="relative overflow-x-auto">
       <div className="h-72" style={{ minWidth: data.length * 58 + 60 }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 24, right: 8, left: 0, bottom: 0 }}>
@@ -88,8 +79,8 @@ const IntakeChart = ({ data }) => (
               tickFormatter={label => label.replace(/^(\w{3})\w*/, '$1')} />
             <YAxis tickFormatter={formatCompact} tick={{ fontSize: 12, fill: TEXT }} tickLine={false} axisLine={false} width={48} />
             <Tooltip cursor={{ fill: '#f3f4f6' }} content={<FiguresTooltip name="intake" />} />
-            <Bar dataKey="collected" name="Collected" stackId="fees" fill={COLLECTED} barSize={24} shape={CollectedBar} />
-            <Bar dataKey="owed" name="Still owed" stackId="fees" fill={OWED} barSize={24} shape={OwedBar}>
+            <Bar dataKey="collected" name="Collected" stackId="fees" isAnimationActive={false} fill={COLLECTED} barSize={24} shape={CollectedBar} />
+            <Bar dataKey="owed" name="Still owed" stackId="fees" isAnimationActive={false} fill={OWED} barSize={24} shape={OwedBar}>
               <LabelList dataKey="expected" position="top" formatter={formatCompact} fill="#111827" fontSize={12} />
             </Bar>
           </BarChart>
@@ -109,7 +100,7 @@ const CourseChart = ({ data }) => (
           cursor={{ fill: '#f3f4f6' }}
           content={<FiguresTooltip name="course" totalCollected={data.reduce((sum, row) => sum + row.collected, 0)} />}
         />
-        <Bar dataKey="collected" name="Collected" fill={COLLECTED} barSize={20} radius={[0, 4, 4, 0]}>
+        <Bar dataKey="collected" name="Collected" isAnimationActive={false} fill={COLLECTED} barSize={20} radius={[0, 4, 4, 0]}>
           <LabelList dataKey="collected" position="right" formatter={formatCurrency} fill="#111827" fontSize={12} />
         </Bar>
       </BarChart>
@@ -121,7 +112,7 @@ const COLUMNS = [
   ['Expected', 'expected'],
   ['Collected', 'collected'],
   ['Still owed', 'owed'],
-  ['Unpaid by those who left', 'lost']
+  ['Owed when terminated / discontinued', 'lost']
 ];
 
 const FiguresTable = ({ rows, totalStudents }) => {
@@ -130,7 +121,7 @@ const FiguresTable = ({ rows, totalStudents }) => {
 
   return (
     <>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="min-w-full text-sm divide-y divide-gray-200">
           <thead className="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider">
             <tr>
@@ -178,20 +169,20 @@ const FiguresTable = ({ rows, totalStudents }) => {
 const IntakeCourseComparison = ({ rows, totalStudents }) => {
   if (!rows.length) {
     return (
-      <p className="bg-white rounded-xl shadow-sm border border-gray-200 py-16 text-center text-gray-500">
+      <p className="bg-white rounded-2xl shadow-sm border border-gray-200 py-16 text-center text-gray-500">
         No students match what you chose
       </p>
     );
   }
   return (
     <>
-      <Section icon={CalendarDays} title="Intake Comparison" note="The figure above each bar is the fees expected from that intake.">
+      <Section title="Intake comparison" note="The figure above each bar is the fees expected from that intake.">
         <IntakeChart data={compareIntakes(rows)} />
       </Section>
-      <Section icon={BookOpen} title="Income by Course" note="Fees collected so far for each course.">
+      <Section title="Income by course" note="Fees collected so far for each course.">
         <CourseChart data={compareCourses(rows)} />
       </Section>
-      <Section icon={Table} title="The Figures">
+      <Section title="The figures">
         <FiguresTable rows={rows} totalStudents={totalStudents} />
       </Section>
     </>

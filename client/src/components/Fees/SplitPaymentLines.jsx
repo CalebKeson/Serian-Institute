@@ -5,9 +5,9 @@ import { enrollmentAPI } from '../../services/enrollmentAPI';
 import { formatCurrency } from '../../utils/feeFormatter';
 import { amountLeftToShare, newSplitLine } from '../../utils/splitPayment';
 import { getAdmissionNumber } from '../../utils/admissionNumber';
+import { NO_PAYMENT_NOTE, canRecordPayment } from '../../utils/payments';
+import { INPUT, SELECT } from '../../utils/feesStyles';
 
-const fieldClass =
-  'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-green-500 focus:border-green-500';
 
 const SplitPaymentLines = ({
   total,
@@ -49,7 +49,7 @@ const SplitPaymentLines = ({
   const left = amountLeftToShare(total, firstAmount, lines);
 
   return (
-    <div className="mt-3 border border-gray-200 rounded-lg p-4 bg-gray-50 space-y-3">
+    <div className="border border-gray-200 rounded-xl p-4 bg-gray-50 space-y-3">
       <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_9rem_2.25rem] gap-3 md:items-center">
         <p className="text-sm font-medium text-gray-900 truncate">{mainStudent.user?.name}</p>
         <p className="text-sm text-gray-700 truncate" title={mainCourse.name}>{mainCourse.name}</p>
@@ -60,7 +60,7 @@ const SplitPaymentLines = ({
           placeholder="Amount"
           value={firstAmount}
           onChange={(e) => onFirstAmountChange(e.target.value)}
-          className={fieldClass}
+          className={INPUT}
         />
       </div>
 
@@ -75,12 +75,17 @@ const SplitPaymentLines = ({
               aria-label={`Student for share ${i + 2}`}
               value={line.studentId}
               onChange={(e) => update(line.key, { studentId: e.target.value, courseId: '' })}
-              className={fieldClass}
+              className={`${SELECT} w-full`}
             >
               <option value="">Choose student</option>
-              {students.map(s => (
-                <option key={s._id} value={s._id}>{s.user?.name} ({getAdmissionNumber(s)})</option>
-              ))}
+              {students.map(s => {
+                const isBlocked = !canRecordPayment(s.status, s.feeBalance);
+                return (
+                  <option key={s._id} value={s._id} disabled={isBlocked}>
+                    {s.user?.name} ({isBlocked ? NO_PAYMENT_NOTE : getAdmissionNumber(s)})
+                  </option>
+                );
+              })}
             </select>
 
             <select
@@ -88,7 +93,7 @@ const SplitPaymentLines = ({
               value={line.courseId}
               disabled={!courses?.length}
               onChange={(e) => update(line.key, { courseId: e.target.value })}
-              className={`${fieldClass} disabled:bg-gray-100 disabled:text-gray-500`}
+              className={`${SELECT} w-full disabled:bg-gray-100 disabled:text-gray-500`}
             >
               <option value="">
                 {courses && !courses.length ? 'Not enrolled in any course' : 'Choose course'}
@@ -107,7 +112,7 @@ const SplitPaymentLines = ({
               placeholder="Amount"
               value={line.amount}
               onChange={(e) => update(line.key, { amount: e.target.value })}
-              className={fieldClass}
+              className={INPUT}
             />
 
             <button
@@ -127,12 +132,12 @@ const SplitPaymentLines = ({
         <button
           type="button"
           onClick={() => onChange([...lines, newSplitLine()])}
-          className="inline-flex items-center text-sm font-medium text-green-700 hover:text-green-800"
+          className="inline-flex items-center text-sm font-medium text-blue-600 hover:text-blue-800"
         >
           <Plus className="w-4 h-4 mr-1" />
           Add another share
         </button>
-        <p className={`text-sm font-medium ${left === 0 ? 'text-green-700' : 'text-orange-700'}`}>
+        <p className={`text-sm font-medium ${left === 0 ? 'text-emerald-700' : 'text-orange-700'}`}>
           {left === 0 && `All of ${formatCurrency(Number(total) || 0)} is shared out`}
           {left > 0 && `${formatCurrency(left)} still to share`}
           {left < 0 && `${formatCurrency(-left)} more than was paid`}

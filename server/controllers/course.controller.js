@@ -826,6 +826,7 @@ export const getCourseStudentsPaymentStatus = async (req, res, next) => {
       studentId: row.student._id,
       studentName: row.student.user?.name,
       studentEmail: row.student.user?.email,
+      studentStatus: row.student.status,
       admissionNumber: row.enrollment.admissionNumber,
       payment: {
         coursePrice: row.price,
