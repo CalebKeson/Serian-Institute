@@ -72,6 +72,10 @@ enrollmentSchema.post('save', async function() {
     { $push: { admissionNumbers: { course: this.course, admissionNumber: this.admissionNumber } } },
     { session: this.$session() }
   );
+  // A new grade or note leaves the student's status as it is
+  if (this.$locals.outcomeChanged) {
+    await mongoose.model('Student').syncStatus(this.student?._id || this.student, this.$session());
+  }
 });
 
 // Compound index to ensure unique student-course combination
@@ -139,6 +143,7 @@ enrollmentSchema.set('toObject', {
 // Pre-save middleware to handle status changes
 enrollmentSchema.pre('save', function(next) {
   try {
+    this.$locals.outcomeChanged = this.isNew || this.isModified('status') || this.isModified('completedDate');
     if (this.isModified('status')) {
       if (this.status === 'dropped' && !this.droppedDate) {
         this.droppedDate = new Date();

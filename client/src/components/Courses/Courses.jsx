@@ -174,11 +174,6 @@ const Courses = () => {
     setDeleteConfirm(null);
   };
 
-  const handleExport = async (format, options) => {
-    toast.success(`Preparing ${format.toUpperCase()} export...`);
-    return { success: true };
-  };
-
   // Data options for filters
   const intakeMonths = [
     "January",
@@ -218,7 +213,6 @@ const Courses = () => {
               data={exportData}
               config={courseExportConfig}
               filename="courses_report"
-              formats={['csv', 'excel', 'pdf', 'print', 'email']}
               includeDateRange={false}
               buttonStyle="default"
               buttonText="Export Courses"

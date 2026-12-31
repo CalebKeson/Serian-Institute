@@ -212,4 +212,36 @@ studentSchema.methods.markAsGraduated = async function(graduationDate = new Date
   return this;
 };
 
+// The student's status follows their courses: active while on one, graduated once
+// they have finished and are on no other, inactive if they left without finishing.
+studentSchema.statics.syncStatus = async function(studentId, session = null) {
+  const [student, enrollments] = [
+    await this.findById(studentId).session(session),
+    await mongoose.model('Enrollment').find({ student: studentId })
+      .select('status completedDate').session(session)
+  ];
+  if (!student || !enrollments.length) return student;
+
+  const completed = enrollments.filter(e => e.status === 'completed');
+
+  if (enrollments.some(e => ['enrolled', 'waitlisted'].includes(e.status))) {
+    if (student.status !== 'suspended') student.status = 'active';
+    student.studentCategory = 'current';
+    student.graduationDate = null;
+  } else if (completed.length) {
+    student.status = 'graduated';
+    student.studentCategory = 'graduated';
+    const finished = completed.map(e => e.completedDate).filter(Boolean);
+    student.graduationDate = finished.length ? new Date(Math.max(...finished)) : new Date();
+  } else {
+    if (student.status !== 'suspended') student.status = 'inactive';
+    student.studentCategory = 'dropped';
+    student.graduationDate = null;
+  }
+
+  // Only these fields, so an old record missing something else is not refused
+  await student.save({ session, validateModifiedOnly: true });
+  return student;
+};
+
 export default mongoose.model('Student', studentSchema);

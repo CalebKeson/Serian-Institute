@@ -9,11 +9,10 @@ import {
   Percent,
   CreditCard,
   Eye,
-  Download,
   Receipt
 } from 'lucide-react';
+import ExportButtons from '../../components/Fees/ExportButtons';
 import { formatCurrency, formatDate } from '../../utils/feeFormatter';
-import toast from 'react-hot-toast';
 
 const InvestmentHistoryTable = ({ investments, loading = false }) => {
   const [sortConfig, setSortConfig] = useState({
@@ -88,36 +87,24 @@ const InvestmentHistoryTable = ({ investments, loading = false }) => {
 
   const totalInvested = sortedInvestments.reduce((sum, inv) => sum + (inv.amount || 0), 0);
 
-  const handleExport = () => {
-    if (sortedInvestments.length === 0) {
-      toast.error('No data to export');
-      return;
-    }
+  const exportData = sortedInvestments.map(inv => ({
+    ...inv,
+    investmentType: inv.investmentType?.toUpperCase() || 'Investment',
+    interestRate: inv.interestRate ? `${inv.interestRate}%` : 'N/A',
+    repaymentTerms: inv.repaymentTerms?.toUpperCase() || 'N/A'
+  }));
 
-    const headers = ['Date', 'Type', 'Amount', 'Interest Rate', 'Repayment Terms', 'Reference', 'Description'];
-    const csvData = sortedInvestments.map(inv => [
-      formatDate(inv.incomeDate),
-      inv.investmentType?.toUpperCase() || 'Investment',
-      inv.amount,
-      inv.interestRate ? `${inv.interestRate}%` : 'N/A',
-      inv.repaymentTerms?.toUpperCase() || 'N/A',
-      inv.reference || 'N/A',
-      inv.description || ''
-    ]);
-
-    const csvContent = [headers, ...csvData]
-      .map(row => row.map(field => `"${field}"`).join(','))
-      .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `investment_history_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
-
-    toast.success('Investment history exported');
+  const exportConfig = {
+    title: 'Investment History',
+    columns: [
+      { header: 'Date', accessor: 'incomeDate', type: 'date' },
+      { header: 'Type', accessor: 'investmentType' },
+      { header: 'Amount (KSh)', accessor: 'amount', type: 'currency' },
+      { header: 'Interest Rate', accessor: 'interestRate' },
+      { header: 'Repayment Terms', accessor: 'repaymentTerms' },
+      { header: 'Reference', accessor: 'reference' },
+      { header: 'Description', accessor: 'description' }
+    ]
   };
 
   if (loading) {
@@ -165,13 +152,12 @@ const InvestmentHistoryTable = ({ investments, loading = false }) => {
                 className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500 focus:border-green-500 w-48"
               />
             </div>
-            <button
-              onClick={handleExport}
-              className="p-1.5 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
-              title="Export"
-            >
-              <Download className="w-4 h-4" />
-            </button>
+            <ExportButtons
+              data={exportData}
+              config={exportConfig}
+              filename="investment_history"
+              buttonStyle="icon"
+            />
           </div>
         </div>
       </div>

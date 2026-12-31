@@ -87,7 +87,6 @@ const FeeReports = () => {
     fetchPaymentStats,
     fetchOutstandingReport,
     fetchCollectionReport,
-    exportPayments
   } = usePaymentStore();
 
   const [reportType, setReportType] = useState('collection');
@@ -292,42 +291,6 @@ const FeeReports = () => {
     setShowDatePicker(false);
   };
 
-  const handleExport = async (format, options) => {
-    const { startDate, endDate } = getDateRangeParams();
-    
-    let result;
-    if (reportType === 'collection') {
-      // Only export collection report if we have valid dates
-      if (dateRange === 'all') {
-        toast.error('Please select a date range to export collection report');
-        return { success: false };
-      }
-      result = await exportPayments({ 
-        startDate, 
-        endDate, 
-        format,
-        type: 'collection'
-      });
-    } else if (reportType === 'outstanding') {
-      result = await exportPayments({ 
-        format,
-        type: 'outstanding'
-      });
-    } else {
-      result = await exportPayments({ 
-        startDate, 
-        endDate, 
-        format,
-        type: reportType
-      });
-    }
-
-    if (result?.success) {
-      toast.success(`Report exported as ${format.toUpperCase()}`);
-    }
-    return result;
-  };
-
   const handlePrint = () => {
     window.print();
   };
@@ -357,7 +320,7 @@ const FeeReports = () => {
 
   // Prepare export data for Collection Report
   const collectionExportData = payments.map(payment => ({
-    date: new Date(payment.paymentDate).toLocaleDateString(),
+    date: payment.paymentDate,
     studentName: payment.studentName || payment.student?.user?.name || 'N/A',
     admissionNumber: getPaymentAdmissionNumber(payment),
     course: payment.courseName || payment.course?.name || 'N/A',
@@ -437,6 +400,10 @@ const FeeReports = () => {
     );
   }
 
+  const reportDates = getDateRangeParams();
+  const exportPeriod = reportType !== 'outstanding' && reportDates.startDate
+    ? `${formatDate(reportDates.startDate)} to ${formatDate(reportDates.endDate)}`
+    : '';
   const currentConfig = reportType === 'outstanding' ? outstandingReportExportConfig : feesDashboardExportConfig;
   const currentExportData = reportType === 'outstanding' ? outstandingExportData : collectionExportData;
   const currentExportSummary = reportType === 'outstanding' ? outstandingExportSummary : exportSummary;
@@ -487,8 +454,7 @@ const FeeReports = () => {
                 data={currentExportData}
                 config={currentConfig}
                 filename={reportType === 'outstanding' ? 'outstanding_report' : 'collection_report'}
-                formats={['csv', 'excel', 'pdf', 'print', 'email']}
-                includeDateRange={reportType !== 'outstanding' && dateRange !== 'all'}
+                period={exportPeriod}
                 buttonStyle="default"
                 buttonText="Export Report"
                 customSummaryData={currentExportSummary}

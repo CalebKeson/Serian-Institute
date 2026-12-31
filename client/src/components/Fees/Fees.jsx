@@ -280,7 +280,7 @@ const Fees = () => {
       resetFilters();
 
       // Fetch fresh data
-      const paymentsResult = await fetchPayments({ limit: 100 });
+      const paymentsResult = await fetchPayments({ limit: 1000 });
       console.log(
         "📊 Payments fetched:",
         paymentsResult?.data?.length || 0,
@@ -314,7 +314,7 @@ const Fees = () => {
 
     try {
       await Promise.all([
-        fetchPayments({ limit: 100 }),
+        fetchPayments({ limit: 1000 }),
         fetchPaymentStats(),
         fetchOutstandingReport(),
       ]);
@@ -344,19 +344,19 @@ const Fees = () => {
   const handleDateRangeClear = () => {
     setDateRange({ startDate: "", endDate: "" });
     setShowDatePicker(false);
-    fetchPayments({ startDate: "", endDate: "", limit: 100 });
+    fetchPayments({ startDate: "", endDate: "", limit: 1000 });
     fetchPaymentStats();
     toast.success("Date filter cleared");
   };
 
   const handleFilterChange = (key, value) => {
     setFilters({ ...filters, [key]: value });
-    fetchPayments({ [key]: value, limit: 100 });
+    fetchPayments({ [key]: value, limit: 1000 });
   };
 
   const clearFilters = () => {
     setFilters({ paymentMethod: "", paymentFor: "", status: "completed" });
-    fetchPayments({ paymentMethod: "", paymentFor: "", status: "completed", limit: 100 });
+    fetchPayments({ paymentMethod: "", paymentFor: "", status: "completed", limit: 1000 });
     toast.success("Filters cleared");
   };
 
@@ -405,11 +405,8 @@ const Fees = () => {
 
   // Prepare export data
   const exportData = useMemo(() => {
-    const paymentsToExport =
-      recentPayments.length > 0 ? recentPayments : allPayments;
-
-    return paymentsToExport.map((payment) => ({
-      date: new Date(payment.paymentDate).toLocaleDateString(),
+    return allPayments.map((payment) => ({
+      date: payment.paymentDate,
       studentName: payment.studentName || payment.student?.user?.name || "N/A",
       admissionNumber: getPaymentAdmissionNumber(payment),
       course: payment.courseName || payment.course?.name || "N/A",
@@ -421,7 +418,7 @@ const Fees = () => {
       paymentMethod: payment.paymentMethodDisplay || payment.paymentMethod,
       status: payment.status || "completed",
     }));
-  }, [recentPayments, allPayments]);
+  }, [allPayments]);
 
   const exportSummary = useMemo(
     () => ({
@@ -533,7 +530,6 @@ const Fees = () => {
                 data={exportData}
                 config={feesDashboardExportConfig}
                 filename="fees_dashboard_report"
-                formats={["csv", "excel", "pdf", "print", "email"]}
                 includeDateRange={false}
                 buttonStyle="default"
                 buttonText={`Export Report (${exportData.length} records)`}

@@ -7,7 +7,6 @@ import {
   Search,
   Filter,
   RefreshCw,
-  Download,
   ChevronDown,
   ChevronUp,
   Eye,
@@ -22,9 +21,11 @@ import {
   X
 } from 'lucide-react';
 import { useExpenseStore } from '../../stores/expenseStore';
+import { expenseAPI } from '../../services/expenseAPI';
 import { useAuthStore } from '../../stores/authStore';
 import ExpenseTable from '../../components/Expenses/ExpenseTable';
 import ExpenseSummaryCards from '../../components/Expenses/ExpenseSummaryCards';
+import ExportButtons from '../../components/Fees/ExportButtons';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
 
@@ -151,35 +152,22 @@ const Expenses = () => {
     setDeleteConfirm(null);
   };
 
-  const handleExport = () => {
-    if (expenses.length === 0) {
-      toast.error('No expenses to export');
-      return;
-    }
+  // Every expense that matches the filters, not only the page on screen
+  const loadExport = async () => {
+    const response = await expenseAPI.getExpenses({ ...filters, page: 1, limit: Math.max(1, pagination.results) });
+    return response.data.data || [];
+  };
 
-    const headers = ['Date', 'Expense #', 'Vendor', 'Description', 'Total', 'Status'];
-    const csvData = expenses.map(e => [
-      new Date(e.expenseDate).toLocaleDateString(),
-      e.expenseNumber,
-      e.vendor,
-      e.description,
-      e.totalAmount,
-      e.status
-    ]);
-
-    const csvContent = [headers, ...csvData]
-      .map(row => row.map(field => `"${field}"`).join(','))
-      .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `expenses_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
-
-    toast.success('Expenses exported successfully');
+  const exportConfig = {
+    title: 'Expenses Report',
+    columns: [
+      { header: 'Date', accessor: 'expenseDate', type: 'date' },
+      { header: 'Expense #', accessor: 'expenseNumber' },
+      { header: 'Vendor', accessor: 'vendor' },
+      { header: 'Description', accessor: 'description' },
+      { header: 'Total (KSh)', accessor: 'totalAmount', type: 'currency' },
+      { header: 'Status', accessor: 'status' }
+    ]
   };
 
   const handlePageChange = (newPage) => {
@@ -250,13 +238,11 @@ const Expenses = () => {
                 Refresh
               </button>
 
-              <button
-                onClick={handleExport}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-              >
-                <Download className="w-4 h-4 mr-2" />
-                Export
-              </button>
+              <ExportButtons
+                loadData={loadExport}
+                config={exportConfig}
+                filename="expenses"
+              />
 
               {!reportView && (
                 <button

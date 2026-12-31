@@ -7,7 +7,6 @@ import {
   Search,
   Filter,
   RefreshCw,
-  Download,
   ChevronDown,
   ChevronUp,
   Eye,
@@ -26,6 +25,7 @@ import { useDirectorStore } from '../../stores/directorStore';
 import { useAuthStore } from '../../stores/authStore';
 import DirectorTable from '../../components/Directors/DirectorTable';
 import DirectorSummaryCards from '../../components/Directors/DirectorSummaryCards';
+import ExportButtons from '../../components/Fees/ExportButtons';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
 
@@ -118,37 +118,27 @@ const Directors = () => {
     setDeleteConfirm(null);
   };
 
-  const handleExport = () => {
-    if (directors.length === 0) {
-      toast.error('No directors to export');
-      return;
-    }
+  const exportData = directors.map(d => ({
+    ...d,
+    role: d.role?.toUpperCase() || 'MEMBER',
+    totalInvested: d.totalInvested || 0,
+    totalRepaid: d.totalRepaid || 0,
+    outstandingBalance: d.outstandingBalance || 0,
+    status: d.isActive ? 'Active' : 'Inactive'
+  }));
 
-    const headers = ['Name', 'Email', 'Phone', 'Role', 'Total Invested', 'Total Repaid', 'Outstanding', 'Status'];
-    const csvData = directors.map(d => [
-      d.name,
-      d.email,
-      d.phone,
-      d.role?.toUpperCase() || 'MEMBER',
-      d.totalInvested || 0,
-      d.totalRepaid || 0,
-      d.outstandingBalance || 0,
-      d.isActive ? 'Active' : 'Inactive'
-    ]);
-
-    const csvContent = [headers, ...csvData]
-      .map(row => row.map(field => `"${field}"`).join(','))
-      .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `directors_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
-
-    toast.success('Directors exported successfully');
+  const exportConfig = {
+    title: 'Directors Report',
+    columns: [
+      { header: 'Name', accessor: 'name' },
+      { header: 'Email', accessor: 'email' },
+      { header: 'Phone', accessor: 'phone' },
+      { header: 'Role', accessor: 'role' },
+      { header: 'Total Invested (KSh)', accessor: 'totalInvested', type: 'currency' },
+      { header: 'Total Repaid (KSh)', accessor: 'totalRepaid', type: 'currency' },
+      { header: 'Outstanding (KSh)', accessor: 'outstandingBalance', type: 'currency' },
+      { header: 'Status', accessor: 'status' }
+    ]
   };
 
   // Check if user is admin
@@ -185,13 +175,11 @@ const Directors = () => {
                 Refresh
               </button>
 
-              <button
-                onClick={handleExport}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-              >
-                <Download className="w-4 h-4 mr-2" />
-                Export
-              </button>
+              <ExportButtons
+                data={exportData}
+                config={exportConfig}
+                filename="directors"
+              />
 
               <button
                 onClick={handleAddDirector}

@@ -1,6 +1,6 @@
 // src/pages/Students/Students.jsx - FIXED EXPORT DATA
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router";
 import {
   Users,
@@ -21,8 +21,10 @@ import { useStudentStore } from "../../stores/studentStore";
 import { useAuthStore } from "../../stores/authStore";
 import ExportButtons from "../../components/Fees/ExportButtons";
 import { studentExportConfig } from "../../utils/exportConfigs";
-import toast from "react-hot-toast";
+import { studentAPI } from "../../services/studentAPI";
 import { getAdmissionNumber, getJoinedOn, getTrainingStatus } from "../../utils/admissionNumber";
+
+const STATUS_LABELS = { active: 'Active', inactive: 'Inactive', suspended: 'Suspended', graduated: 'Graduated' };
 
 const Students = () => {
   const { user } = useAuthStore();
@@ -39,14 +41,7 @@ const Students = () => {
 
   const [localSearch, setLocalSearch] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState(null);
-  const [exportData, setExportData] = useState([]);
-  const [exportSummary, setExportSummary] = useState({
-    totalStudents: 0,
-    activeStudents: 0,
-    enrolledStudents: 0,
-    notEnrolledStudents: 0,
-    graduatedStudents: 0
-  });
+  const [stats, setStats] = useState(null);
 
   const navigate = useNavigate();
 
@@ -55,48 +50,45 @@ const Students = () => {
     fetchStudents();
   }, []);
 
-  // Prepare data for export
-  const prepareExportData = useCallback(() => {
-    if (students.length === 0) return;
-    
-    // Format students for export
-    const formattedStudents = students.map(student => {
-      return {
+  // Totals for every student, not only the page on screen
+  useEffect(() => {
+    let current = true;
+    studentAPI.getStudentStats()
+      .then(response => current && setStats(response.data.data))
+      .catch(() => {});
+    return () => { current = false; };
+  }, [students]);
+
+  // Every student that matches the search
+  const loadExport = async () => {
+    const response = await studentAPI.getStudents({ limit: Math.max(1, pagination.results), search: searchTerm });
+    const all = response.data.data || [];
+    const having = (test) => all.filter(test).length;
+
+    return {
+      data: all.map(student => ({
         studentName: student.user?.name || 'N/A',
         admissionNumber: getAdmissionNumber(student),
         email: student.user?.email || 'N/A',
         phone: student.phone || 'N/A',
         enrollmentStatus: getTrainingStatus(student),
         enrolledCourses: (student.admissionNumbers || []).filter(n => n.status === 'enrolled').length,
-        enrollmentDate: getJoinedOn(student) ? new Date(getJoinedOn(student)).toLocaleDateString() : 'N/A',
-        status: student.status || 'active',
+        enrollmentDate: getJoinedOn(student) || 'N/A',
+        status: STATUS_LABELS[student.status] || 'Active',
+        courses: (student.admissionNumbers || []).map(n => n.courseName).filter(Boolean).join(', ') || 'N/A',
         gender: student.gender || 'N/A',
-        dateOfBirth: student.dateOfBirth ? new Date(student.dateOfBirth).toLocaleDateString() : 'N/A'
-      };
-    });
-
-    setExportData(formattedStudents);
-
-    // Calculate summary statistics
-    const totalStudents = students.length;
-    const activeStudents = students.filter(s => s.status === 'active').length;
-    const graduatedStudents = students.filter(s => s.status === 'graduated').length;
-    
-    const enrolledStudents = students.filter(s => getTrainingStatus(s) === 'Enrolled').length;
-    const notEnrolledStudents = students.filter(s => getTrainingStatus(s) === 'Not Enrolled').length;
-
-    setExportSummary({
-      totalStudents,
-      activeStudents,
-      enrolledStudents,
-      notEnrolledStudents,
-      graduatedStudents
-    });
-  }, [students]);
-
-  useEffect(() => {
-    prepareExportData();
-  }, [prepareExportData]);
+        dateOfBirth: student.dateOfBirth || 'N/A',
+        graduationDate: student.graduationDate || 'N/A'
+      })),
+      summary: {
+        totalStudents: all.length,
+        activeStudents: having(s => s.status === 'active'),
+        enrolledStudents: having(s => getTrainingStatus(s) === 'Enrolled'),
+        graduatedStudents: having(s => s.status === 'graduated'),
+        inactiveStudents: having(s => s.status === 'inactive')
+      }
+    };
+  };
 
   // Handle search with debounce
   useEffect(() => {
@@ -139,18 +131,12 @@ const Students = () => {
     setDeleteConfirm(null);
   };
 
-  const handleExport = async (format, options) => {
-    toast.success(`Preparing ${format.toUpperCase()} export...`);
-    return { success: true };
-  };
-
-  // Calculate dashboard stats
   const dashboardStats = {
-    totalStudents: pagination.results || 0,
-    activeStudents: students.filter(s => s.status === 'active').length,
-    enrolledStudents: students.filter(s => getTrainingStatus(s) === 'Enrolled').length,
-    notEnrolledStudents: students.filter(s => getTrainingStatus(s) === 'Not Enrolled').length,
-    graduatedStudents: students.filter(s => s.status === 'graduated').length
+    totalStudents: stats?.total || 0,
+    activeStudents: stats?.byStatus?.active || 0,
+    enrolledStudents: stats?.enrolled || 0,
+    graduatedStudents: stats?.graduated || 0,
+    inactiveStudents: stats?.byStatus?.inactive || 0
   };
 
   return (
@@ -171,15 +157,13 @@ const Students = () => {
           <div className="mt-4 sm:mt-0 flex space-x-3">
             {/* Export Button - Only enable when data is ready */}
             <ExportButtons
-              data={exportData}
+              loadData={loadExport}
               config={studentExportConfig}
               filename="students_report"
-              formats={['csv', 'excel', 'pdf', 'print', 'email']}
               includeDateRange={false}
               buttonStyle="default"
               buttonText="Export Students"
-              customSummaryData={exportSummary}
-              loading={loading}
+              disabled={!pagination.results}
             />
 
             <button className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors shadow-sm">
@@ -201,7 +185,7 @@ const Students = () => {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-6 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 mb-8">
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
           <div className="flex items-center">
             <div className="p-2 bg-blue-100 rounded-lg">
@@ -246,20 +230,6 @@ const Students = () => {
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
           <div className="flex items-center">
-            <div className="p-2 bg-yellow-100 rounded-lg">
-              <UserX className="w-6 h-6 text-yellow-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">Not Enrolled</p>
-              <p className="text-2xl font-bold text-gray-900">
-                {dashboardStats.notEnrolledStudents}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-          <div className="flex items-center">
             <div className="p-2 bg-orange-100 rounded-lg">
               <Award className="w-6 h-6 text-orange-600" />
             </div>
@@ -267,6 +237,20 @@ const Students = () => {
               <p className="text-sm font-medium text-gray-600">Graduated</p>
               <p className="text-2xl font-bold text-gray-900">
                 {dashboardStats.graduatedStudents}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+          <div className="flex items-center">
+            <div className="p-2 bg-gray-100 rounded-lg">
+              <UserX className="w-6 h-6 text-gray-600" />
+            </div>
+            <div className="ml-4">
+              <p className="text-sm font-medium text-gray-600">Inactive</p>
+              <p className="text-2xl font-bold text-gray-900">
+                {dashboardStats.inactiveStudents}
               </p>
             </div>
           </div>

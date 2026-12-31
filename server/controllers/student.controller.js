@@ -370,13 +370,20 @@ export const updateStudent = async (req, res, next) => {
       changes.push(`Phone updated to: ${studentData.phone}`);
     }
 
+    // Graduated is kept in two places, so change both together
+    const noLongerGraduated = status && status !== 'graduated' && student.status === 'graduated';
+    const newCategory = studentCategory ||
+      (wasMarkedGraduated ? 'graduated' : noLongerGraduated ? 'current' : undefined);
+
     const updatedStudent = await Student.findByIdAndUpdate(
       req.params.id,
       { 
         ...studentData, 
         status, 
-        studentCategory,
-        graduationDate: graduationDate || student.graduationDate
+        studentCategory: newCategory,
+        graduationDate: noLongerGraduated
+          ? null
+          : graduationDate || student.graduationDate || (wasMarkedGraduated ? new Date() : null)
       },
       { new: true, runValidators: true }
     ).populate('user', 'name email role').populate('referredBy', 'referrerName');
@@ -609,9 +616,8 @@ export const getAvailableStudents = async (req, res, next) => {
     const enrolledStudentIds = enrollments.map(e => e.student);
 
     const query = {
-      _id: { $nin: enrolledStudentIds },
-      status: { $ne: 'graduated' },
-      studentCategory: { $ne: 'graduated' }
+      // A graduate can come back for another course
+      _id: { $nin: enrolledStudentIds }
     };
 
     if (search) {

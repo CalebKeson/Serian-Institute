@@ -3,7 +3,6 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import {
   FileText,
-  Download,
   Printer,
   RefreshCw,
   Calendar,
@@ -18,7 +17,8 @@ import {
 import { useFinancialStore } from '../../stores/financialStore';
 import { useAuthStore } from '../../stores/authStore';
 import PLStatement from '../../components/Reports/PLStatement';
-import { formatCurrency } from '../../utils/feeFormatter';
+import ExportButtons from '../../components/Fees/ExportButtons';
+import { formatCurrency, formatDate } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
 
 const ProfitLoss = () => {
@@ -81,31 +81,15 @@ const ProfitLoss = () => {
     setShowDatePicker(false);
   };
 
-  const handleExport = () => {
-    if (!profitLoss) return;
-
-    const headers = ['Period', 'Income', 'Expenses', 'Profit', 'Profit Margin (%)'];
-    const data = profitLoss.breakdown.map(period => [
-      period.period,
-      period.income,
-      period.expenses,
-      period.profit,
-      period.profitMargin.toFixed(2)
-    ]);
-
-    const csvContent = [headers, ...data]
-      .map(row => row.join(','))
-      .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `profit_loss_${dateRange.startDate}_to_${dateRange.endDate}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
-
-    toast.success('Report exported');
+  const exportConfig = {
+    title: 'Profit and Loss Report',
+    columns: [
+      { header: 'Period', accessor: 'period' },
+      { header: 'Income (KSh)', accessor: 'income', type: 'currency' },
+      { header: 'Expenses (KSh)', accessor: 'expenses', type: 'currency' },
+      { header: 'Profit (KSh)', accessor: 'profit', type: 'currency' },
+      { header: 'Profit Margin', accessor: 'profitMargin', type: 'percentage' }
+    ]
   };
 
   const handlePrint = () => {
@@ -175,13 +159,12 @@ const ProfitLoss = () => {
                 Print
               </button>
 
-              <button
-                onClick={handleExport}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-              >
-                <Download className="w-4 h-4 mr-2" />
-                Export
-              </button>
+              <ExportButtons
+                data={profitLoss?.breakdown || []}
+                config={exportConfig}
+                filename={`profit_loss_${dateRange.startDate}_to_${dateRange.endDate}`}
+                period={`${formatDate(dateRange.startDate)} to ${formatDate(dateRange.endDate)}`}
+              />
 
               <button
                 onClick={handleRefresh}

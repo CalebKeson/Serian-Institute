@@ -7,7 +7,6 @@ import {
   Search,
   Filter,
   RefreshCw,
-  Download,
   ChevronDown,
   ChevronUp,
   Eye,
@@ -30,6 +29,7 @@ import IncomeTable from '../../components/Income/IncomeTable';
 import IncomeSummaryCards from '../../components/Income/IncomeSummaryCards';
 import IncomeBySourceChart from '../../components/Income/IncomeBySourceChart';
 import IncomeTrendChart from '../../components/Income/IncomeTrendChart';
+import ExportButtons from '../../components/Fees/ExportButtons';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
 
@@ -181,46 +181,23 @@ const Income = () => {
   };
 
   // Everything that matches the search and filters, not only the page on screen
-  const handleExport = async () => {
-    let records;
-    try {
-      const response = await incomeAPI.getIncomeTransactions({ ...filters, page: 1, limit: Math.max(1, pagination.results) });
-      records = response.data.data || [];
-    } catch {
-      toast.error('Could not export the income');
-      return;
-    }
+  const loadExport = async () => {
+    const response = await incomeAPI.getIncomeTransactions({ ...filters, page: 1, limit: Math.max(1, pagination.results) });
+    return response.data.data || [];
+  };
 
-    if (records.length === 0) {
-      toast.error('No income to export');
-      return;
-    }
-
-    const headers = ['Date', 'Transaction #', 'Source', 'Amount', 'Status', 'Allocated', 'Reference', 'Description'];
-    const csvData = records.map(t => [
-      new Date(t.incomeDate).toLocaleDateString(),
-      t.transactionNumber,
-      t.sourceType?.toUpperCase() || 'Other',
-      t.amount,
-      t.status,
-      t.allocatedAmount || 0,
-      t.reference || 'N/A',
-      t.description || ''
-    ]);
-
-    const csvContent = [headers, ...csvData]
-      .map(row => row.map(field => `"${field}"`).join(','))
-      .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `income_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
-
-    toast.success('Income exported successfully');
+  const exportConfig = {
+    title: 'Income Report',
+    columns: [
+      { header: 'Date', accessor: 'incomeDate', type: 'date' },
+      { header: 'Transaction #', accessor: 'transactionNumber' },
+      { header: 'Source', accessor: 'sourceType' },
+      { header: 'Amount (KSh)', accessor: 'amount', type: 'currency' },
+      { header: 'Status', accessor: 'status' },
+      { header: 'Allocated (KSh)', accessor: 'allocatedAmount', type: 'currency' },
+      { header: 'Reference', accessor: 'reference' },
+      { header: 'Description', accessor: 'description' }
+    ]
   };
 
   const handlePageChange = (newPage) => {
@@ -311,13 +288,11 @@ const Income = () => {
                 Refresh
               </button>
 
-              <button
-                onClick={handleExport}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-              >
-                <Download className="w-4 h-4 mr-2" />
-                Export
-              </button>
+              <ExportButtons
+                loadData={loadExport}
+                config={exportConfig}
+                filename="income"
+              />
 
               <button
                 onClick={handleRecordIncome}

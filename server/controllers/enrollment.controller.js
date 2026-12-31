@@ -531,20 +531,9 @@ export const completeCourse = async (req, res, next) => {
 
     await enrollment.save({ session });
 
+    // Saving the enrollment graduates the student when it was their last course
     const student = await Student.findById(enrollment.student._id).session(session);
-    const allEnrollments = await Enrollment.find({ 
-      student: student._id,
-      status: { $in: ['enrolled', 'completed'] }
-    }).session(session);
-    
-    const allCompleted = allEnrollments.every(e => e.status === 'completed');
-    
-    if (allCompleted && student.status !== 'graduated') {
-      student.status = 'graduated';
-      student.studentCategory = 'graduated';
-      student.graduationDate = new Date();
-      await student.save({ session });
-    }
+    const allCompleted = student.status === 'graduated';
 
     await session.commitTransaction();
     session.endSession();

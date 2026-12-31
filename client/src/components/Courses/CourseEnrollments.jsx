@@ -7,7 +7,6 @@ import {
   UserPlus,
   UserMinus,
   UserX,
-  Download,
   Award,
   RefreshCw,
   AlertCircle,
@@ -20,6 +19,7 @@ import EnrollmentTable from '../../components/Enrollment/EnrollmentTable';
 import AddStudentModal from '../../components/Enrollment/AddStudentModal';
 import EndTrainingModal from '../../components/Enrollment/EndTrainingModal';
 import ChangeFeeModal from '../../components/Fees/ChangeFeeModal';
+import ExportButtons from '../../components/Fees/ExportButtons';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
 
@@ -170,34 +170,41 @@ const CourseEnrollments = () => {
     e.student?.user?.name, e.admissionNumber
   ].some(text => text?.toLowerCase().includes(typed)));
 
-  const handleExport = () => {
-    const headers = [
-      'Admission Number', 'Student Name', 'Email', 'Enrollment Date', 'Status', 'Date Completed/Terminated/Discontinued', 'Grade',
-      ...(canSeeFees ? ['Fee', 'Normal Fee', 'Reason for Different Fee', 'Paid', 'Balance', 'Owed When Terminated/Discontinued'] : [])
-    ];
-    const rows = shown.map(e => [
-      e.admissionNumber || 'Not assigned',
-      e.student?.user?.name || 'N/A',
-      e.student?.user?.email || 'N/A',
-      new Date(e.enrollmentDate).toLocaleDateString(),
-      VIEWS.find(v => v.id === getView(e))?.label || e.status,
-      e.completedDate || e.droppedDate ? new Date(e.completedDate || e.droppedDate).toLocaleDateString() : '',
-      e.grade || 'Not graded',
-      ...(canSeeFees
-        ? [e.fee?.price || 0, e.fee?.normalPrice ?? e.fee?.price ?? 0, e.fee?.feeReason || '', e.fee?.paid || 0, e.fee?.balance || 0, e.fee?.unpaidOnLeaving || 0]
-        : [])
-    ]);
-    const csv = [headers, ...rows]
-      .map(row => row.map(field => `"${String(field).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
+  const exportData = shown.map(e => ({
+    admissionNumber: e.admissionNumber || 'Not assigned',
+    studentName: e.student?.user?.name || 'N/A',
+    email: e.student?.user?.email || 'N/A',
+    enrollmentDate: e.enrollmentDate,
+    status: VIEWS.find(v => v.id === getView(e))?.label || e.status,
+    endDate: e.completedDate || e.droppedDate,
+    grade: e.grade || 'Not graded',
+    fee: e.fee?.price || 0,
+    normalFee: e.fee?.normalPrice ?? e.fee?.price ?? 0,
+    feeReason: e.fee?.feeReason,
+    paid: e.fee?.paid || 0,
+    balance: e.fee?.balance || 0,
+    unpaidOnLeaving: e.fee?.unpaidOnLeaving || 0
+  }));
 
-    const url = window.URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${currentCourse?.courseCode || 'course'}_enrollments.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
-    toast.success('Enrollments exported');
+  const exportConfig = {
+    title: `${currentCourse?.name || 'Course'} - Students`,
+    columns: [
+      { header: 'Admission Number', accessor: 'admissionNumber' },
+      { header: 'Student Name', accessor: 'studentName' },
+      { header: 'Email', accessor: 'email' },
+      { header: 'Enrollment Date', accessor: 'enrollmentDate', type: 'date' },
+      { header: 'Status', accessor: 'status' },
+      { header: 'Date Completed/Terminated/Discontinued', accessor: 'endDate', type: 'date' },
+      { header: 'Grade', accessor: 'grade' },
+      ...(canSeeFees ? [
+        { header: 'Fee (KSh)', accessor: 'fee', type: 'currency' },
+        { header: 'Normal Fee (KSh)', accessor: 'normalFee', type: 'currency' },
+        { header: 'Reason for Different Fee', accessor: 'feeReason' },
+        { header: 'Paid (KSh)', accessor: 'paid', type: 'currency' },
+        { header: 'Balance (KSh)', accessor: 'balance', type: 'currency' },
+        { header: 'Owed When Terminated/Discontinued (KSh)', accessor: 'unpaidOnLeaving', type: 'currency' }
+      ] : [])
+    ]
   };
 
   if (loaded && !currentCourse) {
@@ -259,10 +266,12 @@ const CourseEnrollments = () => {
               <RefreshCw className={`w-4 h-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
               Refresh
             </button>
-            <button onClick={handleExport} disabled={shown.length === 0} className={quietButton}>
-              <Download className="w-4 h-4 mr-2" />
-              Export
-            </button>
+            <ExportButtons
+              data={exportData}
+              config={exportConfig}
+              filename={`${currentCourse?.courseCode || 'course'}_enrollments`}
+              disabled={shown.length === 0}
+            />
             {loaded && canEnroll && addButton}
           </div>
         </div>
