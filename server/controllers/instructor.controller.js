@@ -168,7 +168,7 @@ export const createInstructor = async (req, res, next) => {
       await NotificationService.createNotification({
         recipientId: user._id,
         title: '🎉 Welcome to the Team!',
-        message: `Hello ${name}! Welcome to Serian Institute. Your instructor account has been successfully created on ${currentDate}. Your Employee ID is ${populatedInstructor.employeeId}. We're excited to have you on board! 🚀`,
+        message: `Hello ${name}! Welcome to Serian College. Your instructor account has been successfully created on ${currentDate}. Your Employee ID is ${populatedInstructor.employeeId}. We're excited to have you on board! 🚀`,
         type: 'system',
         actionUrl: '/dashboard'
       });

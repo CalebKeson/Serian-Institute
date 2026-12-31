@@ -814,7 +814,7 @@ export const sendOverdueReminder = async (req, res, next) => {
     const totalOutstanding = overdueCourses.reduce((sum, c) => sum + c.remainingBalance, 0);
     const courseList = overdueCourses.map(c => `${c.courseName}: KSh ${c.remainingBalance.toLocaleString()}`).join('\n');
 
-    const message = customMessage || `Dear ${student.user.name},\n\nThis is a friendly reminder that you have outstanding fee balances for the following courses:\n\n${courseList}\n\nTotal Outstanding: KSh ${totalOutstanding.toLocaleString()}\n\nPlease make your payment as soon as possible to avoid any disruptions.\n\nThank you for your prompt attention to this matter.\n\n- Finance Office, Serian Institute`;
+    const message = customMessage || `Dear ${student.user.name},\n\nThis is a friendly reminder that you have outstanding fee balances for the following courses:\n\n${courseList}\n\nTotal Outstanding: KSh ${totalOutstanding.toLocaleString()}\n\nPlease make your payment as soon as possible to avoid any disruptions.\n\nThank you for your prompt attention to this matter.\n\n- Finance Office, Serian College`;
 
     await NotificationService.createNotification({
       recipientId: student.user._id,

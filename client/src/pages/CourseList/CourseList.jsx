@@ -170,7 +170,7 @@ const CourseList = () => {
               <span className="text-sm text-gray-500">{entries[0].courseType?.name}</span>
             </header>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-sm table-fixed">
+              <table className="w-full min-w-[45rem] text-sm table-fixed">
                 <thead className="bg-gray-50 text-left text-gray-600">
                   <tr>
                     <th className="px-5 py-2 font-medium w-[28%]">Level or option</th>

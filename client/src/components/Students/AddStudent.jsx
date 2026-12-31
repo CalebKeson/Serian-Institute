@@ -219,7 +219,7 @@ const AddStudent = () => {
                   Add New Student
                 </h1>
                 <p className="mt-2 text-gray-600">
-                  Create a new student account for Serian Institute
+                  Create a new student account for Serian College
                 </p>
                 <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-lg">
                   <p className="text-sm text-blue-700 flex items-center">

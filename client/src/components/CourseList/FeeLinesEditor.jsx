@@ -57,7 +57,7 @@ const FeeLinesEditor = ({ terms, feeLines, onChange }) => {
   return (
     <div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-sm">
+        <table className="w-full min-w-[35rem] text-sm">
           <thead>
             <tr className="text-left text-gray-600">
               <th className="py-2 pr-2 font-medium">Fee</th>

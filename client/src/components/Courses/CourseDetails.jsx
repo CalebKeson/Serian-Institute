@@ -813,7 +813,7 @@ const CourseDetails = () => {
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-sm font-medium text-gray-600">Certification</p>
-                      <p className="text-lg font-bold text-gray-900 mt-2 truncate max-w-[150px]" title={currentCourse?.certification}>
+                      <p className="text-lg font-bold text-gray-900 mt-2 truncate max-w-[9.375rem]" title={currentCourse?.certification}>
                         {currentCourse?.certification}
                       </p>
                     </div>

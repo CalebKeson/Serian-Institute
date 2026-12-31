@@ -41,7 +41,7 @@ const eventSchema = new mongoose.Schema({
   location: {
     type: String,
     trim: true,
-    default: 'Serian Institute Campus'
+    default: 'Serian College Campus'
   },
   
   // Event Classification

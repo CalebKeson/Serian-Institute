@@ -505,7 +505,7 @@ const Profile = () => {
                           placeholder="Tell us a little about yourself..."
                         />
                       ) : (
-                        <div className="px-4 py-2.5 bg-gray-50 rounded-lg text-gray-700 min-h-[80px]">
+                        <div className="px-4 py-2.5 bg-gray-50 rounded-lg text-gray-700 min-h-[5rem]">
                           {formData.bio || 'No bio provided yet.'}
                         </div>
                       )}
@@ -543,7 +543,7 @@ const Profile = () => {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-gray-500">User ID</span>
-                        <span className="font-mono text-xs text-gray-600 truncate max-w-[120px]">
+                        <span className="font-mono text-xs text-gray-600 truncate max-w-[7.5rem]">
                           {user?._id?.slice(-8)}
                         </span>
                       </div>

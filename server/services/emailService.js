@@ -15,13 +15,13 @@ export const sendPasswordResetEmail = async (email, resetToken) => {
   const resetUrl = `${process.env.CLIENT_URL}/reset-password/${resetToken}`;
   
   const mailOptions = {
-    from: `"Serian Institute" <${process.env.EMAIL_USER}>`,
+    from: `"Serian College" <${process.env.EMAIL_USER}>`,
     to: email,
-    subject: 'Password Reset Request - Serian Institute',
+    subject: 'Password Reset Request - Serian College',
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
         <h2 style="color: #2563eb;">Password Reset Request</h2>
-        <p>You requested to reset your password for your Serian Institute account.</p>
+        <p>You requested to reset your password for your Serian College account.</p>
         <p>Click the button below to reset your password. This link will expire in <strong>5 minutes</strong>.</p>
         <div style="margin: 30px 0;">
           <a href="${resetUrl}" 
@@ -32,7 +32,7 @@ export const sendPasswordResetEmail = async (email, resetToken) => {
         </div>
         <p>If you didn't request this, please ignore this email.</p>
         <p style="color: #666; font-size: 12px; margin-top: 30px;">
-          This is an automated message from Serian Institute.
+          This is an automated message from Serian College.
         </p>
       </div>
     `
@@ -43,13 +43,13 @@ export const sendPasswordResetEmail = async (email, resetToken) => {
 
 export const sendPasswordResetConfirmation = async (email) => {
   const mailOptions = {
-    from: `"Serian Institute" <${process.env.EMAIL_USER}>`,
+    from: `"Serian College" <${process.env.EMAIL_USER}>`,
     to: email,
-    subject: 'Password Reset Successful - Serian Institute',
+    subject: 'Password Reset Successful - Serian College',
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
         <h2 style="color: #10b981;">Password Reset Successful</h2>
-        <p>Your Serian Institute password has been successfully reset.</p>
+        <p>Your Serian College password has been successfully reset.</p>
         <p>If you did not make this change, please contact our support team immediately.</p>
         <div style="margin: 30px 0; padding: 20px; background-color: #f3f4f6; border-radius: 8px;">
           <p style="margin: 0; color: #666;">
@@ -58,7 +58,7 @@ export const sendPasswordResetConfirmation = async (email) => {
           </p>
         </div>
         <p style="color: #666; font-size: 12px; margin-top: 30px;">
-          This is an automated security notification from Serian Institute.
+          This is an automated security notification from Serian College.
         </p>
       </div>
     `

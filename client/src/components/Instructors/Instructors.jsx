@@ -162,7 +162,7 @@ const Instructors = () => {
               Instructor Management
             </h1>
             <p className="mt-2 text-gray-600">
-              Manage all instructors at Serian Institute
+              Manage all instructors at Serian College
             </p>
           </div>
 

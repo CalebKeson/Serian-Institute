@@ -59,7 +59,7 @@ const ApprovalModal = ({ isOpen, onClose, onApprove, expense, loading }) => {
             </div>
             <div className="flex justify-between">
               <span className="text-sm text-gray-500">Description</span>
-              <span className="text-sm text-gray-900 truncate max-w-[200px]">{expense?.description}</span>
+              <span className="text-sm text-gray-900 truncate max-w-[12.5rem]">{expense?.description}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-sm text-gray-500">Date</span>

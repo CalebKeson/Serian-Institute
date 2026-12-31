@@ -53,13 +53,13 @@ const ForgotPassword = () => {
         <div className="absolute -top-20 -right-20 w-80 h-80 rounded-full bg-gradient-to-bl from-blue-400/30 via-blue-500/20 to-transparent blur-3xl"></div>
         
         {/* Large Circle Bottom Right */}
-        <div className="absolute -bottom-40 -right-40 w-[500px] h-[500px] rounded-full bg-gradient-to-tl from-purple-500/20 via-blue-400/20 to-transparent blur-3xl"></div>
+        <div className="absolute -bottom-40 -right-40 w-[31.25rem] h-[31.25rem] rounded-full bg-gradient-to-tl from-purple-500/20 via-blue-400/20 to-transparent blur-3xl"></div>
         
         {/* Small Circle Bottom Left */}
         <div className="absolute -bottom-20 -left-20 w-60 h-60 rounded-full bg-gradient-to-tr from-blue-500/20 via-purple-400/20 to-transparent blur-3xl"></div>
         
         {/* Center Subtle Glow */}
-        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full bg-gradient-to-r from-purple-300/10 via-blue-300/10 to-transparent blur-3xl"></div>
+        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[37.5rem] h-[37.5rem] rounded-full bg-gradient-to-r from-purple-300/10 via-blue-300/10 to-transparent blur-3xl"></div>
       </div>
 
       {/* Main Container */}
@@ -169,7 +169,7 @@ const ForgotPassword = () => {
 
         {/* Footer */}
         <p className="text-center text-[10px] text-gray-400 mt-4">
-          © 2026 Serian Institute. All rights reserved.
+          © 2026 Serian College. All rights reserved.
         </p>
       </div>
     </div>

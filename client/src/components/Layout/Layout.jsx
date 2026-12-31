@@ -75,8 +75,8 @@ const Layout = ({ children }) => {
             <Menu className="w-6 h-6" />
           </button>
           <Link to="/dashboard" className="flex items-center min-w-0 ml-1">
-            <span className="h-8 w-8 mr-2 flex-shrink-0 bg-gradient-to-r from-blue-600 to-indigo-700 rounded-lg flex items-center justify-center text-white font-bold text-xs">SI</span>
-            <span className="font-semibold text-gray-900 truncate">Serian Institute</span>
+            <span className="h-8 w-8 mr-2 flex-shrink-0 bg-gradient-to-r from-blue-600 to-indigo-700 rounded-lg flex items-center justify-center text-white font-bold text-xs">SC</span>
+            <span className="font-semibold text-gray-900 truncate">Serian College</span>
           </Link>
           <Link
             to="/notifications"

@@ -135,7 +135,7 @@ const Settings = () => {
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900">Settings</h1>
           <p className="text-gray-600 mt-2">
-            Customize your Serian Institute experience and preferences
+            Customize your Serian College experience and preferences
           </p>
         </div>
 
@@ -396,7 +396,7 @@ const Settings = () => {
                           <div className="space-y-2">
                             {[
                               { id: 'public', label: 'Public', description: 'Anyone can see your profile' },
-                              { id: 'institution', label: 'Institution Only', description: 'Only Serian Institute members can see your profile' },
+                              { id: 'institution', label: 'Institution Only', description: 'Only Serian College members can see your profile' },
                               { id: 'private', label: 'Private', description: 'Only you can see your profile' }
                             ].map((option) => (
                               <label

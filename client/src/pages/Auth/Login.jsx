@@ -196,8 +196,8 @@ const Login = () => {
         justify-center
         px-3
         sm:px-4
-        pt-[116px]
-        md:pt-[132px]
+        pt-[7.25rem]
+        md:pt-[8.25rem]
         pb-4
         md:pb-6
       "
@@ -223,8 +223,8 @@ const Login = () => {
           md:flex-row
           border
           border-white/60
-          max-h-[calc(100dvh-132px)]
-          md:max-h-[calc(100dvh-152px)]
+          max-h-[calc(100dvh-8.25rem)]
+          md:max-h-[calc(100dvh-9.5rem)]
         "
       >
         {/* ===================================================
@@ -308,7 +308,7 @@ const Login = () => {
             >
               <Sparkles className="w-4 h-4 mb-2 text-amber-300" />
 
-              <p className="text-sm lg:text-[15px] font-semibold leading-snug max-w-[280px]">
+              <p className="text-sm lg:text-[0.9375rem] font-semibold leading-snug max-w-[17.5rem]">
                 "Education is the most powerful weapon which
                 you can use to change the world."
               </p>

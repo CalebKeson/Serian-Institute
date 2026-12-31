@@ -35,7 +35,7 @@ const Trend = () => (
       </div>
     </Section>
     <Section>
-      <Donut className="h-44 w-44 border-[28px]" />
+      <Donut className="h-44 w-44 border-[1.75rem]" />
     </Section>
   </div>
 );
@@ -77,7 +77,7 @@ const FeeReportSkeleton = ({ type }) => (
       {type === 'comparison' && <Bars />}
       {type === 'method' && (
         <Section>
-          <Donut className="h-44 w-44 border-[28px]" />
+          <Donut className="h-44 w-44 border-[1.75rem]" />
         </Section>
       )}
       {['collection', 'outstanding', 'comparison'].includes(type) && <Table />}

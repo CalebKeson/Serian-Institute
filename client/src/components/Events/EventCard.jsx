@@ -57,7 +57,7 @@ const EventCard = ({ event, onClick, isAdmin = false }) => {
       {/* Location */}
       <div className="flex items-center text-sm text-gray-600">
         <MapPin className="w-4 h-4 mr-2 flex-shrink-0" />
-        <span className="truncate">{event.location || 'Serian Institute'}</span>
+        <span className="truncate">{event.location || 'Serian College'}</span>
       </div>
       
       {/* Warning badges */}

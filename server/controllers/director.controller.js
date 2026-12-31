@@ -303,7 +303,7 @@ export const recordDirectorInvestment = async (req, res, next) => {
       // Notify all admins
       await NotificationService.createForRole('admin', {
         title: '💰 Director Investment Recorded',
-        message: `${director.name} invested ${formattedAmount} in the institute. Investment type: ${investmentType || 'equity'}`,
+        message: `${director.name} invested ${formattedAmount} in the college. Investment type: ${investmentType || 'equity'}`,
         type: 'payment',
         actionUrl: `/directors/${director._id}`
       });

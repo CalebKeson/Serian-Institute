@@ -165,8 +165,8 @@ const IncomeBySourceChart = ({ data = [], onSourceClick, height = 300 }) => {
               data={chartData}
               cx="50%"
               cy="50%"
-              innerRadius={chartType === 'donut' ? 60 : 0}
-              outerRadius={90}
+              innerRadius={chartType === 'donut' ? '39%' : 0}
+              outerRadius="58%"
               dataKey="value"
               onMouseEnter={handlePieEnter}
               onClick={handlePieClick}

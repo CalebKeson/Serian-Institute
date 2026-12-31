@@ -167,7 +167,7 @@ const StudentTable = ({
                         <div className="text-sm font-semibold text-gray-900">
                           {student.user?.name || 'Unknown'}
                         </div>
-                        <div className="text-xs text-gray-500 truncate max-w-[150px]">
+                        <div className="text-xs text-gray-500 truncate max-w-[9.375rem]">
                           {student.user?.email || 'No email'}
                         </div>
                       </div>
@@ -314,7 +314,7 @@ const StudentTable = ({
                   {/* Email */}
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-gray-500">Email:</span>
-                    <span className="text-sm text-gray-700 truncate max-w-[180px]">
+                    <span className="text-sm text-gray-700 truncate max-w-[11.25rem]">
                       {student.user?.email || 'N/A'}
                     </span>
                   </div>

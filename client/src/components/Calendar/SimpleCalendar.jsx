@@ -152,7 +152,7 @@ const SimpleCalendar = ({ events, onDateClick }) => {
               key={index}
               onClick={() => onDateClick && onDateClick(day.date)}
               className={`
-                min-h-[60px] p-1 border-r border-b border-gray-100
+                min-h-[3.75rem] p-1 border-r border-b border-gray-100
                 ${!day.isCurrentMonth ? 'bg-gray-50' : 'bg-white'}
                 ${isTodayDate ? 'ring-1 ring-blue-500 ring-inset' : ''}
                 hover:bg-blue-50 transition-colors cursor-pointer
