@@ -19,6 +19,7 @@ import { useCourseStore } from '../../stores/courseStore';
 import { useInstructorStore } from '../../stores/instructorStore';
 import api from '../../services/api';
 import { getSections, findActiveHref } from './navigation';
+import ThemeSwitch from './ThemeSwitch';
 
 const CLOSED_GROUPS_KEY = 'sidebar-closed-groups';
 
@@ -191,6 +192,10 @@ const UserPanel = ({ iconsOnly, onLinkClick }) => {
         </span>
         {!iconsOnly && <span className="ml-3">Notifications</span>}
       </Link>
+      <ThemeSwitch
+        iconOnly={iconsOnly}
+        className={`w-full mb-1 rounded-lg text-sm font-medium text-gray-400 hover:text-white hover:bg-white/10 transition-colors ${iconsOnly ? 'justify-center h-10' : 'px-3 py-2'}`}
+      />
 
       <div className="relative" ref={panelRef}>
         <button

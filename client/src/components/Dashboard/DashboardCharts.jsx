@@ -9,28 +9,25 @@ import {
 } from 'recharts';
 import { formatCompact, formatCurrency } from '../../utils/feeFormatter';
 import { fillMonths, foldRest, getMonthLabel } from '../../utils/dashboardUtils';
+import { AXIS, BLUE, GREEN, GRID, HOVER, METHOD_COLORS, ORANGE, SURFACE, TICK, VIOLET } from '../../utils/chartColors';
 import { Empty } from './Panel';
 
-const BLUE = '#2563eb';
-const VIOLET = '#7c3aed';
-const TICK = { fontSize: 12, fill: '#4b5563' };
-const AXIS = { stroke: '#d1d5db' };
 const COURSES_SHOWN = 6;
 
 const OUTCOMES = [
   ['completed', 'Completed', BLUE],
-  ['discontinued', 'Discontinued', '#ea580c'],
-  ['attending', 'Attending now', '#059669'],
+  ['discontinued', 'Discontinued', ORANGE],
+  ['attending', 'Attending now', GREEN],
   ['terminated', 'Terminated', VIOLET]
 ];
 
 const METHODS = {
-  mpesa: ['M-Pesa', '#257de0'],
-  cooperative_bank: ['Co-operative Bank', '#f47230'],
-  family_bank: ['Family Bank', '#00b894'],
-  cash: ['Cash', '#f2a600'],
-  bank_transfer: ['Bank transfer', '#ee7fac'],
-  other: ['Other', '#008a17']
+  mpesa: ['M-Pesa', METHOD_COLORS.mpesa],
+  cooperative_bank: ['Co-operative Bank', METHOD_COLORS.cooperative_bank],
+  family_bank: ['Family Bank', METHOD_COLORS.family_bank],
+  cash: ['Cash', METHOD_COLORS.cash],
+  bank_transfer: ['Bank transfer', METHOD_COLORS.bank_transfer],
+  other: ['Other', METHOD_COLORS.other]
 };
 
 const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
@@ -70,7 +67,7 @@ export const MoneyChart = ({ data }) => {
               <stop offset="100%" stopColor={BLUE} stopOpacity={0.02} />
             </linearGradient>
           </defs>
-          <CartesianGrid vertical={false} stroke="#e5e7eb" />
+          <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={AXIS} minTickGap={12} />
           <YAxis tickFormatter={formatCompact} tick={TICK} tickLine={false} axisLine={false} width={44} />
           <Tooltip content={
@@ -78,7 +75,7 @@ export const MoneyChart = ({ data }) => {
           } />
           <Area
             type="linear" dataKey="total" isAnimationActive={false} stroke={BLUE} strokeWidth={2.5} fill="url(#dashboardMoney)"
-            dot={{ r: 3, fill: BLUE, strokeWidth: 0 }} activeDot={{ r: 6, stroke: '#fff', strokeWidth: 2 }}
+            dot={{ r: 3, fill: BLUE, strokeWidth: 0 }} activeDot={{ r: 6, stroke: SURFACE, strokeWidth: 2 }}
           />
         </AreaChart>
       </ResponsiveContainer>
@@ -119,7 +116,7 @@ export const MethodRing = ({ data }) => {
           <PieChart>
             <Pie
               data={data.byMethod} dataKey="total" nameKey="method" isAnimationActive={false} innerRadius="70%" outerRadius="100%"
-              startAngle={90} endAngle={-270} stroke="#fff" strokeWidth={data.byMethod.length > 1 ? 2 : 0}
+              startAngle={90} endAngle={-270} stroke={SURFACE} strokeWidth={data.byMethod.length > 1 ? 2 : 0}
             >
               {data.byMethod.map(row => <Cell key={row.method} fill={getMethod(row)[1]} />)}
             </Pie>
@@ -153,13 +150,13 @@ export const EnquiryLine = ({ data }) => {
     <div className="h-60">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={months} margin={{ top: 8, right: 24, left: 0, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke="#e5e7eb" />
+          <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={AXIS} minTickGap={8} />
           <YAxis allowDecimals={false} tick={TICK} tickLine={false} axisLine={false} width={28} />
           <Tooltip content={<Tip title={longMonth} getLines={row => [['Enquiries', row.count, VIOLET]]} />} />
           <Line
             type="linear" dataKey="count" isAnimationActive={false} stroke={VIOLET} strokeWidth={2.5}
-            dot={{ r: 4, fill: '#fff', stroke: VIOLET, strokeWidth: 2 }} activeDot={{ r: 6, fill: VIOLET, stroke: '#fff', strokeWidth: 2 }}
+            dot={{ r: 4, fill: SURFACE, stroke: VIOLET, strokeWidth: 2 }} activeDot={{ r: 6, fill: VIOLET, stroke: SURFACE, strokeWidth: 2 }}
           />
         </LineChart>
       </ResponsiveContainer>
@@ -193,10 +190,10 @@ export const IntakeColumns = ({ data }) => {
       <div className="relative flex-1 min-h-60">
         <ResponsiveContainer width="100%" height="100%" className="absolute! inset-0">
           <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid vertical={false} stroke="#e5e7eb" />
+            <CartesianGrid vertical={false} stroke={GRID} />
             <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={AXIS} minTickGap={6} />
             <YAxis allowDecimals={false} tick={TICK} tickLine={false} axisLine={false} width={28} />
-            <Tooltip cursor={{ fill: '#f3f4f6' }} content={
+            <Tooltip cursor={{ fill: HOVER }} content={
               <Tip
                 title={row => `${longMonth(row)} intake`}
                 getLines={row => [

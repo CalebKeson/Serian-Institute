@@ -8,6 +8,7 @@ import { paymentAPI } from '../../services/paymentAPI';
 import { formatCurrency, getOwedByStatus } from '../../utils/feeFormatter';
 import { getPaymentAdmissionNumber } from '../../utils/admissionNumber';
 import { feesDashboardExportConfig } from '../../utils/exportConfigs';
+import { BLUE, GREEN, GREY, ORANGE, VIOLET } from '../../utils/chartColors';
 import { PAGE, SELECT } from '../../utils/feesStyles';
 import { useSection } from '../../utils/useSection';
 import { MethodRing, MoneyChart } from '../Dashboard/DashboardCharts';
@@ -22,11 +23,11 @@ const RECENT = 5;
 
 // Told apart by colour-blind readers too
 const STANDINGS = [
-  ['Cleared', ['paid', 'overpaid'], '#2563eb'],
-  ['Balance', ['partial'], '#ea580c'],
-  ['Not paid', ['unpaid'], '#059669'],
-  ['Terminated', ['terminated'], '#7c3aed'],
-  ['Discontinued', ['discontinued'], '#6b7280']
+  ['Cleared', ['paid', 'overpaid'], BLUE],
+  ['Balance', ['partial'], ORANGE],
+  ['Not paid', ['unpaid'], GREEN],
+  ['Terminated', ['terminated'], VIOLET],
+  ['Discontinued', ['discontinued'], GREY]
 ];
 
 const getDates = (year) => (year === 'all' ? {} : { startDate: `${year}-01-01`, endDate: `${year}-12-31T23:59:59.999Z` });

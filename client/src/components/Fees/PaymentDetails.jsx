@@ -49,7 +49,7 @@ const PaymentDetails = ({ payment, onClose }) => {
             <p className="mt-1 text-3xl font-bold">{formatCurrency(payment.amount)}</p>
             {payment.splitGroup && <p className="mt-1 text-sm text-blue-50">One share of a split payment</p>}
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className={`${ICON_BUTTON} !text-white hover:!bg-white/20`}>
+          <button type="button" onClick={onClose} aria-label="Close" className={`${ICON_BUTTON} !text-white hover:!bg-[#fff]/20`}>
             <X className="w-5 h-5" />
           </button>
         </div>

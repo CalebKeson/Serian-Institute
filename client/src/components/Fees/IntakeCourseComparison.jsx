@@ -5,13 +5,13 @@ import React, { useState } from 'react';
 import {
   Bar, BarChart, CartesianGrid, LabelList, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
+import { AXIS, BLUE, GRID, HOVER, ORANGE, STRONG, TICK } from '../../utils/chartColors';
 import { formatCompact, formatCurrency } from '../../utils/feeFormatter';
 import { compareCourses, compareIntakes } from '../../utils/feeReportUtils';
 
 // Told apart by colour-blind readers too
-const COLLECTED = '#2563eb';
-const OWED = '#ea580c';
-const TEXT = '#4b5563';
+const COLLECTED = BLUE;
+const OWED = ORANGE;
 const ROWS_SHOWN = 10;
 
 // With more intakes than fit, start at the latest
@@ -74,14 +74,14 @@ const IntakeChart = ({ data }) => (
       <div className="h-72" style={{ minWidth: data.length * 58 + 60 }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 24, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid vertical={false} stroke="#e5e7eb" />
-            <XAxis dataKey="intake" interval={0} tick={{ fontSize: 12, fill: TEXT }} tickLine={false} axisLine={{ stroke: '#d1d5db' }}
+            <CartesianGrid vertical={false} stroke={GRID} />
+            <XAxis dataKey="intake" interval={0} tick={TICK} tickLine={false} axisLine={AXIS}
               tickFormatter={label => label.replace(/^(\w{3})\w*/, '$1')} />
-            <YAxis tickFormatter={formatCompact} tick={{ fontSize: 12, fill: TEXT }} tickLine={false} axisLine={false} width={48} />
-            <Tooltip cursor={{ fill: '#f3f4f6' }} content={<FiguresTooltip name="intake" />} />
+            <YAxis tickFormatter={formatCompact} tick={TICK} tickLine={false} axisLine={false} width={48} />
+            <Tooltip cursor={{ fill: HOVER }} content={<FiguresTooltip name="intake" />} />
             <Bar dataKey="collected" name="Collected" stackId="fees" isAnimationActive={false} fill={COLLECTED} barSize={24} shape={CollectedBar} />
             <Bar dataKey="owed" name="Still owed" stackId="fees" isAnimationActive={false} fill={OWED} barSize={24} shape={OwedBar}>
-              <LabelList dataKey="expected" position="top" formatter={formatCompact} fill="#111827" fontSize={12} />
+              <LabelList dataKey="expected" position="top" formatter={formatCompact} fill={STRONG} fontSize={12} />
             </Bar>
           </BarChart>
         </ResponsiveContainer>
@@ -95,13 +95,13 @@ const CourseChart = ({ data }) => (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} layout="vertical" margin={{ top: 0, right: 84, left: 0, bottom: 0 }}>
         <XAxis type="number" hide />
-        <YAxis type="category" dataKey="course" width={130} interval={0} tick={{ fontSize: 12, fill: TEXT }} tickLine={false} axisLine={{ stroke: '#d1d5db' }} />
+        <YAxis type="category" dataKey="course" width={130} interval={0} tick={TICK} tickLine={false} axisLine={AXIS} />
         <Tooltip
-          cursor={{ fill: '#f3f4f6' }}
+          cursor={{ fill: HOVER }}
           content={<FiguresTooltip name="course" totalCollected={data.reduce((sum, row) => sum + row.collected, 0)} />}
         />
         <Bar dataKey="collected" name="Collected" isAnimationActive={false} fill={COLLECTED} barSize={20} radius={[0, 4, 4, 0]}>
-          <LabelList dataKey="collected" position="right" formatter={formatCurrency} fill="#111827" fontSize={12} />
+          <LabelList dataKey="collected" position="right" formatter={formatCurrency} fill={STRONG} fontSize={12} />
         </Bar>
       </BarChart>
     </ResponsiveContainer>
