@@ -1,386 +1,92 @@
-// src/components/Students/StudentTable.jsx - COMPLETE RESPONSIVE REDESIGN
+// src/components/Students/StudentTable.jsx
+// The students on one page of the list: a table, or on a phone one box for each.
 
-import React, { useState, useEffect } from 'react';
-import { 
-  Users, 
-  Edit, 
-  Eye, 
-  Trash2, 
-  Phone, 
-  Mail,
-  Calendar,
-  BadgeCheck,
-  XCircle,
-  GraduationCap,
-  AlertCircle,
-  Hash,
-  CheckCircle,
-  ChevronDown,
-  ChevronUp,
-  MoreVertical
-} from 'lucide-react';
-import { getAdmissionNumber, getJoinedOn, getTrainingStatus } from '../../utils/admissionNumber';
+import React from 'react';
+import { Link } from 'react-router';
+import { Edit, Eye, Trash2 } from 'lucide-react';
+import { getAdmissionNumber, getJoinedOn, getTrainingStatus, NOT_ENROLLED } from '../../utils/admissionNumber';
+import { ICON_BUTTON, TABLE, TD, TH } from '../../utils/feesStyles';
+import { formatDay } from '../../utils/formatDay';
+import { getStudentStatus, getTrainingBadge } from '../../utils/statusBadges';
+import { Badge } from '../Common/PageKit';
+import { Person } from '../Fees/FeesKit';
 
-const StudentTable = ({ 
-  students, 
-  loading, 
-  onView, 
-  onEdit, 
-  onDelete,
-  currentUser 
-}) => {
-  const [expandedRows, setExpandedRows] = useState({});
-  const [isMobile, setIsMobile] = useState(false);
-
-  // Check if mobile view
-  useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
-  }, []);
-
-  const getStatusBadge = (status) => {
-    const statusConfig = {
-      active: { color: 'bg-green-100 text-green-800', icon: BadgeCheck, label: 'Active' },
-      inactive: { color: 'bg-gray-100 text-gray-800', icon: XCircle, label: 'Inactive' },
-      suspended: { color: 'bg-red-100 text-red-800', icon: XCircle, label: 'Suspended' },
-      graduated: { color: 'bg-purple-100 text-purple-800', icon: GraduationCap, label: 'Graduated' }
-    };
-    
-    const config = statusConfig[status] || statusConfig.inactive;
-    const IconComponent = config.icon;
-    
-    return (
-      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${config.color}`}>
-        <IconComponent className="w-3 h-3 mr-1" />
-        {config.label}
-      </span>
-    );
-  };
-
-  const getEnrollmentStatusBadge = (student) => {
-    const label = getTrainingStatus(student);
-    const [color, Icon] = {
-      Enrolled: ['bg-green-100 text-green-800', GraduationCap],
-      Completed: ['bg-blue-100 text-blue-800', CheckCircle],
-      Terminated: ['bg-red-100 text-red-800', XCircle],
-      Discontinued: ['bg-orange-100 text-orange-800', XCircle]
-    }[label] || ['bg-gray-100 text-gray-600', AlertCircle];
-
-    return (
-      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${color}`}>
-        <Icon className="w-3 h-3 mr-1" />
-        {label}
-      </span>
-    );
-  };
-
-  const formatDate = (dateString) => {
-    if (!dateString) return 'N/A';
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric'
-    });
-  };
-
-  const toggleRowExpand = (studentId) => {
-    setExpandedRows(prev => ({
-      ...prev,
-      [studentId]: !prev[studentId]
-    }));
-  };
-
-  if (loading) {
-    return (
-      <div className="animate-pulse">
-        {[...Array(5)].map((_, i) => (
-          <div key={i} className="flex items-center space-x-4 p-4 border-b border-gray-200">
-            <div className="rounded-full bg-gray-200 h-10 w-10"></div>
-            <div className="flex-1 space-y-2">
-              <div className="h-4 bg-gray-200 rounded w-1/4"></div>
-              <div className="h-3 bg-gray-200 rounded w-1/2"></div>
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  if (students.length === 0) {
-    return (
-      <div className="text-center py-12">
-        <Users className="mx-auto h-12 w-12 text-gray-400" />
-        <h3 className="mt-2 text-sm font-medium text-gray-900">No students found</h3>
-        <p className="mt-1 text-sm text-gray-500">Get started by creating a new student.</p>
-      </div>
-    );
-  }
-
-  // Desktop View - Full Table with horizontal scroll
+const Actions = ({ student, isAdmin, onDelete }) => {
+  const name = student.user?.name;
+  const isEnrolled = student.admissionNumbers?.length > 0;
+  const deleteNote = isEnrolled ? 'A student who has been on a course cannot be deleted' : 'Delete';
   return (
-    <div className="w-full overflow-x-auto">
-      {/* Desktop Table - Hidden on mobile */}
-      <div className="hidden md:block">
-        <table className="min-w-full divide-y divide-gray-200">
-          <thead className="bg-gradient-to-r from-blue-50 to-indigo-50">
-            <tr>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-blue-900 uppercase tracking-wider">
-                Student
-              </th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-blue-900 uppercase tracking-wider">
-                Contact
-              </th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-blue-900 uppercase tracking-wider">
-                Enrollment Date
-              </th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-blue-900 uppercase tracking-wider">
-                Admission Number(s)
-              </th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-blue-900 uppercase tracking-wider">
-                Enrollment Status
-              </th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-blue-900 uppercase tracking-wider">
-                Status
-              </th>
-              <th scope="col" className="px-4 py-3 text-right text-xs font-semibold text-blue-900 uppercase tracking-wider">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="bg-white divide-y divide-gray-200">
-            {students.map((student) => {
-              return (
-                <tr key={student._id} className="hover:bg-gray-50 transition-colors">
-                  {/* Student Name & Avatar */}
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <div className="flex items-center">
-                      <div className="h-9 w-9 flex-shrink-0 bg-gradient-to-r from-blue-600 to-indigo-700 rounded-full flex items-center justify-center shadow-sm">
-                        <span className="text-white font-medium text-sm">
-                          {student.user?.name?.charAt(0).toUpperCase() || '?'}
-                        </span>
-                      </div>
-                      <div className="ml-3">
-                        <div className="text-sm font-semibold text-gray-900">
-                          {student.user?.name || 'Unknown'}
-                        </div>
-                        <div className="text-xs text-gray-500 truncate max-w-[9.375rem]">
-                          {student.user?.email || 'No email'}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-
-
-                  {/* Contact Info */}
-                  <td className="px-4 py-3">
-                    <div className="text-sm text-gray-600 flex items-center">
-                      <Phone className="w-3.5 h-3.5 mr-1.5 text-gray-400" />
-                      {student.phone || 'No phone'}
-                    </div>
-                  </td>
-
-                  {/* Enrollment Date */}
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <div className="flex items-center text-sm text-gray-600">
-                      <Calendar className="w-3.5 h-3.5 mr-1.5 text-gray-400" />
-                      {formatDate(getJoinedOn(student))}
-                    </div>
-                  </td>
-
-                  {/* Admission Numbers */}
-                  <td className="px-4 py-3">
-                    {student.admissionNumbers?.length > 0 ? (
-                      <div className="flex flex-col items-start gap-1">
-                        {student.admissionNumbers.map(({ admissionNumber }) => (
-                          <code key={admissionNumber} className="text-xs font-mono font-medium text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded whitespace-nowrap">
-                            {admissionNumber}
-                          </code>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-xs text-gray-500">Not enrolled yet</span>
-                    )}
-                  </td>
-
-                  {/* Enrollment Status */}
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    {getEnrollmentStatusBadge(student)}
-                  </td>
-
-                  {/* Status */}
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    {getStatusBadge(student.status)}
-                  </td>
-
-                  {/* Actions */}
-                  <td className="px-4 py-3 whitespace-nowrap text-right">
-                    <div className="flex items-center justify-end space-x-1">
-                      <button
-                        onClick={() => onView(student)}
-                        className="p-1.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg transition-colors"
-                        title="View Student"
-                      >
-                        <Eye className="w-4 h-4" />
-                      </button>
-                      
-                      {currentUser?.role === 'admin' && (
-                        <>
-                          <button
-                            onClick={() => onEdit(student)}
-                            className="p-1.5 text-purple-600 hover:text-purple-800 hover:bg-purple-50 rounded-lg transition-colors"
-                            title="Edit Student"
-                          >
-                            <Edit className="w-4 h-4" />
-                          </button>
-                          
-                          {!student.admissionNumbers?.length ? (
-                            <button
-                              onClick={() => onDelete(student)}
-                              className="p-1.5 text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg transition-colors"
-                              title="Delete Student"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          ) : (
-                            <button
-                              disabled
-                              className="p-1.5 text-gray-300 cursor-not-allowed rounded-lg"
-                              title="Cannot delete student with enrollments"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Mobile View - Card Layout */}
-      <div className="md:hidden space-y-3">
-        {students.map((student) => {
-          const isExpanded = expandedRows[student._id];
-
-          return (
-            <div key={student._id} className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
-              {/* Card Header */}
-              <div 
-                className="p-4 flex items-center justify-between cursor-pointer hover:bg-gray-50 transition-colors"
-                onClick={() => toggleRowExpand(student._id)}
-              >
-                <div className="flex items-center space-x-3">
-                  <div className="h-10 w-10 flex-shrink-0 bg-gradient-to-r from-blue-600 to-indigo-700 rounded-full flex items-center justify-center shadow-sm">
-                    <span className="text-white font-medium text-sm">
-                      {student.user?.name?.charAt(0).toUpperCase() || '?'}
-                    </span>
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-gray-900">
-                      {student.user?.name || 'Unknown'}
-                    </div>
-                    <div className="text-xs text-gray-500">
-                      {getAdmissionNumber(student)}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center space-x-2">
-                  {getEnrollmentStatusBadge(student)}
-                  {isExpanded ? (
-                    <ChevronUp className="w-4 h-4 text-gray-400" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-gray-400" />
-                  )}
-                </div>
-              </div>
-
-              {/* Card Body - Expanded Details */}
-              {isExpanded && (
-                <div className="px-4 pb-4 pt-1 border-t border-gray-100 space-y-3">
-                  {/* Contact */}
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-gray-500">Phone:</span>
-                    <span className="text-sm text-gray-700">{student.phone || 'N/A'}</span>
-                  </div>
-                  
-                  {/* Email */}
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-gray-500">Email:</span>
-                    <span className="text-sm text-gray-700 truncate max-w-[11.25rem]">
-                      {student.user?.email || 'N/A'}
-                    </span>
-                  </div>
-                  
-                  {/* Enrollment Date */}
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-gray-500">Enrolled:</span>
-                    <span className="text-sm text-gray-700">{formatDate(getJoinedOn(student))}</span>
-                  </div>
-                  
-                  
-                  {/* Status */}
-                  <div className="flex items-center justify-between pt-2 border-t border-gray-100">
-                    <span className="text-xs text-gray-500">Student Status:</span>
-                    {getStatusBadge(student.status)}
-                  </div>
-                  
-                  {/* Actions */}
-                  <div className="flex items-center justify-end space-x-2 pt-2">
-                    <button
-                      onClick={() => onView(student)}
-                      className="flex-1 px-3 py-2 text-sm font-medium text-blue-700 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors flex items-center justify-center"
-                    >
-                      <Eye className="w-4 h-4 mr-1" />
-                      View
-                    </button>
-                    
-                    {currentUser?.role === 'admin' && (
-                      <>
-                        <button
-                          onClick={() => onEdit(student)}
-                          className="flex-1 px-3 py-2 text-sm font-medium text-purple-700 bg-purple-50 rounded-lg hover:bg-purple-100 transition-colors flex items-center justify-center"
-                        >
-                          <Edit className="w-4 h-4 mr-1" />
-                          Edit
-                        </button>
-                        
-                        {!student.admissionNumbers?.length ? (
-                          <button
-                            onClick={() => onDelete(student)}
-                            className="flex-1 px-3 py-2 text-sm font-medium text-red-700 bg-red-50 rounded-lg hover:bg-red-100 transition-colors flex items-center justify-center"
-                          >
-                            <Trash2 className="w-4 h-4 mr-1" />
-                            Delete
-                          </button>
-                        ) : (
-                          <button
-                            disabled
-                            className="flex-1 px-3 py-2 text-sm font-medium text-gray-400 bg-gray-100 rounded-lg cursor-not-allowed flex items-center justify-center"
-                            title="Cannot delete student with enrollments"
-                          >
-                            <Trash2 className="w-4 h-4 mr-1" />
-                            Delete
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+    <div className="flex justify-end">
+      <Link to={`/students/${student._id}`} className={ICON_BUTTON} title="View" aria-label={`View ${name}`}><Eye className="w-4 h-4" /></Link>
+      {isAdmin && (
+        <>
+          <Link to={`/students/edit/${student._id}`} className={ICON_BUTTON} title="Edit" aria-label={`Edit ${name}`}><Edit className="w-4 h-4" /></Link>
+          <span title={deleteNote}>
+            <button
+              type="button" onClick={() => onDelete(student)} disabled={isEnrolled} aria-label={`Delete ${name}`}
+              className={`${ICON_BUTTON} not-disabled:hover:!bg-red-50 not-disabled:hover:!text-red-700`}
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </span>
+        </>
+      )}
     </div>
   );
 };
+
+const StudentTable = ({ students, isAdmin, onDelete }) => (
+  <>
+    <div className="hidden md:block relative overflow-x-auto">
+      <table className={TABLE}>
+        <thead className="border-y border-gray-100 bg-gray-50">
+          <tr>
+            <th scope="col" className={`${TH} pl-5`}>Student</th>
+            <th scope="col" className={TH}>Admission number</th>
+            <th scope="col" className={TH}>Phone</th>
+            <th scope="col" className={TH}>Joined</th>
+            <th scope="col" className={TH}>Training</th>
+            <th scope="col" className={TH}>Status</th>
+            <th scope="col" className={TH}><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {students.map(student => (
+            <tr key={student._id} className="hover:bg-gray-50">
+              <td className={`${TD} pl-5 max-w-64`}>
+                <Link to={`/students/${student._id}`} className="block"><Person name={student.user?.name} note={student.user?.email || 'No email'} /></Link>
+              </td>
+              <td className={`${TD} text-gray-700 whitespace-nowrap`}>
+                {student.admissionNumbers?.length
+                  ? student.admissionNumbers.map(({ admissionNumber }) => <span key={admissionNumber} className="block">{admissionNumber}</span>)
+                  : <span className="text-gray-500">{NOT_ENROLLED}</span>}
+              </td>
+              <td className={`${TD} whitespace-nowrap ${student.phone ? 'text-gray-700' : 'text-gray-500'}`}>{student.phone || 'Not given'}</td>
+              <td className={`${TD} text-gray-700 whitespace-nowrap`}>{formatDay(getJoinedOn(student), '–')}</td>
+              <td className={TD}><Badge {...getTrainingBadge(getTrainingStatus(student))} /></td>
+              <td className={TD}><Badge {...getStudentStatus(student.status)} /></td>
+              <td className={`${TD} pr-5`}><Actions student={student} isAdmin={isAdmin} onDelete={onDelete} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <ul className="md:hidden border-t border-gray-100 divide-y divide-gray-100">
+      {students.map(student => (
+        <li key={student._id} className="p-4">
+          <Link to={`/students/${student._id}`} className="block"><Person name={student.user?.name} note={getAdmissionNumber(student)} /></Link>
+          <div className="mt-2 pl-12 flex items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              <Badge {...getTrainingBadge(getTrainingStatus(student))} />
+              <Badge {...getStudentStatus(student.status)} />
+            </div>
+            <Actions student={student} isAdmin={isAdmin} onDelete={onDelete} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  </>
+);
 
 export default StudentTable;

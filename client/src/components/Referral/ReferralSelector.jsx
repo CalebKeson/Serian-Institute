@@ -1,8 +1,10 @@
 // frontend/src/components/Referral/ReferralSelector.jsx
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, User, Building, Users, Award, X, Check, Loader, Hash, UserPlus } from 'lucide-react';
+import { Search, User, Building, Users, Award, X, UserPlus } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { useReferralStore } from '../../stores/referralStore';
+import { INPUT, LABEL } from '../../utils/feesStyles';
 
 const ReferralSelector = ({ 
   value, 
@@ -133,7 +135,7 @@ const ReferralSelector = ({
   return (
     <div className={`relative ${className}`} ref={dropdownRef}>
       {label && (
-        <label className="block text-sm font-medium text-gray-700 mb-2">
+        <label className={LABEL}>
           {label} {required && <span className="text-red-500">*</span>}
         </label>
       )}
@@ -153,7 +155,7 @@ const ReferralSelector = ({
                 {selectedReferrer.referrerCode && (
                   <>
                     <span>•</span>
-                    <code className="text-purple-600">{selectedReferrer.referrerCode}</code>
+                    <code className="text-blue-700">{selectedReferrer.referrerCode}</code>
                   </>
                 )}
               </div>
@@ -162,6 +164,7 @@ const ReferralSelector = ({
           <button
             type="button"
             onClick={handleClear}
+            aria-label="Choose someone else"
             className="p-1 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"
           >
             <X className="w-4 h-4" />
@@ -178,16 +181,23 @@ const ReferralSelector = ({
               onChange={(e) => setSearchTerm(e.target.value)}
               onFocus={() => setIsOpen(true)}
               placeholder={placeholder}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
+              className={`${INPUT} pl-10`}
             />
           </div>
 
           {isOpen && (
             <div className="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
               {loading ? (
-                <div className="p-4 text-center text-gray-500">
-                  <Loader className="w-5 h-5 animate-spin mx-auto mb-2" />
-                  <p className="text-sm">Loading referrers...</p>
+                <div role="status" className="p-4">
+                  <span className="sr-only">Loading</span>
+                  <div aria-hidden="true" className="animate-pulse space-y-4">
+                    {[0, 1, 2].map(row => (
+                      <div key={row} className="flex items-center gap-3">
+                        <div className="h-8 w-8 bg-gray-200 rounded-full" />
+                        <div className="h-3 w-40 bg-gray-200 rounded" />
+                      </div>
+                    ))}
+                  </div>
                 </div>
               ) : referrers.length > 0 ? (
                 <div>
@@ -211,7 +221,7 @@ const ReferralSelector = ({
                             {referrer.referrerCode && (
                               <>
                                 <span>•</span>
-                                <code className="text-purple-600">{referrer.referrerCode}</code>
+                                <code className="text-blue-700">{referrer.referrerCode}</code>
                               </>
                             )}
                             <span>•</span>
@@ -234,10 +244,7 @@ const ReferralSelector = ({
                     className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50"
                   >
                     {isLoading ? (
-                      <>
-                        <Loader className="w-4 h-4 mr-2 animate-spin" />
-                        Creating...
-                      </>
+                      'Creating…'
                     ) : (
                       <>
                         <UserPlus className="w-4 h-4 mr-2" />

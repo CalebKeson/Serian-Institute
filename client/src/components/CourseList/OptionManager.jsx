@@ -1,9 +1,10 @@
 // src/components/CourseList/OptionManager.jsx
 // Hide, show or delete course types and certifications.
-import React from "react";
+import React, { useState } from "react";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { courseListAPI, getErrorMessage } from "../../services/courseListAPI";
+import { ConfirmDelete } from "../Common/PageKit";
 
 const LISTS = [
   { kind: "courseType", title: "Course types" },
@@ -11,6 +12,8 @@ const LISTS = [
 ];
 
 const OptionManager = ({ options, onChanged }) => {
+  const [deleting, setDeleting] = useState(null);
+
   const run = async (request) => {
     try {
       const { data } = await request;
@@ -21,14 +24,13 @@ const OptionManager = ({ options, onChanged }) => {
     }
   };
 
-  const handleDelete = (option) => {
-    if (window.confirm(`Delete "${option.name}"?`)) {
-      run(courseListAPI.deleteOption(option._id));
-    }
+  const handleDelete = async () => {
+    await run(courseListAPI.deleteOption(deleting._id));
+    setDeleting(null);
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-white rounded-2xl shadow-sm border border-gray-200 p-5">
       {LISTS.map(({ kind, title }) => {
         const entries = options.filter((o) => o.kind === kind);
         return (
@@ -67,7 +69,7 @@ const OptionManager = ({ options, onChanged }) => {
                   </button>
                   {option.usedBy === 0 && (
                     <button
-                      onClick={() => handleDelete(option)}
+                      onClick={() => setDeleting(option)}
                       aria-label={`Delete ${option.name}`}
                       title="Delete"
                       className="p-1.5 rounded text-red-600 hover:bg-red-50"
@@ -81,6 +83,11 @@ const OptionManager = ({ options, onChanged }) => {
           </div>
         );
       })}
+      {deleting && (
+        <ConfirmDelete title="Delete from the list" onCancel={() => setDeleting(null)} onConfirm={handleDelete}>
+          <p>Delete <strong>{deleting.name}</strong>? No course uses it.</p>
+        </ConfirmDelete>
+      )}
     </div>
   );
 };

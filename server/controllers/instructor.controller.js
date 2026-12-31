@@ -457,8 +457,7 @@ export const getInstructorStats = async (req, res, next) => {
     
     const byDepartment = await Instructor.aggregate([
       { $group: { _id: '$department', count: { $sum: 1 } } },
-      { $sort: { count: -1 } },
-      { $limit: 5 }
+      { $sort: { count: -1 } }
     ]);
     
     res.json({

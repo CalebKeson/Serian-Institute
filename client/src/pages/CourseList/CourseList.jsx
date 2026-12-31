@@ -2,12 +2,15 @@
 // The college's course list. Admins set up each course and its price here once.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { Edit, Eye, EyeOff, Library, Plus, Search, Tags } from "lucide-react";
+import { Edit, Eye, EyeOff, Library, Plus, Tags } from "lucide-react";
 import toast from "react-hot-toast";
 import { CourseListSkeleton } from "../../components/CourseList/LoadingSkeletons";
 import OptionManager from "../../components/CourseList/OptionManager";
+import { Empty } from "../../components/Common/PageKit";
+import { LoadFailed, PageHeader, SearchBox } from "../../components/Fees/FeesKit";
 import { courseListAPI, getErrorMessage } from "../../services/courseListAPI";
 import { formatCurrency } from "../../utils/feeFormatter";
+import { CARD, ICON_BUTTON, PAGE, PRIMARY, SECONDARY } from "../../utils/feesStyles";
 
 const variantLabel = (course) => {
   if (course.variantType === "level") return `Level ${course.variant}`;
@@ -80,57 +83,26 @@ const CourseList = () => {
   };
 
   return (
-    <>
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-            <Library className="w-8 h-8 mr-3 text-purple-600" />
-            Course List
-          </h1>
-          <p className="mt-2 text-gray-600">
-            Every course the college offers, with its fees
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <button
-            onClick={() => setShowOptions(!showOptions)}
-            aria-expanded={showOptions}
-            className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
-          >
-            <Tags className="w-4 h-4 mr-2" />
-            Types & certifications
-          </button>
-          <Link
-            to="/course-list/add"
-            className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-indigo-700 hover:from-purple-700 hover:to-indigo-800"
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            Add to list
-          </Link>
-        </div>
-      </div>
+    <div className={PAGE}>
+      <PageHeader title="Course list" note="Every course the college offers, with its fees">
+        <button type="button" onClick={() => setShowOptions(!showOptions)} aria-expanded={showOptions} className={SECONDARY}>
+          <Tags className="w-4 h-4 mr-2" />
+          Types & certifications
+        </button>
+        <Link to="/course-list/add" className={PRIMARY}><Plus className="w-4 h-4 mr-2" />Add to list</Link>
+      </PageHeader>
 
       {showOptions && <OptionManager options={options} onChanged={load} />}
 
-      <div className="flex flex-col sm:flex-row sm:items-center gap-4 mb-6">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label="Search the course list"
-            placeholder="Search by name, code or type"
-            className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
-          />
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+        <SearchBox value={search} onChange={setSearch} placeholder="Search by name, code or type" className="w-full sm:w-80" />
         {hiddenCount > 0 && (
           <label className="inline-flex items-center text-sm text-gray-700">
             <input
               type="checkbox"
               checked={showHidden}
               onChange={(e) => setShowHidden(e.target.checked)}
-              className="mr-2"
+              className="mr-2 h-4 w-4 accent-blue-600"
             />
             Show hidden courses ({hiddenCount})
           </label>
@@ -139,37 +111,30 @@ const CourseList = () => {
 
       {loading && <CourseListSkeleton />}
 
-      {!loading && loadError && (
-        <div className="bg-white rounded-xl border border-gray-200 p-8 text-center">
-          <p className="text-gray-700 mb-3">{loadError}</p>
-          <button onClick={load} className="text-purple-700 font-medium hover:underline">
-            Try again
-          </button>
-        </div>
-      )}
+      {!loading && loadError && <LoadFailed onRetry={load}>{loadError}</LoadFailed>}
 
       {!loading && !loadError && groups.length === 0 && (
-        <div className="bg-white rounded-xl border border-gray-200 p-8 text-center text-gray-600">
-          {courses.length === 0
-            ? "The course list is empty. Use “Add to list” to add the first course."
-            : "No courses match."}
-        </div>
+        <section className={CARD}>
+          <Empty icon={Library} title={courses.length === 0 ? "The course list is empty" : "No courses match"}>
+            {courses.length === 0 ? "Use “Add to list” to add the first course." : "Try another name, code or type."}
+          </Empty>
+        </section>
       )}
 
       {!loadError &&
         groups.map(([name, entries]) => (
           <section
             key={name}
-            className="bg-white rounded-xl shadow-sm border border-gray-200 mb-6 overflow-hidden"
+            className={`${CARD} overflow-hidden`}
           >
             <header className="px-5 py-3 border-b border-gray-200 flex flex-wrap items-center gap-x-3 gap-y-1">
               <h2 className="font-semibold text-gray-900">{name}</h2>
-              <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-xs font-medium">
+              <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-xs font-medium">
                 {entries[0].code}
               </span>
               <span className="text-sm text-gray-500">{entries[0].courseType?.name}</span>
             </header>
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full min-w-[45rem] text-sm table-fixed">
                 <thead className="bg-gray-50 text-left text-gray-600">
                   <tr>
@@ -178,7 +143,7 @@ const CourseList = () => {
                     <th className="px-3 py-2 font-medium">Certification</th>
                     <th className="px-3 py-2 font-medium w-[24%]">Payments</th>
                     <th className="px-3 py-2 font-medium text-right">Total fee</th>
-                    <th className="px-5 py-2 w-24"></th>
+                    <th className="px-5 py-2 w-28"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -207,7 +172,7 @@ const CourseList = () => {
                           to={`/course-list/edit/${course._id}`}
                           aria-label={`Edit ${course.displayName}`}
                           title="Edit"
-                          className="inline-block align-middle p-1.5 rounded text-gray-600 hover:bg-gray-100"
+                          className={ICON_BUTTON}
                         >
                           <Edit className="w-4 h-4" />
                         </Link>
@@ -215,7 +180,7 @@ const CourseList = () => {
                           onClick={() => toggleVisible(course)}
                           aria-label={`${course.isActive ? "Hide" : "Show"} ${course.displayName}`}
                           title={course.isActive ? "Hide" : "Show"}
-                          className="align-middle p-1.5 rounded text-gray-600 hover:bg-gray-100"
+                          className={ICON_BUTTON}
                         >
                           {course.isActive ? (
                             <EyeOff className="w-4 h-4" />
@@ -231,7 +196,7 @@ const CourseList = () => {
             </div>
           </section>
         ))}
-    </>
+    </div>
   );
 };
 

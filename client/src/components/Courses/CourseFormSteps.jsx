@@ -3,6 +3,7 @@
 import React from "react";
 import { hasIntakePassed } from "../../utils/pastRecords";
 import { formatCurrency } from "../../utils/feeFormatter";
+import { INPUT, LABEL } from "../../utils/feesStyles";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -27,16 +28,16 @@ const FACILITIES = [
 // Chosen in place of an instructor when the name is typed instead
 export const PAST_INSTRUCTOR = "past";
 
-const inputClass =
-  "block w-full px-3 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500 disabled:bg-gray-100 disabled:text-gray-500";
-const labelClass = "block text-sm font-medium text-gray-700 mb-1";
+// Text areas grow with their rows, so the height is only for one-line boxes
+const inputClass = `${INPUT} disabled:bg-gray-100 disabled:text-gray-500`;
+const textClass = `${INPUT} !h-auto py-2`;
 
 const capitalise = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const Field = ({ id, label, optional, children }) => (
   <div>
-    <label htmlFor={id} className={labelClass}>
-      {label} {optional ? "(optional)" : <span className="text-red-500">*</span>}
+    <label htmlFor={id} className={LABEL}>
+      {label} {optional ? "(optional)" : <span className="text-red-600">*</span>}
     </label>
     {children}
   </div>
@@ -50,10 +51,10 @@ const Fact = ({ label, children }) => (
 );
 
 export const CourseHeading = ({ details, children }) => (
-  <div className="p-4 bg-purple-50 rounded-lg">
+  <div className="p-4 bg-blue-50 rounded-lg">
     <h3 className="flex flex-wrap items-center gap-2 text-lg font-semibold text-gray-900">
       {details.name}
-      <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-xs font-medium">
+      <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-xs font-medium">
         {details.code}
       </span>
     </h3>
@@ -175,7 +176,7 @@ export const CourseStep = ({ form, details, isEditing, listings, onInput, onChan
 
 export const FeesStep = ({ details, isEditing }) => (
   <>
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <thead className="bg-gray-50 text-gray-600">
           <tr>
@@ -242,7 +243,7 @@ export const DetailsStep = ({ form, onInput }) => (
     </p>
     {TEXT_FIELDS.map((field) => (
       <div key={field.name}>
-        <label htmlFor={field.name} className={labelClass}>
+        <label htmlFor={field.name} className={LABEL}>
           {field.label}
         </label>
         <textarea
@@ -252,7 +253,7 @@ export const DetailsStep = ({ form, onInput }) => (
           maxLength={field.max}
           value={form[field.name]}
           onChange={onInput}
-          className={inputClass}
+          className={textClass}
         />
       </div>
     ))}
@@ -264,7 +265,7 @@ export const DetailsStep = ({ form, onInput }) => (
             name={facility.name}
             checked={form[facility.name]}
             onChange={onInput}
-            className="mr-2"
+            className="mr-2 h-4 w-4 accent-blue-600"
           />
           {facility.label}
         </label>
@@ -318,8 +319,8 @@ export const ScheduleStep = ({ form, isPast, instructors, onInput, onChange }) =
       )}
 
       <fieldset className="mt-4">
-        <legend className={labelClass}>
-          Class days {isPast ? "(optional)" : <span className="text-red-500">*</span>}
+        <legend className={LABEL}>
+          Class days {isPast ? "(optional)" : <span className="text-red-600">*</span>}
         </legend>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {DAYS.map((day) => (
@@ -331,7 +332,7 @@ export const ScheduleStep = ({ form, isPast, instructors, onInput, onChange }) =
                 type="checkbox"
                 checked={form.days.includes(day)}
                 onChange={() => toggleDay(day)}
-                className="mr-2"
+                className="mr-2 h-4 w-4 accent-blue-600"
               />
               {day}
             </label>
@@ -409,7 +410,7 @@ const ReviewGroup = ({ title, onEdit, children }) => (
           type="button"
           onClick={onEdit}
           aria-label={`Change ${title.toLowerCase()}`}
-          className="text-sm font-medium text-purple-700 hover:underline"
+          className="text-sm font-medium text-blue-700 hover:underline"
         >
           Change
         </button>

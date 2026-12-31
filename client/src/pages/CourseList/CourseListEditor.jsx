@@ -2,13 +2,14 @@
 // Add or edit one entry in the course list.
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ArrowLeft } from "lucide-react";
 import toast from "react-hot-toast";
 import FeeLinesEditor from "../../components/CourseList/FeeLinesEditor";
-import { FormSkeleton } from "../../components/CourseList/LoadingSkeletons";
 import OptionSelect from "../../components/CourseList/OptionSelect";
+import { FormOutline } from "../../components/Common/PageKit";
+import { PageHeader } from "../../components/Fees/FeesKit";
 import { courseListAPI, getErrorMessage } from "../../services/courseListAPI";
 import { formatCurrency } from "../../utils/feeFormatter";
+import { INPUT, LABEL, PAGE, PRIMARY, SECONDARY } from "../../utils/feesStyles";
 
 const DURATIONS = [
   "1 month",
@@ -87,18 +88,16 @@ const priceText = (price) =>
         })
         .join(", ")})`;
 
-const inputClass =
-  "block w-full px-3 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500";
-const labelClass = "block text-sm font-medium text-gray-700 mb-1";
+const textClass = `${INPUT} !h-auto py-2`;
 
 const Section = ({ title, children }) => (
-  <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-    <h2 className="text-lg font-semibold text-gray-900 mb-4">{title}</h2>
+  <section className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5">
+    <h2 className="font-semibold text-gray-900 mb-4">{title}</h2>
     {children}
   </section>
 );
 
-const Required = () => <span className="text-red-500">*</span>;
+const Required = () => <span className="text-red-600">*</span>;
 
 const CourseListEditor = () => {
   const { id } = useParams();
@@ -163,41 +162,35 @@ const CourseListEditor = () => {
   };
 
   const pageHeader = (
-    <>
-      <Link
-        to="/course-list"
-        className="inline-flex items-center text-sm text-gray-600 hover:text-gray-900 mb-4"
-      >
-        <ArrowLeft className="w-4 h-4 mr-1" /> Back to course list
-      </Link>
-      <h1 className="text-3xl font-bold text-gray-900 mb-6">
-        {id ? "Edit course" : "Add a course to the list"}
-      </h1>
-    </>
+    <PageHeader
+      title={id ? "Edit course" : "Add a course to the list"}
+      note={id && form.name}
+      onBack={() => navigate("/course-list")}
+    />
   );
 
   if (loading) {
     return (
-      <>
+      <div className={PAGE}>
         {pageHeader}
-        <FormSkeleton sections={[8, 4]} />
-      </>
+        <FormOutline sections={[8, 4]} />
+      </div>
     );
   }
   if (loadError) {
     return (
-      <>
+      <div className={PAGE}>
         {pageHeader}
         <p className="text-gray-700">{loadError}</p>
-      </>
+      </div>
     );
   }
 
   return (
-    <>
+    <div className={PAGE}>
       {pageHeader}
 
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} className="space-y-5">
         <Section title="Course">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <OptionSelect
@@ -210,7 +203,7 @@ const CourseListEditor = () => {
               onAdded={(option) => setOptions((all) => [...all, option])}
             />
             <div>
-              <label htmlFor="name" className={labelClass}>
+              <label htmlFor="name" className={LABEL}>
                 Course name <Required />
               </label>
               <input
@@ -220,11 +213,11 @@ const CourseListEditor = () => {
                 maxLength={100}
                 value={form.name}
                 onChange={handleInput}
-                className={inputClass}
+                className={INPUT}
               />
             </div>
             <div>
-              <label htmlFor="variantType" className={labelClass}>
+              <label htmlFor="variantType" className={LABEL}>
                 This entry is
               </label>
               <select
@@ -232,7 +225,7 @@ const CourseListEditor = () => {
                 name="variantType"
                 value={form.variantType}
                 onChange={(e) => update({ variantType: e.target.value, variant: "" })}
-                className={inputClass}
+                className={INPUT}
               >
                 {VARIANT_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -243,7 +236,7 @@ const CourseListEditor = () => {
             </div>
             {form.variantType === "level" && (
               <div>
-                <label htmlFor="variant" className={labelClass}>
+                <label htmlFor="variant" className={LABEL}>
                   Level <Required />
                 </label>
                 <select
@@ -252,7 +245,7 @@ const CourseListEditor = () => {
                   required
                   value={form.variant}
                   onChange={handleInput}
-                  className={inputClass}
+                  className={INPUT}
                 >
                   <option value="">Choose...</option>
                   <option value="III">Level III</option>
@@ -263,7 +256,7 @@ const CourseListEditor = () => {
             )}
             {["short", "option"].includes(form.variantType) && (
               <div>
-                <label htmlFor="variant" className={labelClass}>
+                <label htmlFor="variant" className={LABEL}>
                   {form.variantType === "short" ? "Short course name" : "Option name"}{" "}
                   <Required />
                 </label>
@@ -274,12 +267,12 @@ const CourseListEditor = () => {
                   maxLength={100}
                   value={form.variant}
                   onChange={handleInput}
-                  className={inputClass}
+                  className={INPUT}
                 />
               </div>
             )}
             <div>
-              <label htmlFor="code" className={labelClass}>
+              <label htmlFor="code" className={LABEL}>
                 Course code <Required />
               </label>
               <input
@@ -291,7 +284,7 @@ const CourseListEditor = () => {
                 title="2 to 4 letters"
                 value={form.code}
                 onChange={(e) => update({ code: e.target.value.toUpperCase() })}
-                className={inputClass}
+                className={INPUT}
               />
               <p className="mt-1 text-xs text-gray-500">
                 2 to 4 letters, such as PLB. Use the same code for every level and option of
@@ -299,7 +292,7 @@ const CourseListEditor = () => {
               </p>
             </div>
             <div>
-              <label htmlFor="duration" className={labelClass}>
+              <label htmlFor="duration" className={LABEL}>
                 Duration
               </label>
               <select
@@ -307,7 +300,7 @@ const CourseListEditor = () => {
                 name="duration"
                 value={form.duration}
                 onChange={handleInput}
-                className={inputClass}
+                className={INPUT}
               >
                 <option value="">Not set</option>
                 {DURATIONS.map((d) => (
@@ -325,7 +318,7 @@ const CourseListEditor = () => {
               onAdded={(option) => setOptions((all) => [...all, option])}
             />
             <div>
-              <label htmlFor="minimumQualification" className={labelClass}>
+              <label htmlFor="minimumQualification" className={LABEL}>
                 Minimum qualification
               </label>
               <input
@@ -334,7 +327,7 @@ const CourseListEditor = () => {
                 maxLength={200}
                 value={form.minimumQualification}
                 onChange={handleInput}
-                className={inputClass}
+                className={INPUT}
               />
             </div>
           </div>
@@ -349,7 +342,7 @@ const CourseListEditor = () => {
                 value="fixed"
                 checked={form.priceMode === "fixed"}
                 onChange={handleInput}
-                className="mr-2"
+                className="mr-2 h-4 w-4 accent-blue-600"
               />
               Fixed price
             </label>
@@ -360,7 +353,7 @@ const CourseListEditor = () => {
                 value="agreed"
                 checked={form.priceMode === "agreed"}
                 onChange={handleInput}
-                className="mr-2"
+                className="mr-2 h-4 w-4 accent-blue-600"
               />
               Price agreed with each student
             </label>
@@ -399,7 +392,7 @@ const CourseListEditor = () => {
           <div className="space-y-4">
             {TEXT_FIELDS.map((field) => (
               <div key={field.name}>
-                <label htmlFor={field.name} className={labelClass}>
+                <label htmlFor={field.name} className={LABEL}>
                   {field.label}
                 </label>
                 <textarea
@@ -409,7 +402,7 @@ const CourseListEditor = () => {
                   maxLength={field.max}
                   value={form[field.name]}
                   onChange={handleInput}
-                  className={inputClass}
+                  className={textClass}
                 />
               </div>
             ))}
@@ -420,7 +413,7 @@ const CourseListEditor = () => {
                   name="workshopRequired"
                   checked={form.workshopRequired}
                   onChange={handleInput}
-                  className="mr-2"
+                  className="mr-2 h-4 w-4 accent-blue-600"
                 />
                 Workshop required
               </label>
@@ -430,7 +423,7 @@ const CourseListEditor = () => {
                   name="skillsLabRequired"
                   checked={form.skillsLabRequired}
                   onChange={handleInput}
-                  className="mr-2"
+                  className="mr-2 h-4 w-4 accent-blue-600"
                 />
                 Skills lab required
               </label>
@@ -441,20 +434,20 @@ const CourseListEditor = () => {
         <div className="flex justify-end gap-3">
           <Link
             to="/course-list"
-            className="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
+            className={SECONDARY}
           >
             Cancel
           </Link>
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-indigo-700 hover:from-purple-700 hover:to-indigo-800 disabled:opacity-50"
+            className={PRIMARY}
           >
             {saving ? "Saving..." : "Save"}
           </button>
         </div>
       </form>
-    </>
+    </div>
   );
 };
 

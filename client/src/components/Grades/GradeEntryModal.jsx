@@ -255,8 +255,8 @@ const GradeEntryModal = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
-      <div className="relative top-20 mx-auto p-5 border w-full max-w-3xl shadow-lg rounded-xl bg-white">
+    <div className="fixed inset-0 bg-gray-900/50 overflow-y-auto p-4 z-50">
+      <div className="relative my-6 sm:my-20 mx-auto p-5 border border-gray-200 w-full max-w-3xl shadow-lg rounded-xl bg-white">
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center space-x-3">

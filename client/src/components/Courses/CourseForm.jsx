@@ -2,10 +2,11 @@
 // Opens a course from the course list for one intake, or edits that intake,
 // in five steps. Everything typed is kept here while moving between steps.
 import React, { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { ArrowLeft, ArrowRight, BookOpen, Check } from "lucide-react";
+import { useNavigate } from "react-router";
+import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import toast from "react-hot-toast";
-import { FormSkeleton } from "../CourseList/LoadingSkeletons";
+import { FormOutline } from "../Common/PageKit";
+import { PageHeader } from "../Fees/FeesKit";
 import {
   CourseHeading,
   CourseStep,
@@ -18,6 +19,7 @@ import {
 import { courseAPI } from "../../services/courseAPI";
 import { courseListAPI, getErrorMessage } from "../../services/courseListAPI";
 import { useCourseStore } from "../../stores/courseStore";
+import { PAGE, PRIMARY, SECONDARY } from "../../utils/feesStyles";
 import { hasIntakePassed } from "../../utils/pastRecords";
 
 const STEPS = [
@@ -109,7 +111,7 @@ const factsFromCourse = (course) => ({
 });
 
 const Stepper = ({ step, reached, onSelect }) => (
-  <ol className="flex mb-6">
+  <ol className="flex mb-5">
     {STEPS.map((title, i) => {
       const current = i === step;
       const done = i < step;
@@ -126,9 +128,9 @@ const Stepper = ({ step, reached, onSelect }) => (
             <span
               className={`flex items-center justify-center w-8 h-8 rounded-full text-sm font-semibold ${
                 current
-                  ? "bg-gradient-to-r from-purple-600 to-indigo-700 text-white"
+                  ? "bg-blue-600 text-white"
                   : done
-                    ? "bg-purple-100 text-purple-700"
+                    ? "bg-blue-100 text-blue-700"
                     : "bg-gray-200 text-gray-600"
               }`}
             >
@@ -322,30 +324,23 @@ const CourseForm = ({ course }) => {
   };
   const StepContent = [CourseStep, FeesStep, DetailsStep, ScheduleStep, ReviewStep][step];
   const saveLabel = isEditing ? "Save changes" : "Add course";
-  const secondaryButton =
-    "inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50";
 
   return (
-    <>
-      <Link
-        to={isEditing ? `/courses/${course._id}` : "/courses"}
-        className="inline-flex items-center text-sm text-gray-600 hover:text-gray-900 mb-4"
-      >
-        <ArrowLeft className="w-4 h-4 mr-1" /> Cancel and go back
-      </Link>
-      <h1 className="text-3xl font-bold text-gray-900 flex items-center mb-6">
-        <BookOpen className="w-8 h-8 mr-3 text-purple-600" />
-        {isEditing ? "Edit Course" : "Add Course"}
-      </h1>
+    <div className={PAGE}>
+      <PageHeader
+        title={isEditing ? "Edit course" : "Add course"}
+        note={isEditing ? `${course.name}, ${course.intakeMonth} ${course.intakeYear} intake` : "Open a course from the course list for a new intake"}
+        onBack={() => navigate(isEditing ? `/courses/${course._id}` : "/courses")}
+      />
 
-      {loading && <FormSkeleton sections={[4]} />}
+      {loading && <FormOutline sections={[4]} />}
       {!loading && loadError && <p className="text-gray-700">{loadError}</p>}
 
       {!loading && !loadError && (
         <>
           <Stepper step={step} reached={reached} onSelect={goTo} />
           <form ref={formRef} onSubmit={handleSubmit}>
-            <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-6 mb-6">
+            <section className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 mb-5">
               <h2
                 ref={headingRef}
                 tabIndex={-1}
@@ -372,7 +367,7 @@ const CourseForm = ({ course }) => {
                   type="button"
                   onClick={() => goTo(step - 1)}
                   disabled={busy}
-                  className={secondaryButton}
+                  className={SECONDARY}
                 >
                   <ArrowLeft className="w-4 h-4 mr-2" /> Back
                 </button>
@@ -382,7 +377,7 @@ const CourseForm = ({ course }) => {
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-indigo-700 hover:from-purple-700 hover:to-indigo-800 disabled:opacity-50"
+                className={PRIMARY}
               >
                 {step < LAST_STEP && (
                   <>
@@ -395,7 +390,7 @@ const CourseForm = ({ course }) => {
           </form>
         </>
       )}
-    </>
+    </div>
   );
 };
 
