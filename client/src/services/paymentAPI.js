@@ -60,11 +60,11 @@ export const paymentAPI = {
   
   // FIXED: Get payment statistics with debug logging
   getPaymentStats: async (params = {}) => {
-    const { startDate, endDate } = params;
-    console.log('📊 Fetching payment stats with params:', { startDate, endDate });
+    const { startDate, endDate, courseId } = params;
+    console.log('📊 Fetching payment stats with params:', { startDate, endDate, courseId });
     
     try {
-      const response = await api.get('/payments/stats', { params: { startDate, endDate } });
+      const response = await api.get('/payments/stats', { params: { startDate, endDate, courseId } });
       console.log('✅ Payment stats response:', response.data);
       return response;
     } catch (error) {
@@ -90,12 +90,12 @@ export const paymentAPI = {
 
   // FIXED: Get outstanding report with debug logging
   getOutstandingReport: async (params = {}) => {
-    const { minBalance = 0, courseId } = params;
-    console.log('📊 Fetching outstanding report with params:', { minBalance, courseId });
+    const { minBalance = 0, courseId, startDate, endDate } = params;
+    console.log('📊 Fetching outstanding report with params:', { minBalance, courseId, startDate, endDate });
     
     try {
       const response = await api.get('/reports/outstanding', {
-        params: { minBalance, courseId }
+        params: { minBalance, courseId, startDate, endDate }
       });
       console.log('✅ Outstanding report response:', response.data);
       return response;

@@ -16,7 +16,6 @@ import { useNotificationStore } from '../../stores/notificationStore';
 import { useRequestStore } from '../../stores/requestStore';
 import { useStudentStore } from '../../stores/studentStore';
 import { useCourseStore } from '../../stores/courseStore';
-import { usePaymentStore } from '../../stores/paymentStore';
 import { useInstructorStore } from '../../stores/instructorStore';
 import api from '../../services/api';
 import { getSections, findActiveHref } from './navigation';
@@ -49,15 +48,7 @@ const useCounts = (role) => {
   const students = useStudentStore(s => s.studentCount);
   const courses = useCourseStore(s => s.courseCount);
   const instructors = useInstructorStore(s => s.instructorCount);
-  const fetchOutstandingReport = usePaymentStore(s => s.fetchOutstandingReport);
   const [mine, setMine] = useState({ myCourses: 0, myStudents: 0 });
-
-  useEffect(() => {
-    if (!['admin', 'receptionist'].includes(role)) return;
-    fetchOutstandingReport();
-    const interval = setInterval(fetchOutstandingReport, 300000);
-    return () => clearInterval(interval);
-  }, [role, fetchOutstandingReport]);
 
   useEffect(() => {
     if (role !== 'instructor') return;

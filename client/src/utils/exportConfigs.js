@@ -201,6 +201,28 @@ export const outstandingReportExportConfig = {
   }
 };
 
+// Intake & Course Comparison Export Configuration
+export const comparisonExportConfig = {
+  title: 'Intake & Course Comparison',
+  filename: 'intake_course_comparison',
+
+  columns: [
+    { header: 'Intake', accessor: 'intake', width: 18 },
+    { header: 'Course', accessor: 'course', width: 30 },
+    { header: 'Students', accessor: 'students', width: 10 },
+    { header: 'Expected (KSh)', accessor: 'expected', width: 15, type: 'currency' },
+    { header: 'Collected (KSh)', accessor: 'collected', width: 15, type: 'currency' },
+    { header: 'Still Owed (KSh)', accessor: 'owed', width: 15, type: 'currency' },
+    { header: 'Unpaid by Those Who Left (KSh)', accessor: 'lost', width: 20, type: 'currency' }
+  ],
+
+  summaryFields: [
+    { label: 'Total Expected', value: 'totalFees', format: 'currency' },
+    { label: 'Total Collected', value: 'totalPaid', format: 'currency' },
+    { label: 'Total Still Owed', value: 'totalOutstanding', format: 'currency' }
+  ]
+};
+
 // Course Management Export Configuration
 export const courseExportConfig = {
   title: 'Course Management Report',

@@ -11,6 +11,7 @@ import {
   getAvailableInstructors,
   getCourseStats,
   getCourseCount,
+  getIntakes,
   getCoursePaymentSummary,
   getCourseStudentsPaymentStatus,
   getStudentCoursePayments,
@@ -29,6 +30,9 @@ router.get('/', auth, getCourses);
 
 // Get course count for sidebar (role-based)
 router.get('/count', auth, getCourseCount);
+
+// Get every intake, to choose from in a list
+router.get('/intakes', auth, getIntakes);
 
 // Get course statistics overview (admin/instructor only)
 router.get('/stats/overview', auth, instructorAuth, getCourseStats);
