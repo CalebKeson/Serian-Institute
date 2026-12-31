@@ -1,6 +1,7 @@
 // backend/models/payment.model.js - COMPLETE UPDATED VERSION
 
 import mongoose from 'mongoose';
+import { matchCourses } from '../utils/courseFilter.js';
 
 const paymentSchema = new mongoose.Schema({
   student: {
@@ -318,8 +319,9 @@ paymentSchema.statics.getStudentPaymentsByCourse = async function(studentId) {
 };
 
 // Get payment statistics
-paymentSchema.statics.getPaymentStats = async function(startDate, endDate) {
+paymentSchema.statics.getPaymentStats = async function(startDate, endDate, courseId) {
   const matchStage = { status: 'completed' };
+  if (courseId) matchStage.course = matchCourses(courseId);
   
   if (startDate || endDate) {
     matchStage.paymentDate = {};

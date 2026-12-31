@@ -10,6 +10,7 @@ import { getAdmissionNumber } from '../utils/admissionNumbers.js';
 import mongoose from 'mongoose';
 import NotificationService from '../services/notificationService.js';
 import { isPastRecord } from '../utils/pastRecords.js';
+import { matchCourses } from '../utils/courseFilter.js';
 import { getStudentAdmissionNumbers } from '../services/admissionNumberService.js';
 import { createIncomeFromPayment, syncIncomeWithPayment } from '../services/incomeService.js';
 
@@ -277,7 +278,7 @@ export const getPayments = async (req, res, next) => {
 
     // Apply filters
     if (studentId) query.student = studentId;
-    if (courseId) query.course = courseId;
+    if (courseId) query.course = matchCourses(courseId);
     if (paymentMethod) query.paymentMethod = paymentMethod;
     if (paymentFor) query.paymentFor = paymentFor;
     if (payerName) query.payerName = { $regex: payerName, $options: 'i' };
@@ -675,9 +676,9 @@ export const deletePayment = async (req, res, next) => {
 // @access  Private (Admin, Instructor)
 export const getPaymentStats = async (req, res, next) => {
   try {
-    const { startDate, endDate } = req.query;
+    const { startDate, endDate, courseId } = req.query;
 
-    const stats = await Payment.getPaymentStats(startDate, endDate);
+    const stats = await Payment.getPaymentStats(startDate, endDate, courseId);
 
     res.json({
       success: true,

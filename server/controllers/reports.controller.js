@@ -9,6 +9,7 @@ import Course from '../models/course.model.js';
 import User from '../models/user.model.js';
 import { errorHandler } from '../utils/error.js';
 import { getAdmissionNumber } from '../utils/admissionNumbers.js';
+import { matchCourses } from '../utils/courseFilter.js';
 import { FEE_STATUS_LABELS, LEFT_REASONS, getCourseFee, getLeftReason, getOverallFeeStatus } from '../utils/feeStatus.js';
 
 // What each student pays for each course, which is not always the course's price
@@ -353,7 +354,7 @@ export const getCollectionReport = async (req, res, next) => {
 // @access  Private (Admin)
 export const getOutstandingReport = async (req, res, next) => {
   try {
-    const { minBalance = 0, courseId, format = 'json' } = req.query;
+    const { minBalance = 0, courseId, startDate, endDate, format = 'json' } = req.query;
     const minBalanceNum = parseFloat(minBalance);
 
     console.log('📊 Fetching outstanding report with params:', { minBalance: minBalanceNum, courseId });
@@ -366,7 +367,17 @@ export const getOutstandingReport = async (req, res, next) => {
       status: { $in: ['enrolled', 'completed', 'dropped'] } 
     };
     if (courseId) {
-      enrollmentMatch.course = new mongoose.Types.ObjectId(courseId);
+      enrollmentMatch.course = matchCourses(courseId);
+    }
+    // The period is when the student enrolled; all their payments still count
+    if (startDate || endDate) {
+      enrollmentMatch.enrollmentDate = {};
+      if (startDate) enrollmentMatch.enrollmentDate.$gte = new Date(startDate);
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setUTCHours(23, 59, 59, 999);
+        enrollmentMatch.enrollmentDate.$lte = end;
+      }
     }
 
     const enrollments = await Enrollment.find(enrollmentMatch)
@@ -494,6 +505,11 @@ export const getOutstandingReport = async (req, res, next) => {
         : 0;
       
       student.status = getOverallFeeStatus(student.courses);
+      // For chosen courses, only the numbers for those courses
+      if (courseId) {
+        student.admissionNumber = student.courses.map(c => c.admissionNumber).filter(Boolean).join(', ')
+          || student.admissionNumber;
+      }
       
       return student;
     });

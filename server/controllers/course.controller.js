@@ -674,6 +674,17 @@ export const getCourseStats = async (req, res, next) => {
   }
 };
 
+// @desc    Every intake's course, month and year, to choose from in a list
+// @route   GET /api/courses/intakes
+export const getIntakes = async (req, res, next) => {
+  try {
+    const intakes = await Course.find().select('listing courseCode name intakeMonth intakeYear').lean();
+    res.json({ success: true, data: intakes });
+  } catch (error) {
+    next(errorHandler(500, error.message));
+  }
+};
+
 // @desc    Get course count for sidebar
 // @route   GET /api/courses/count
 export const getCourseCount = async (req, res, next) => {

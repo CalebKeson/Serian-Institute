@@ -27,6 +27,11 @@ export const courseAPI = {
   },
 
   // Get course count for sidebar
+  // Every intake's course, month and year
+  getIntakes: () => {
+    return api.get('/courses/intakes');
+  },
+
   getCourseCount: () => {
     return api.get('/courses/count');
   },

@@ -1,44 +1,34 @@
 // src/components/Fees/FeeReports.jsx - COMPLETE FIXED VERSION
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import {
   ArrowLeft,
   FileText,
-  Download,
-  Calendar,
   TrendingUp,
   PieChart,
   BarChart3,
   Users,
   DollarSign,
   RefreshCw,
-  Filter,
   ChevronDown,
   ChevronUp,
   Printer,
-  Mail,
-  Loader,
   AlertCircle,
-  CheckCircle,
-  XCircle,
-  CreditCard,
-  Wallet,
-  Landmark,
-  Smartphone,
-  X
+  CheckCircle
 } from 'lucide-react';
-import { usePaymentStore } from '../../stores/paymentStore';
-import { useAuthStore } from '../../stores/authStore';
+import { paymentAPI } from '../../services/paymentAPI';
+import { courseAPI } from '../../services/courseAPI';
+import {
+  getChosenIntakeIds,
+  getCourseOptions,
+  getIntakeOptions,
+  getIntakeRows,
+  groupCollections
+} from '../../utils/feeReportUtils';
 import {
   formatCurrency,
   formatDate,
-  getPaymentMethodInfo,
-  getPaymentPurposeInfo,
-  prepareMethodChartData,
-  preparePurposeChartData,
-  prepareDailyTrendData,
-  prepareMonthlyTrendData,
   getOwedByStatus
 } from '../../utils/feeFormatter';
 import {
@@ -53,14 +43,17 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
+  Label,
   Legend,
   ResponsiveContainer,
   AreaChart,
   Area
 } from 'recharts';
 import ExportButtons from './ExportButtons';
-import { outstandingReportExportConfig, feesDashboardExportConfig } from '../../utils/exportConfigs';
+import { outstandingReportExportConfig, feesDashboardExportConfig, comparisonExportConfig } from '../../utils/exportConfigs';
 import PaymentHistoryTable from './PaymentHistoryTable';
+import FeeReportSkeleton from './FeeReportSkeleton';
+import IntakeCourseComparison from './IntakeCourseComparison';
 import toast from 'react-hot-toast';
 import { getPaymentAdmissionNumber } from '../../utils/admissionNumber';
 
@@ -74,26 +67,76 @@ const CHART_COLORS = {
   other: '#6b7280'
 };
 
+const ALL_TIME = { startDate: '', endDate: '' };
+
+// The date as YYYY-MM-DD where the user is; toISOString would give London's date
+const toDateInput = (date) => {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+const getPresetDates = (preset) => {
+  const start = new Date();
+  switch (preset) {
+    case 'today':
+      break;
+    case 'week':
+      start.setDate(start.getDate() - 7);
+      break;
+    case 'month':
+      start.setMonth(start.getMonth() - 1);
+      break;
+    case 'quarter':
+      start.setMonth(start.getMonth() - 3);
+      break;
+    case 'year':
+      start.setFullYear(start.getFullYear() - 1);
+      break;
+    default:
+      return ALL_TIME;
+  }
+  return { startDate: toDateInput(start), endDate: toDateInput(new Date()) };
+};
+
+// These are about students, so their dates are when the students enrolled
+const isAboutStudents = (type) => type === 'outstanding' || type === 'comparison';
+
+const fetchReport = async (type, { startDate, endDate }, courseId) => {
+  // Payments made at any time on the last day count
+  const params = { startDate, endDate: endDate && `${endDate}T23:59:59.999Z`, courseId };
+
+  if (isAboutStudents(type)) {
+    const outstanding = await paymentAPI.getOutstandingReport(params);
+    return { outstandingReport: outstanding.data.data };
+  }
+  if (type !== 'collection') {
+    const stats = await paymentAPI.getPaymentStats(params);
+    return { paymentStats: stats.data.data };
+  }
+  const [outstanding, stats, payments] = await Promise.all([
+    paymentAPI.getOutstandingReport({ courseId }),
+    paymentAPI.getPaymentStats(params),
+    paymentAPI.getPayments({ ...params, limit: 1000 })
+  ]);
+  return {
+    outstandingReport: outstanding.data.data,
+    paymentStats: stats.data.data,
+    payments: payments.data.data
+  };
+};
+
 const FeeReports = () => {
   const navigate = useNavigate();
-  const { user } = useAuthStore();
-  const {
-    payments,
-    paymentStats,
-    outstandingReport,
-    loading,
-    fetchPayments,
-    resetFilters,
-    fetchPaymentStats,
-    fetchOutstandingReport,
-    fetchCollectionReport,
-  } = usePaymentStore();
 
   const [reportType, setReportType] = useState('collection');
   const [dateRange, setDateRange] = useState('all');
+  const [dates, setDates] = useState(ALL_TIME);
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
   const [groupBy, setGroupBy] = useState('day');
+  const [intakes, setIntakes] = useState([]);
+  const [course, setCourse] = useState('');
+  const [intake, setIntake] = useState('');
   const [expandedSections, setExpandedSections] = useState({
     summary: true,
     charts: true,
@@ -101,194 +144,101 @@ const FeeReports = () => {
     payments: true
   });
   const [chartType, setChartType] = useState('line');
-  const [showDatePicker, setShowDatePicker] = useState(false);
-  const [exportSummary, setExportSummary] = useState({
-    totalFees: 0,
-    totalCollected: 0,
-    outstandingBalance: 0,
-    totalPayments: 0,
-    collectionRate: 0
-  });
-  const [outstandingExportSummary, setOutstandingExportSummary] = useState({
-    totalFees: 0,
-    totalOutstanding: 0,
-    totalPaid: 0,
-    studentsWithBalance: 0,
-    unpaidStudents: 0,
-    fullyPaidStudents: 0
-  });
 
-  // Load again whenever another report or period is chosen
-  useEffect(() => {
-    loadReports();
-  }, [reportType, dateRange]);
+  // The page keeps its own copy of the report, so nothing loading elsewhere in
+  // the app can blank it. `report.key` says which choices it is for.
+  const [report, setReport] = useState({ key: null });
+  const [loading, setLoading] = useState(true);
+  const [failedKey, setFailedKey] = useState(null);
+  const latestRequest = useRef(0);
+  const courseIds = getChosenIntakeIds(intakes, course, intake);
+  const reportKey = [reportType, dates.startDate, dates.endDate, courseIds].join('|');
 
-  // Update export summaries when data loads
-  useEffect(() => {
-    if (paymentStats && outstandingReport) {
-      const totalCollected = paymentStats?.totalStats?.[0]?.totalAmount || 0;
-      const totalPayments = paymentStats?.totalStats?.[0]?.totalPayments || 0;
-      const outstandingBalance = outstandingReport?.summary?.totalOutstanding || 0;
-      const totalFees = totalCollected + outstandingBalance;
-      const collectionRate = totalFees > 0 ? (totalCollected / totalFees) * 100 : 0;
-      
-      setExportSummary({
-        totalFees,
-        totalCollected,
-        outstandingBalance,
-        totalPayments,
-        collectionRate
-      });
-    }
-  }, [paymentStats, outstandingReport]);
-
-  // Update outstanding export summary
-  useEffect(() => {
-    if (outstandingReport?.summary) {
-      const summary = outstandingReport.summary;
-      const studentsWithBalance = outstandingReport.students?.filter(s => s.totalBalance > 0) || [];
-      const fullyPaidStudents = outstandingReport.students?.filter(s => ['paid', 'overpaid'].includes(s.status)) || [];
-      
-      setOutstandingExportSummary({
-        totalFees: summary.totalFees || 0,
-        totalOutstanding: summary.totalOutstanding || 0,
-        totalPaid: summary.totalPaid || 0,
-        studentsWithBalance: studentsWithBalance.length,
-        unpaidStudents: summary.unpaidCount || 0,
-        fullyPaidStudents: fullyPaidStudents.length
-      });
-    }
-  }, [outstandingReport]);
-
-  const loadReports = async () => {
+  const loadReport = async () => {
+    const request = ++latestRequest.current;
+    setLoading(true);
+    setFailedKey(null);
     try {
-      // Always fetch outstanding report - it doesn't need date params
-      await fetchOutstandingReport();
-
-      // For collection report, only fetch if we have valid date range
-      if (reportType === 'collection') {
-        const { startDate, endDate } = getDateRangeParams();
-        // Every payment in the period, without filters left by another page
-        resetFilters();
-        await fetchPayments({ startDate, endDate, limit: 1000 });
-        
-        // Only fetch collection report if we have valid dates or custom range
-        if (dateRange === 'custom' && startDate && endDate) {
-          await fetchCollectionReport({ startDate, endDate, groupBy });
-          await fetchPaymentStats({ startDate, endDate });
-        } else if (dateRange !== 'all' && dateRange !== 'custom') {
-          // Predefined date range (today, week, month, etc.)
-          await fetchCollectionReport({ startDate, endDate, groupBy });
-          await fetchPaymentStats({ startDate, endDate });
-        } else {
-          // 'all' date range - fetch all payment stats without date filter
-          await fetchPaymentStats({});
-        }
-      } else if (reportType === 'outstanding') {
-        // Already fetched above
-      } else if (reportType === 'method' || reportType === 'trend') {
-        const { startDate, endDate } = getDateRangeParams();
-        if (dateRange === 'custom' && startDate && endDate) {
-          await fetchPaymentStats({ startDate, endDate });
-        } else if (dateRange !== 'all' && dateRange !== 'custom') {
-          await fetchPaymentStats({ startDate, endDate });
-        } else {
-          await fetchPaymentStats({});
-        }
-      }
+      const data = await fetchReport(reportType, dates, courseIds);
+      // Another report may have been chosen while this one was loading
+      if (request !== latestRequest.current) return false;
+      setReport({ key: reportKey, ...data });
+      return true;
     } catch (error) {
+      if (request !== latestRequest.current) return false;
       console.error('Error loading reports:', error);
-      // Don't show toast for "all" date range
-      if (dateRange !== 'all') {
-        toast.error('Failed to load report data');
-      }
+      setFailedKey(reportKey);
+      toast.error('Failed to load report data');
+      return false;
+    } finally {
+      if (request === latestRequest.current) setLoading(false);
     }
   };
 
-  const getDateRangeParams = () => {
-    // For 'all' date range, return empty - we'll handle it differently
-    if (dateRange === 'all') {
-      return { startDate: '', endDate: '' };
-    }
+  useEffect(() => {
+    courseAPI.getIntakes()
+      .then(response => setIntakes(response.data.data))
+      .catch(() => toast.error('The courses could not be loaded to choose from'));
+  }, []);
 
-    if (dateRange === 'custom') {
-      return {
-        startDate: customStartDate,
-        endDate: customEndDate
-      };
-    }
+  // Load again whenever another report, course, intake or period is chosen
+  useEffect(() => {
+    loadReport();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportKey]);
 
-    const end = new Date();
-    const start = new Date();
+  const isReady = report.key === reportKey;
+  const { paymentStats, outstandingReport, payments = [] } = isReady ? report : {};
 
-    switch (dateRange) {
-      case 'today':
-        start.setHours(0, 0, 0, 0);
-        end.setHours(23, 59, 59, 999);
-        break;
-      case 'week':
-        start.setDate(end.getDate() - 7);
-        break;
-      case 'month':
-        start.setMonth(end.getMonth() - 1);
-        break;
-      case 'quarter':
-        start.setMonth(end.getMonth() - 3);
-        break;
-      case 'year':
-        start.setFullYear(end.getFullYear() - 1);
-        break;
-      default:
-        return { startDate: '', endDate: '' };
-    }
-
-    return {
-      startDate: start.toISOString().split('T')[0],
-      endDate: end.toISOString().split('T')[0]
-    };
+  const totalCollected = paymentStats?.totalStats?.[0]?.totalAmount || 0;
+  const outstandingBalance = outstandingReport?.summary?.totalOutstanding || 0;
+  const totalFees = totalCollected + outstandingBalance;
+  const exportSummary = {
+    totalFees,
+    totalCollected,
+    outstandingBalance,
+    totalPayments: paymentStats?.totalStats?.[0]?.totalPayments || 0,
+    collectionRate: totalFees > 0 ? (totalCollected / totalFees) * 100 : 0
   };
 
-  const handleRefresh = () => {
-    loadReports();
-    toast.success('Reports refreshed');
+  const outstandingStudents = outstandingReport?.students?.filter(s => s.totalBalance > 0) || [];
+  const fullyPaidStudents = outstandingReport?.students?.filter(s => ['paid', 'overpaid'].includes(s.status)) || [];
+  const outstandingExportSummary = {
+    totalFees: outstandingReport?.summary?.totalFees || 0,
+    totalOutstanding: outstandingBalance,
+    totalPaid: outstandingReport?.summary?.totalPaid || 0,
+    studentsWithBalance: outstandingStudents.length,
+    unpaidStudents: outstandingReport?.summary?.unpaidCount || 0,
+    fullyPaidStudents: fullyPaidStudents.length
   };
 
-  const handleReportTypeChange = (type) => {
-    setReportType(type);
-    if (type === 'outstanding') {
-      setDateRange('all');
-      setCustomStartDate('');
-      setCustomEndDate('');
-    }
+  const handleRefresh = async () => {
+    if (await loadReport()) toast.success('Reports refreshed');
+  };
+
+  const handleCourseChange = (value) => {
+    setCourse(value);
+    // The course may not have run in the month chosen before
+    if (!getIntakeOptions(intakes, value).includes(intake)) setIntake('');
   };
 
   const handleDateRangeChange = (range) => {
     setDateRange(range);
-    if (range === 'all') {
-      setCustomStartDate('');
-      setCustomEndDate('');
-      setShowDatePicker(false);
-    } else if (range === 'custom') {
-      setShowDatePicker(true);
-    } else {
-      setShowDatePicker(false);
-    }
+    // Custom dates take effect once they are applied
+    if (range === 'custom') return;
+    setCustomStartDate('');
+    setCustomEndDate('');
+    setDates(getPresetDates(range));
   };
 
   const handleCustomDateApply = () => {
-    setShowDatePicker(false);
-    if (customStartDate && customEndDate) {
-      loadReports();
-    } else {
+    if (!customStartDate || !customEndDate) {
       toast.error('Please select both start and end dates');
+    } else if (customStartDate > customEndDate) {
+      toast.error('The start date must come before the end date');
+    } else {
+      setDates({ startDate: customStartDate, endDate: customEndDate });
     }
-  };
-
-  const handleCustomDateClear = () => {
-    setCustomStartDate('');
-    setCustomEndDate('');
-    setDateRange('all');
-    setShowDatePicker(false);
   };
 
   const handlePrint = () => {
@@ -314,9 +264,8 @@ const FeeReports = () => {
   };
 
   const methodChartData = prepareMethodChartDataWithColors(paymentStats?.byMethod);
-  const purposeChartData = preparePurposeChartData(paymentStats?.byPurpose);
-  const dailyTrendData = prepareDailyTrendData(paymentStats?.byDay);
-  const monthlyTrendData = prepareMonthlyTrendData(paymentStats?.byMonth);
+  const methodTotal = methodChartData.reduce((sum, item) => sum + item.value, 0);
+  const trendData = groupCollections(paymentStats?.byDay, groupBy);
 
   // Prepare export data for Collection Report
   const collectionExportData = payments.map(payment => ({
@@ -363,6 +312,34 @@ const FeeReports = () => {
     return null;
   };
 
+  const methodChart = (
+    <ResponsiveContainer width="100%" height="100%">
+      <RePieChart>
+        <Pie
+          data={methodChartData}
+          cx="50%"
+          cy="50%"
+          innerRadius="48%"
+          outerRadius="78%"
+          paddingAngle={methodChartData.length > 1 ? 2 : 0}
+          stroke={methodChartData.length > 1 ? '#fff' : 'none'}
+          dataKey="value"
+        >
+          {methodChartData.map(entry => <Cell key={entry.method} fill={entry.color} />)}
+          <Label value={formatCurrency(methodTotal)} position="center" className="text-lg font-bold" fill="#111827" />
+        </Pie>
+        <Tooltip content={<CustomTooltip />} />
+        <Legend
+          formatter={(name, { payload }) => (
+            <span className="text-sm text-gray-700">
+              {name} {Math.round((payload.value / methodTotal) * 100)}%
+            </span>
+          )}
+        />
+      </RePieChart>
+    </ResponsiveContainer>
+  );
+
   const dateRangeOptions = [
     { value: 'all', label: 'All Time' },
     { value: 'today', label: 'Today' },
@@ -376,6 +353,7 @@ const FeeReports = () => {
   const reportTypes = [
     { id: 'collection', label: 'Collection Report' },
     { id: 'outstanding', label: 'Outstanding Report' },
+    { id: 'comparison', label: 'Intakes & Courses' },
     { id: 'method', label: 'Payment Method Analysis' },
     { id: 'trend', label: 'Trend Analysis' }
   ];
@@ -383,37 +361,28 @@ const FeeReports = () => {
   const terminated = getOwedByStatus(outstandingReport?.students, 'terminated');
   const discontinued = getOwedByStatus(outstandingReport?.students, 'discontinued');
 
-  // Calculate outstanding stats correctly
-  const outstandingStudents = outstandingReport?.students?.filter(s => s.totalBalance > 0) || [];
-  const fullyPaidStudents = outstandingReport?.students?.filter(s => ['paid', 'overpaid'].includes(s.status)) || [];
-
-  if (loading) {
-    return (
-      <>
-        <div className="flex items-center justify-center min-h-96">
-          <div className="text-center">
-            <Loader className="w-12 h-12 animate-spin text-green-600 mx-auto mb-4" />
-            <p className="text-gray-600">Loading report data...</p>
-          </div>
-        </div>
-      </>
-    );
-  }
-
-  const reportDates = getDateRangeParams();
-  const exportPeriod = reportType !== 'outstanding' && reportDates.startDate
-    ? `${formatDate(reportDates.startDate)} to ${formatDate(reportDates.endDate)}`
+  const courseOptions = getCourseOptions(intakes);
+  const intakeOptions = getIntakeOptions(intakes, course);
+  const exportDates = dates.startDate
+    ? `${isAboutStudents(reportType) ? 'Students enrolled ' : ''}${formatDate(dates.startDate)} to ${formatDate(dates.endDate)}`
     : '';
-  const currentConfig = reportType === 'outstanding' ? outstandingReportExportConfig : feesDashboardExportConfig;
-  const currentExportData = reportType === 'outstanding' ? outstandingExportData : collectionExportData;
-  const currentExportSummary = reportType === 'outstanding' ? outstandingExportSummary : exportSummary;
+  const exportPeriod = [
+    courseOptions.find(option => option.value === course)?.label,
+    intake && `${intake} intake`,
+    exportDates
+  ].filter(Boolean).join(', ');
+  const comparisonRows = reportType === 'comparison' ? getIntakeRows(outstandingReport?.students, intakes) : [];
+  const [currentConfig, currentExportData, currentExportSummary] = {
+    outstanding: [outstandingReportExportConfig, outstandingExportData, outstandingExportSummary],
+    comparison: [comparisonExportConfig, comparisonRows, outstandingExportSummary]
+  }[reportType] || [{ ...feesDashboardExportConfig, filename: 'collection_report' }, collectionExportData, exportSummary];
 
   return (
     <>
       <div className="max-w-7xl mx-auto">
         {/* Header */}
         <div className="mb-8">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center space-x-4">
               <button
                 onClick={() => navigate('/fees')}
@@ -432,7 +401,7 @@ const FeeReports = () => {
               </div>
             </div>
 
-            <div className="flex space-x-3">
+            <div className="flex flex-wrap gap-3">
               <button
                 onClick={handleRefresh}
                 disabled={loading}
@@ -453,7 +422,7 @@ const FeeReports = () => {
               <ExportButtons
                 data={currentExportData}
                 config={currentConfig}
-                filename={reportType === 'outstanding' ? 'outstanding_report' : 'collection_report'}
+                filename={currentConfig.filename}
                 period={exportPeriod}
                 buttonStyle="default"
                 buttonText="Export Report"
@@ -465,14 +434,14 @@ const FeeReports = () => {
 
         {/* Report Controls */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div>
+          <div className="flex flex-wrap gap-4">
+            <div className="flex-1 basis-48 xl:basis-0 min-w-0">
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Report Type
               </label>
               <select
                 value={reportType}
-                onChange={(e) => handleReportTypeChange(e.target.value)}
+                onChange={(e) => setReportType(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
               >
                 {reportTypes.map(type => (
@@ -481,66 +450,55 @@ const FeeReports = () => {
               </select>
             </div>
 
-            {reportType !== 'outstanding' && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Date Range
-                </label>
-                <select
-                  value={dateRange}
-                  onChange={(e) => handleDateRangeChange(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                >
-                  {dateRangeOptions.map(option => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <div className="flex-1 basis-48 xl:basis-0 min-w-0">
+              <label htmlFor="report-course" className="block text-sm font-medium text-gray-700 mb-2">
+                Course
+              </label>
+              <select
+                id="report-course"
+                value={course}
+                onChange={(e) => handleCourseChange(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+              >
+                <option value="">All courses</option>
+                {courseOptions.map(option => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </div>
 
-            {dateRange === 'custom' && reportType !== 'outstanding' && (
-              <>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Start Date
-                  </label>
-                  <input
-                    type="date"
-                    value={customStartDate}
-                    onChange={(e) => setCustomStartDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                  />
-                </div>
-                <div className="flex items-end space-x-2">
-                  <div className="flex-1">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      End Date
-                    </label>
-                    <input
-                      type="date"
-                      value={customEndDate}
-                      onChange={(e) => setCustomEndDate(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                    />
-                  </div>
-                  <button
-                    onClick={handleCustomDateApply}
-                    className="px-3 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 transition-colors whitespace-nowrap"
-                  >
-                    Apply
-                  </button>
-                  <button
-                    onClick={handleCustomDateClear}
-                    className="px-3 py-2 border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors whitespace-nowrap"
-                  >
-                    Clear
-                  </button>
-                </div>
-              </>
-            )}
+            <div className="flex-1 basis-48 xl:basis-0 min-w-0">
+              <label htmlFor="report-intake" className="block text-sm font-medium text-gray-700 mb-2">
+                Intake
+              </label>
+              <select
+                id="report-intake"
+                value={intake}
+                onChange={(e) => setIntake(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+              >
+                <option value="">All intakes</option>
+                {intakeOptions.map(label => <option key={label} value={label}>{label}</option>)}
+              </select>
+            </div>
 
-            {reportType === 'collection' && (
-              <div>
+            <div className="flex-1 basis-48 xl:basis-0 min-w-0">
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Date Range
+              </label>
+              <select
+                value={dateRange}
+                onChange={(e) => handleDateRangeChange(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+              >
+                {dateRangeOptions.map(option => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </div>
+
+            {(reportType === 'collection' || reportType === 'trend') && (
+              <div className="flex-1 basis-48 xl:basis-0 min-w-0">
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Group By
                 </label>
@@ -556,7 +514,69 @@ const FeeReports = () => {
               </div>
             )}
           </div>
+
+          {dateRange === 'custom' && (
+            <div className="flex flex-col md:flex-row md:items-end gap-4 mt-4">
+              <div className="flex-1 min-w-0">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Start Date
+                </label>
+                <input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(e) => setCustomStartDate(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                />
+              </div>
+              <div className="flex-1 min-w-0">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  End Date
+                </label>
+                <input
+                  type="date"
+                  value={customEndDate}
+                  onChange={(e) => setCustomEndDate(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                />
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={handleCustomDateApply}
+                  className="px-4 py-2 border border-green-600 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 transition-colors"
+                >
+                  Apply
+                </button>
+                <button
+                  onClick={() => handleDateRangeChange('all')}
+                  className="px-4 py-2 border border-gray-300 text-gray-700 font-medium rounded-lg hover:bg-gray-50 transition-colors"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
+
+          {isAboutStudents(reportType) && (
+            <p className="mt-3 text-sm text-gray-500">
+              The dates are when students enrolled. Payments made since then are all counted.
+            </p>
+          )}
         </div>
+
+        {failedKey === reportKey && !isReady && (
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-10 text-center">
+            <AlertCircle className="mx-auto h-10 w-10 text-red-500 mb-3" />
+            <p className="text-gray-700 mb-4">This report could not be loaded.</p>
+            <button
+              onClick={loadReport}
+              className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 transition-colors"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
+        {!isReady && failedKey !== reportKey && <FeeReportSkeleton type={reportType} />}
 
         {/* Summary Section - Collection Report */}
         {reportType === 'collection' && paymentStats?.totalStats?.[0] && (
@@ -713,7 +733,11 @@ const FeeReports = () => {
         )}
 
         {/* Charts Section */}
-        {(reportType === 'collection' || reportType === 'method' || reportType === 'trend') && (
+        {isReady && reportType === 'comparison' && (
+          <IntakeCourseComparison rows={comparisonRows} totalStudents={outstandingReport?.summary?.totalStudents} />
+        )}
+
+        {isReady && !isAboutStudents(reportType) && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-6">
             <button
               onClick={() => toggleSection('charts')}
@@ -728,6 +752,22 @@ const FeeReports = () => {
 
             {expandedSections.charts && (
               <div className="p-6">
+                {methodChartData.length === 0 && (
+                  <p className="py-12 text-center text-gray-500">No payments match what you chose</p>
+                )}
+
+                {reportType === 'method' && methodChartData.length > 0 && (
+                  <div className="max-w-2xl mx-auto">
+                    <h4 className="text-base font-medium text-gray-700 mb-2 flex items-center justify-center">
+                      <PieChart className="w-4 h-4 mr-2 text-green-600" />
+                      Payment Methods
+                    </h4>
+                    <div className="h-80 sm:h-[26rem]">{methodChart}</div>
+                  </div>
+                )}
+
+                {reportType !== 'method' && methodChartData.length > 0 && (
+                <>
                 <div className="flex space-x-2 mb-6">
                   <button
                     onClick={() => setChartType('line')}
@@ -762,67 +802,26 @@ const FeeReports = () => {
                 </div>
 
                 <div className="flex flex-col lg:flex-row gap-6">
-                  <div className="lg:w-1/3 space-y-6">
-                    {methodChartData.length > 0 && (
-                      <div className="h-80">
-                        <h4 className="text-sm font-medium text-gray-700 mb-4 flex items-center">
-                          <PieChart className="w-4 h-4 mr-2 text-green-600" />
-                          Payment Methods
-                        </h4>
-                        <ResponsiveContainer width="100%" height="100%">
-                          <RePieChart>
-                            <Pie
-                              data={methodChartData}
-                              cx="50%"
-                              cy="50%"
-                              innerRadius={60}
-                              outerRadius={100}
-                              paddingAngle={2}
-                              dataKey="value"
-                              label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                            >
-                              {methodChartData.map((entry, index) => (
-                                <Cell key={`cell-${index}`} fill={entry.color || CHART_COLORS[entry.method] || '#6b7280'} />
-                              ))}
-                            </Pie>
-                            <Tooltip content={<CustomTooltip />} />
-                            <Legend />
-                          </RePieChart>
-                        </ResponsiveContainer>
-                      </div>
-                    )}
-
-                    {purposeChartData.length > 0 && (
-                      <div className="h-80">
-                        <h4 className="text-sm font-medium text-gray-700 mb-4 flex items-center">
-                          <BarChart3 className="w-4 h-4 mr-2 text-green-600" />
-                          Payment Purposes
-                        </h4>
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={purposeChartData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                            <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                            <YAxis tick={{ fontSize: 12 }} />
-                            <Tooltip content={<CustomTooltip />} />
-                            <Bar dataKey="value" fill="#10b981" radius={[4, 4, 0, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    )}
+                  <div className="lg:w-1/3">
+                    <h4 className="text-sm font-medium text-gray-700 mb-4 flex items-center">
+                      <PieChart className="w-4 h-4 mr-2 text-green-600" />
+                      Payment Methods
+                    </h4>
+                    <div className="h-80">{methodChart}</div>
                   </div>
 
                   <div className="lg:w-2/3 h-96">
-                    {(reportType === 'trend' || reportType === 'collection') && dailyTrendData.length > 0 && (
+                    {trendData.length > 0 && (
                       <>
                         <h4 className="text-sm font-medium text-gray-700 mb-4 flex items-center">
                           <TrendingUp className="w-4 h-4 mr-2 text-green-600" />
                           {groupBy === 'day' ? 'Daily' : groupBy === 'week' ? 'Weekly' : 'Monthly'} Collection Trend
                         </h4>
-                        <ResponsiveContainer width="100%" height="100%">
+                        <ResponsiveContainer width="100%" height={340}>
                           {chartType === 'line' && (
-                            <LineChart data={dailyTrendData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                            <LineChart data={trendData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                               <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                              <XAxis dataKey="formattedDate" tick={{ fontSize: 12 }} />
+                              <XAxis dataKey="label" tick={{ fontSize: 12 }} />
                               <YAxis tick={{ fontSize: 12 }} />
                               <Tooltip content={<CustomTooltip />} />
                               <Legend />
@@ -830,18 +829,18 @@ const FeeReports = () => {
                             </LineChart>
                           )}
                           {chartType === 'bar' && (
-                            <BarChart data={dailyTrendData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                            <BarChart data={trendData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                               <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                              <XAxis dataKey="formattedDate" tick={{ fontSize: 12 }} />
+                              <XAxis dataKey="label" tick={{ fontSize: 12 }} />
                               <YAxis tick={{ fontSize: 12 }} />
                               <Tooltip content={<CustomTooltip />} />
                               <Bar dataKey="total" name="Amount" fill="#10b981" radius={[4, 4, 0, 0]} />
                             </BarChart>
                           )}
                           {chartType === 'area' && (
-                            <AreaChart data={dailyTrendData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                            <AreaChart data={trendData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                               <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                              <XAxis dataKey="formattedDate" tick={{ fontSize: 12 }} />
+                              <XAxis dataKey="label" tick={{ fontSize: 12 }} />
                               <YAxis tick={{ fontSize: 12 }} />
                               <Tooltip content={<CustomTooltip />} />
                               <Area type="monotone" dataKey="total" name="Amount" stroke="#10b981" fill="#10b981" fillOpacity={0.3} />
@@ -852,6 +851,8 @@ const FeeReports = () => {
                     )}
                   </div>
                 </div>
+                </>
+                )}
               </div>
             )}
           </div>
@@ -876,7 +877,6 @@ const FeeReports = () => {
               <div className="p-6">
                 <PaymentHistoryTable
                   payments={payments}
-                  loading={loading}
                   showActions={false}
                   showCourseInfo={true}
                   showStudentInfo={true}
@@ -887,7 +887,7 @@ const FeeReports = () => {
         )}
 
         {/* Outstanding Students Table */}
-        {reportType === 'outstanding' && (
+        {isReady && reportType === 'outstanding' && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
             <button
               onClick={() => toggleSection('details')}
@@ -971,7 +971,9 @@ const FeeReports = () => {
                 ) : (
                   <div className="text-center py-8">
                     <CheckCircle className="mx-auto h-12 w-12 text-green-500 mb-3" />
-                    <p className="text-gray-600 text-lg font-medium">All students are fully paid!</p>
+                    <p className="text-gray-600 text-lg font-medium">
+                      {outstandingReport?.students?.length ? 'All students are fully paid!' : 'No students match what you chose'}
+                    </p>
                     <p className="text-gray-500 text-sm mt-1">No outstanding balances to display.</p>
                   </div>
                 )}
