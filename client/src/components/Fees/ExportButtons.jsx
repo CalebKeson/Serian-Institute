@@ -183,7 +183,7 @@ const ExportButtons = ({
                     Columns <span className="font-normal text-gray-500">({chosen.length} of {columns.length})</span>
                   </p>
                   <div className="flex space-x-3 text-sm">
-                    <button type="button" onClick={() => chooseHidden([])} className="text-green-700 hover:underline">All</button>
+                    <button type="button" onClick={() => chooseHidden([])} className="text-blue-700 hover:underline">All</button>
                     <button type="button" onClick={() => chooseHidden(columns.map(c => c.header))} className="text-gray-500 hover:underline">None</button>
                   </div>
                 </div>
@@ -194,7 +194,7 @@ const ExportButtons = ({
                         type="checkbox"
                         checked={!hidden.includes(col.header)}
                         onChange={() => toggle(col.header)}
-                        className="w-4 h-4 mr-2.5 flex-shrink-0 accent-green-600"
+                        className="w-4 h-4 mr-2.5 flex-shrink-0 accent-blue-600"
                       />
                       {col.header}
                     </label>
@@ -215,7 +215,7 @@ const ExportButtons = ({
                           type="date"
                           value={dates[key]}
                           onChange={(e) => setDates({ ...dates, [key]: e.target.value })}
-                          className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                          className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                         />
                       </label>
                     ))}
@@ -233,7 +233,7 @@ const ExportButtons = ({
                       onClick={() => setFormat(key)}
                       aria-pressed={format === key}
                       className={`flex items-center justify-center px-2 py-2 rounded-lg text-sm font-medium border transition-colors ${
-                        format === key ? 'bg-green-600 border-green-600 text-white' : 'border-gray-300 text-gray-700 hover:bg-gray-50'
+                        format === key ? 'bg-blue-600 border-blue-600 text-white' : 'border-gray-300 text-gray-700 hover:bg-gray-50'
                       }`}
                     >
                       <Icon className="w-4 h-4 mr-1.5" />
@@ -253,7 +253,7 @@ const ExportButtons = ({
                 type="button"
                 onClick={handleExport}
                 disabled={isExporting || !chosen.length}
-                className="inline-flex items-center px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="inline-flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isExporting && <Loader className="w-4 h-4 mr-2 animate-spin" />}
                 {format === 'print' ? 'Print' : 'Export'}
@@ -261,7 +261,7 @@ const ExportButtons = ({
             </div>
           </div>
         </div>,
-        document.body
+        document.getElementById('page') || document.body
       )}
     </>
   );

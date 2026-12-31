@@ -1,10 +1,12 @@
 // src/components/Layout/Layout.jsx
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link, ScrollRestoration } from 'react-router';
+import { Link, ScrollRestoration, useLocation } from 'react-router';
 import { Bell, Menu } from 'lucide-react';
 import Sidebar from './Sidebar';
+import ThemeSwitch from './ThemeSwitch';
 import { useNotificationStore } from '../../stores/notificationStore';
+import { hasDarkMode, useIsDark } from '../../utils/theme';
 
 const ICONS_ONLY_KEY = 'sidebar-icons-only';
 const LARGE_SCREEN = '(min-width: 1024px)'; // the same width as Tailwind's lg
@@ -22,6 +24,9 @@ const Layout = ({ children }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isLarge, setIsLarge] = useState(() => window.matchMedia(LARGE_SCREEN).matches);
   const unread = useNotificationStore(s => s.unreadCount);
+
+  const { pathname } = useLocation();
+  const isDark = useIsDark() && hasDarkMode(pathname);
 
   const closeMenu = useCallback(() => setIsMenuOpen(false), []);
 
@@ -55,14 +60,14 @@ const Layout = ({ children }) => {
   }, [isMenuOpen, closeMenu]);
 
   return (
-    <div className="flex min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
+    <div className="flex min-h-screen">
       {/* A new page starts at its top; going back returns to where you were */}
       <ScrollRestoration />
 
       {isMenuOpen && <div className="lg:hidden fixed inset-0 z-40 bg-black/60" onClick={closeMenu} aria-hidden="true" />}
       <Sidebar iconsOnly={iconsOnly && isLarge} onToggleIcons={toggleIcons} isOpen={isMenuOpen} onClose={closeMenu} />
 
-      <div className="flex-1 flex flex-col min-w-0">
+      <div id="page" className={`flex-1 flex flex-col min-w-0 text-gray-900 [background:var(--page)] ${isDark ? 'dark' : ''}`}>
         <header className="lg:hidden sticky top-0 z-30 flex items-center h-14 px-2 bg-white border-b border-gray-200 shadow-sm">
           <button
             type="button"
@@ -78,10 +83,11 @@ const Layout = ({ children }) => {
             <span className="h-8 w-8 mr-2 flex-shrink-0 bg-gradient-to-r from-blue-600 to-indigo-700 rounded-lg flex items-center justify-center text-white font-bold text-xs">SC</span>
             <span className="font-semibold text-gray-900 truncate">Serian College</span>
           </Link>
+          <ThemeSwitch iconOnly className="justify-center h-11 w-11 ml-auto text-gray-600 hover:bg-gray-100 rounded-lg" />
           <Link
             to="/notifications"
             aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
-            className="relative flex items-center justify-center h-11 w-11 ml-auto text-gray-600 hover:bg-gray-100 rounded-lg"
+            className="relative flex items-center justify-center h-11 w-11 text-gray-600 hover:bg-gray-100 rounded-lg"
           >
             <Bell className="w-5 h-5" />
             {unread > 0 && (

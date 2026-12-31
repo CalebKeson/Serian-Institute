@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./dark.css";
 
 /*
  * How big everything is. Sizes follow the root font size, so this one setting

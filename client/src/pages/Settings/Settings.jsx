@@ -1,10 +1,12 @@
 // src/pages/Settings/Settings.jsx
 import React, { useState, useEffect } from 'react';
 import { useAuthStore } from '../../stores/authStore';
+import { useThemeStore } from '../../utils/theme';
 import toast from 'react-hot-toast';
 
 const Settings = () => {
   const { user } = useAuthStore();
+  const { theme: chosenTheme, setTheme } = useThemeStore();
   const [activeTab, setActiveTab] = useState('general');
   const [settings, setSettings] = useState({
     // General Settings
@@ -15,7 +17,6 @@ const Settings = () => {
     timezone: 'Africa/Nairobi',
     
     // Display Settings
-    theme: 'light',
     compactView: false,
     showAvatars: true,
     animationLevel: 'normal',
@@ -74,7 +75,6 @@ const Settings = () => {
       marketingEmails: false,
       language: 'english',
       timezone: 'Africa/Nairobi',
-      theme: 'light',
       compactView: false,
       showAvatars: true,
       animationLevel: 'normal',
@@ -89,6 +89,7 @@ const Settings = () => {
     };
     
     setSettings(defaultSettings);
+    setTheme('light');
     toast.success('Settings reset to defaults');
   };
 
@@ -259,7 +260,7 @@ const Settings = () => {
                               onChange={(e) => handleSettingChange('general', 'marketingEmails', e.target.checked)}
                               className="sr-only peer"
                             />
-                            <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                            <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#fff] after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                           </label>
                         </div>
                       </div>
@@ -288,7 +289,7 @@ const Settings = () => {
                               <label
                                 key={theme.id}
                                 className={`cursor-pointer p-4 border-2 rounded-xl transition-all duration-200 ${
-                                  settings.theme === theme.id
+                                  chosenTheme === theme.id
                                     ? 'border-blue-500 bg-blue-50'
                                     : 'border-gray-200 hover:border-gray-300'
                                 }`}
@@ -297,8 +298,8 @@ const Settings = () => {
                                   type="radio"
                                   name="theme"
                                   value={theme.id}
-                                  checked={settings.theme === theme.id}
-                                  onChange={(e) => handleSettingChange('display', 'theme', e.target.value)}
+                                  checked={chosenTheme === theme.id}
+                                  onChange={() => setTheme(theme.id)}
                                   className="sr-only"
                                 />
                                 <div className="flex flex-col items-center">
@@ -356,7 +357,7 @@ const Settings = () => {
                                 onChange={(e) => handleSettingChange('display', 'compactView', e.target.checked)}
                                 className="sr-only peer"
                               />
-                              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#fff] after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                             </label>
                           </div>
 
@@ -372,7 +373,7 @@ const Settings = () => {
                                 onChange={(e) => handleSettingChange('display', 'showAvatars', e.target.checked)}
                                 className="sr-only peer"
                               />
-                              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#fff] after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                             </label>
                           </div>
                         </div>
@@ -434,7 +435,7 @@ const Settings = () => {
                                 onChange={(e) => handleSettingChange('privacy', 'showOnlineStatus', e.target.checked)}
                                 className="sr-only peer"
                               />
-                              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#fff] after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                             </label>
                           </div>
 
@@ -450,7 +451,7 @@ const Settings = () => {
                                 onChange={(e) => handleSettingChange('privacy', 'allowTagging', e.target.checked)}
                                 className="sr-only peer"
                               />
-                              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#fff] after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                             </label>
                           </div>
                         </div>
@@ -527,7 +528,7 @@ const Settings = () => {
                                     onChange={(e) => handleSettingChange('notifications', notif.key, e.target.checked)}
                                     className="sr-only peer"
                                   />
-                                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#fff] after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                                 </label>
                               </div>
                             ))}

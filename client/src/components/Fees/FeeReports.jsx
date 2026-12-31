@@ -21,6 +21,7 @@ import { formatCompact, formatCurrency, formatDate, getOwedByStatus } from '../.
 import { getPaymentAdmissionNumber } from '../../utils/admissionNumber';
 import { outstandingReportExportConfig, feesDashboardExportConfig, comparisonExportConfig } from '../../utils/exportConfigs';
 import { CARD, INPUT, LABEL, PAGE, PRIMARY, SECONDARY, SELECT } from '../../utils/feesStyles';
+import { AXIS, BLUE, GRID, HOVER, SURFACE, TICK } from '../../utils/chartColors';
 import { MethodRing } from '../Dashboard/DashboardCharts';
 import Figure from '../Dashboard/Figure';
 import ExportButtons from './ExportButtons';
@@ -106,8 +107,6 @@ const fetchReport = async (type, { startDate, endDate }, courseId) => {
   };
 };
 
-const BLUE = '#2563eb';
-const TICK = { fontSize: 12, fill: '#4b5563' };
 const CHARTS = { line: LineChart, bar: BarChart, area: AreaChart };
 
 const TrendTooltip = ({ active, payload }) => {
@@ -124,15 +123,15 @@ const TrendTooltip = ({ active, payload }) => {
 const TrendChart = ({ data, type }) => {
   const Chart = CHARTS[type];
   const series = { dataKey: 'total', isAnimationActive: false };
-  const line = { ...series, type: 'linear', stroke: BLUE, strokeWidth: 2.5, activeDot: { r: 6, stroke: '#fff', strokeWidth: 2 } };
+  const line = { ...series, type: 'linear', stroke: BLUE, strokeWidth: 2.5, activeDot: { r: 6, stroke: SURFACE, strokeWidth: 2 } };
   return (
     <div className="h-80">
       <ResponsiveContainer width="100%" height="100%">
         <Chart data={data} margin={{ top: 8, right: 24, left: 0, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke="#e5e7eb" />
-          <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={{ stroke: '#d1d5db' }} minTickGap={16} />
+          <CartesianGrid vertical={false} stroke={GRID} />
+          <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={AXIS} minTickGap={16} />
           <YAxis tickFormatter={formatCompact} tick={TICK} tickLine={false} axisLine={false} width={44} />
-          <Tooltip cursor={type === 'bar' ? { fill: '#f3f4f6' } : { stroke: '#d1d5db' }} content={<TrendTooltip />} />
+          <Tooltip cursor={type === 'bar' ? { fill: HOVER } : AXIS} content={<TrendTooltip />} />
           {type === 'line' && <Line {...line} dot={{ r: 3, fill: BLUE, strokeWidth: 0 }} />}
           {type === 'bar' && <Bar {...series} fill={BLUE} maxBarSize={32} radius={[4, 4, 0, 0]} />}
           {type === 'area' && <Area {...line} fill={BLUE} fillOpacity={0.15} />}
