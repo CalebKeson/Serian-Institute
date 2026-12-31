@@ -1,644 +1,259 @@
 // src/pages/Dashboard/AdminDashboard.jsx
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
-import {
-  LayoutDashboard,
-  Users,
-  BookOpen,
-  DollarSign,
-  TrendingUp,
-  Calendar,
-  RefreshCw,
-  Bell,
-  AlertCircle,
-  CreditCard,
-  UserPlus,
-  FileText,
-  PieChart,
-  BarChart3,
-  ChevronDown,
-  ChevronUp
-} from 'lucide-react';
-// REMOVED: import Layout from '../../components/Layout/Layout';
-import { useAuthStore } from '../../stores/authStore';
-import { useStudentStore } from '../../stores/studentStore';
-import { useCourseStore } from '../../stores/courseStore';
-import { usePaymentStore } from '../../stores/paymentStore';
-import { useEnrollmentStore } from '../../stores/enrollmentStore';
-import { useAttendanceStore } from '../../stores/attendanceStore';
-import RevenueChart from '../../components/Dashboard/RevenueChart';
-import PaymentMethodsChart from '../../components/Dashboard/PaymentMethodsChart';
-import EnrollmentChart from '../../components/Dashboard/EnrollmentChart';
-import { formatCurrency } from '../../utils/feeFormatter';
-import toast from 'react-hot-toast';
+// The admin's first page: what needs attention now, and how a year is going.
 
-const PERIODS = [
-  { value: 'all', label: 'All Time' },
-  { value: 'today', label: 'Today' },
-  { value: 'week', label: 'This Week' },
-  { value: 'month', label: 'This Month' },
-  { value: 'quarter', label: 'This Quarter' },
-  { value: 'year', label: 'This Year' }
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import { CreditCard, FileText, GraduationCap, MessageSquare, Receipt, RefreshCw, TrendingUp, UserPlus, Wallet } from 'lucide-react';
+import { useAuthStore } from '../../stores/authStore';
+import { dashboardAPI } from '../../services/dashboardAPI';
+import { formatCurrency } from '../../utils/feeFormatter';
+import Panel from '../../components/Dashboard/Panel';
+import {
+  CourseBars, EnquiryLine, IntakeColumns, MethodRing, MoneyChart, OutcomeSplit
+} from '../../components/Dashboard/DashboardCharts';
+import {
+  AttentionList, RecentEnquiries, RecentPayments, UpcomingEvents
+} from '../../components/Dashboard/DashboardLists';
+
+const SHORTCUTS = [
+  { label: 'Record payment', to: '/fees/record-payment', icon: CreditCard },
+  { label: 'Add student', to: '/students/add', icon: UserPlus },
+  { label: 'Record expense', to: '/expenses/add', icon: Receipt },
+  { label: 'Fee reports', to: '/fees/reports', icon: FileText }
 ];
 
-// Before the first record, for figures that need a start date
-const EARLIEST_DATE = '2000-01-01';
+const getGreeting = () => {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  return hour < 17 ? 'Good afternoon' : 'Good evening';
+};
+
+// Keeps the last data while newer data loads, so the page does not blink
+const useSection = (load) => {
+  const [state, setState] = useState({ data: null, failed: false, loading: true });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let isCurrent = true;
+    setState(previous => ({ ...previous, failed: false, loading: true }));
+    load()
+      .then(response => isCurrent && setState({ data: response.data.data, failed: false, loading: false }))
+      .catch(() => isCurrent && setState({ data: null, failed: true, loading: false }));
+    return () => { isCurrent = false; };
+  }, [load, attempt]);
+
+  return { ...state, reload: () => setAttempt(count => count + 1) };
+};
+
+const Figure = ({ label, value, note, icon, color, to, isMain, isReady, failed }) => {
+  const Icon = icon;
+  const grey = isMain ? 'bg-white/30' : 'bg-gray-200';
+  return (
+    <Link
+      to={to}
+      className={`block rounded-2xl p-5 border shadow-sm hover:shadow-md min-w-0 ${
+        isMain ? 'bg-gradient-to-br from-blue-600 to-indigo-700 border-transparent text-white' : 'bg-white border-gray-200 text-gray-900'}`}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <span className={`text-sm font-medium ${isMain ? 'text-blue-50' : 'text-gray-600'}`}>{label}</span>
+        <span className={`h-9 w-9 rounded-xl flex items-center justify-center flex-shrink-0 ${isMain ? 'bg-white/20' : color}`}>
+          <Icon className="w-5 h-5" />
+        </span>
+      </div>
+      {isReady ? (
+        <>
+          <p className="mt-2 text-2xl font-bold">{value}</p>
+          <p className={`mt-1 text-sm ${isMain ? 'text-blue-50' : 'text-gray-500'}`}>{note}</p>
+        </>
+      ) : failed ? <p className="mt-4 text-sm">Could not be loaded</p> : (
+        <div className="animate-pulse" aria-hidden="true">
+          <div className={`mt-3 h-6 w-32 rounded ${grey}`} />
+          <div className={`mt-3 h-3 w-24 rounded ${grey}`} />
+        </div>
+      )}
+    </Link>
+  );
+};
+
+const BigFigure = ({ value, note }) => (
+  <div className="mb-auto">
+    <p className="text-2xl font-bold text-gray-900">{value}</p>
+    <p className="text-sm text-gray-500 mt-1">{note}</p>
+  </div>
+);
 
 const AdminDashboard = () => {
-  const navigate = useNavigate();
   const { user } = useAuthStore();
-  const { studentCount, fetchStudentCount } = useStudentStore();
-  const { courseCount, fetchCourseCount } = useCourseStore();
-  const { 
-    paymentStats, 
-    fetchPaymentStats,
-    outstandingReport,
-    fetchOutstandingReport,
-    loading: paymentLoading 
-  } = usePaymentStore();
-  const { fetchEnrollmentStats, enrollmentStats } = useEnrollmentStore();
-  const { fetchAttendanceStats, attendanceStats } = useAttendanceStore();
+  // Without a year, the server picks the latest one with a payment
+  const [year, setYear] = useState('');
+  const [course, setCourse] = useState('');
 
-  const [loading, setLoading] = useState(true);
-  const [lastUpdated, setLastUpdated] = useState(new Date());
-  const [dateRange, setDateRange] = useState('all');
-  const [dataErrors, setDataErrors] = useState({});
-  
-  // Chart type states
-  const [revenueChartType, setRevenueChartType] = useState('line');
-  const [paymentChartType, setPaymentChartType] = useState('pie');
-  const [enrollmentChartType, setEnrollmentChartType] = useState('bar');
-  
-  // Expanded sections
-  const [expandedSections, setExpandedSections] = useState({
-    revenue: true,
-    payments: true,
-    enrollment: true,
-    attendance: true
-  });
+  const loadToday = useCallback(() => dashboardAPI.getToday(), []);
+  const loadOverview = useCallback(
+    () => dashboardAPI.getOverview({ year: year || undefined, listing: course || undefined }),
+    [year, course]
+  );
+  const today = useSection(loadToday);
+  const overview = useSection(loadOverview);
 
-  // Load all dashboard data
+  // The choices stay in place if a later load fails
+  const [choices, setChoices] = useState({ years: [], courses: [] });
   useEffect(() => {
-    loadDashboardData();
-  }, [dateRange]);
+    if (overview.data) setChoices({ years: overview.data.years, courses: overview.data.courses });
+  }, [overview.data]);
 
-  const loadDashboardData = async () => {
-    setLoading(true);
-    setDataErrors({});
-    
-    const { startDate, endDate } = getDateRangeParams();
-    const promises = [
-      { name: 'students', fn: fetchStudentCount() },
-      { name: 'courses', fn: fetchCourseCount() },
-      { name: 'payments', fn: fetchPaymentStats({ startDate, endDate }) },
-      { name: 'outstanding', fn: fetchOutstandingReport() },
-      { name: 'enrollments', fn: fetchEnrollmentStats() },
-      { name: 'attendance', fn: fetchAttendanceStats(null, null, startDate || EARLIEST_DATE, endDate || new Date().toISOString().split('T')[0]) }
-    ];
+  const now = today.data;
+  const period = overview.data;
+  const chosenYear = year || period?.year || '';
+  const withPeriod = (text) => (period ? `${text}, ${period.year === 'all' ? 'all time' : period.year}` : text);
 
-    const results = await Promise.allSettled(promises.map(p => p.fn));
-    
-    const errors = {};
-    results.forEach((result, index) => {
-      if (result.status === 'rejected') {
-        errors[promises[index].name] = true;
-        console.warn(`Failed to load ${promises[index].name}:`, result.reason);
-      }
-    });
-    
-    setDataErrors(errors);
-    setLastUpdated(new Date());
-    setLoading(false);
+  const nowPanel = { data: now, failed: today.failed, onRetry: today.reload };
+  const periodPanel = { data: period, failed: overview.failed, onRetry: overview.reload, isStale: overview.loading && Boolean(period) };
+  const isLoading = today.loading || overview.loading;
+  const refresh = () => { today.reload(); overview.reload(); };
 
-    if (Object.keys(errors).length > 0) {
-      toast.error('Some dashboard data failed to load');
-    }
-  };
-
-  const getDateRangeParams = () => {
-    if (dateRange === 'all') return {};
-
-    const end = new Date();
-    const start = new Date();
-
-    switch (dateRange) {
-      case 'today':
-        start.setHours(0, 0, 0, 0);
-        end.setHours(23, 59, 59, 999);
-        break;
-      case 'week':
-        start.setDate(end.getDate() - 7);
-        break;
-      case 'month':
-        start.setMonth(end.getMonth() - 1);
-        break;
-      case 'quarter':
-        start.setMonth(end.getMonth() - 3);
-        break;
-      case 'year':
-        start.setFullYear(end.getFullYear() - 1);
-        break;
-      default:
-        start.setMonth(end.getMonth() - 1);
-    }
-
-    return {
-      startDate: start.toISOString().split('T')[0],
-      endDate: end.toISOString().split('T')[0]
-    };
-  };
-
-  const handleRefresh = () => {
-    loadDashboardData();
-    toast.success('Dashboard refreshed');
-  };
-
-  const handleDateRangeChange = (range) => {
-    setDateRange(range);
-  };
-
-  const toggleSection = (section) => {
-    setExpandedSections(prev => ({
-      ...prev,
-      [section]: !prev[section]
-    }));
-  };
-
-  // Get stats from stores with fallbacks
-  const totalStudents = studentCount || 0;
-  const totalCourses = courseCount || 0;
-  
-  const totalRevenue = paymentStats?.totalStats?.[0]?.totalAmount || 0;
-  const totalPayments = paymentStats?.totalStats?.[0]?.totalPayments || 0;
-  const averagePayment = paymentStats?.totalStats?.[0]?.averageAmount || 0;
-  
-  const totalOutstanding = outstandingReport?.summary?.totalOutstanding || 0;
-  const studentsWithBalance = outstandingReport?.students?.filter(s => s.totalBalance > 0).length || 0;
-  
-  // Of everything students were to pay, whatever period is chosen
-  const totalFees = outstandingReport?.summary?.totalFees || 0;
-  const collectionRate = totalFees > 0
-    ? Math.min(100, Math.round(((totalFees - totalOutstanding) / totalFees) * 100))
-    : 0;
-
-  const recentPayments = paymentStats?.recentPayments || [];
-
-  const periodLabel = PERIODS.find(period => period.value === dateRange).label;
-
-  // Get enrollment stats with fallbacks
-  const activeEnrollments = enrollmentStats?.active || 0;
-  const completedEnrollments = enrollmentStats?.completed || 0;
-  const todayEnrollments = enrollmentStats?.today || 0;
-  const monthEnrollments = enrollmentStats?.thisMonth || 0;
-
-  // Get attendance stats with fallbacks
-  const attendance = attendanceStats || { 
-    total: 0, 
-    present: 0, 
-    absent: 0, 
-    late: 0, 
-    excused: 0,
-    attendanceRate: 0 
-  };
-  const attendanceRate = attendanceStats?.attendanceRate || 0;
-
-  // By month over a long period, by day over a short one
-  const byMonth = ['all', 'year'].includes(dateRange);
-  const revenueChartData = (byMonth ? paymentStats?.byMonth : paymentStats?.byDay)?.map(period => ({
-    date: new Date(period._id).toLocaleDateString('en-US', byMonth
-      ? { month: 'short', year: 'numeric' }
-      : { month: 'short', day: 'numeric' }),
-    total: period.total,
-    count: period.count
-  })) || [];
-
-  const paymentMethodData = paymentStats?.byMethod || [];
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-      </div>
-    );
-  }
+  const select = 'h-10 max-w-full pl-3 pr-8 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500';
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* Header */}
-      <div className="mb-8">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-              <LayoutDashboard className="w-8 h-8 mr-3 text-blue-600" />
-              Dashboard
-            </h1>
-            <p className="mt-2 text-gray-600">
-              Welcome back, {user?.name}! Here's what's happening at Serian Institute.
-            </p>
-          </div>
-
-          <div className="mt-4 sm:mt-0 flex items-center space-x-3">
-            <div className="text-sm text-gray-500">
-              Last updated: {lastUpdated.toLocaleTimeString()}
-            </div>
-            <button
-              onClick={handleRefresh}
-              className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
-              title="Refresh"
-            >
-              <RefreshCw className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Error Banner */}
-        {Object.keys(dataErrors).length > 0 && (
-          <div className="mt-4 bg-yellow-50 border border-yellow-200 rounded-lg p-3">
-            <div className="flex items-center">
-              <AlertCircle className="w-5 h-5 text-yellow-600 mr-2" />
-              <p className="text-sm text-yellow-700">
-                Some data failed to load: {Object.keys(dataErrors).join(', ')}. 
-                Showing available data only.
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Rest of your existing AdminDashboard content remains exactly the same */}
-      {/* ... all your cards, charts, tables etc. ... */}
-      
-      {/* Date Range Selector */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-3 sm:space-y-0">
-          <div className="flex items-center space-x-4">
-            <span className="text-sm font-medium text-gray-700">Time Period:</span>
-            <div className="flex flex-wrap gap-2">
-              {PERIODS.map((period) => (
-                <button
-                  key={period.value}
-                  onClick={() => handleDateRangeChange(period.value)}
-                  className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                    dateRange === period.value
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-                >
-                  {period.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Top Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
-        {/* Total Students Card */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-all cursor-pointer" onClick={() => navigate('/students')}>
-          <div className="flex items-center justify-between mb-4">
-            <div className="p-2 bg-blue-100 rounded-lg">
-              <Users className="w-6 h-6 text-blue-600" />
-            </div>
-            <span className="text-xs text-gray-400">Total</span>
-          </div>
-          <p className="text-sm text-gray-600 mb-1">Total Students</p>
-          <p className="text-3xl font-bold text-gray-900">{totalStudents}</p>
-          <p className="text-xs text-gray-500 mt-2">
-            {activeEnrollments} training now
+    <div className="p-4 sm:p-6 lg:p-8 space-y-5">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">{getGreeting()}, {user.name?.split(' ')[0]}</h1>
+          <p className="mt-1 text-gray-600">
+            {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
           </p>
         </div>
-
-        {/* Total Courses Card */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-all cursor-pointer" onClick={() => navigate('/courses')}>
-          <div className="flex items-center justify-between mb-4">
-            <div className="p-2 bg-purple-100 rounded-lg">
-              <BookOpen className="w-6 h-6 text-purple-600" />
-            </div>
-            <span className="text-xs text-gray-400">Total</span>
-          </div>
-          <p className="text-sm text-gray-600 mb-1">Total Courses</p>
-          <p className="text-3xl font-bold text-gray-900">{totalCourses}</p>
-          <p className="text-xs text-gray-500 mt-2">
-            All intakes
-          </p>
-        </div>
-
-        {/* Total Revenue Card */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-all cursor-pointer" onClick={() => navigate('/fees')}>
-          <div className="flex items-center justify-between mb-4">
-            <div className="p-2 bg-green-100 rounded-lg">
-              <DollarSign className="w-6 h-6 text-green-600" />
-            </div>
-            <span className="text-xs text-gray-400">{periodLabel}</span>
-          </div>
-          <p className="text-sm text-gray-600 mb-1">Total Revenue</p>
-          <p className="text-3xl font-bold text-gray-900">{formatCurrency(totalRevenue)}</p>
-          <p className="text-xs text-gray-500 mt-2">
-            {totalPayments} payments • Avg {formatCurrency(Math.round(averagePayment))}
-          </p>
-        </div>
-
-        {/* Outstanding Balance Card */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-all cursor-pointer" onClick={() => navigate('/fees/reports')}>
-          <div className="flex items-center justify-between mb-4">
-            <div className="p-2 bg-orange-100 rounded-lg">
-              <AlertCircle className="w-6 h-6 text-orange-600" />
-            </div>
-            <span className="text-xs text-gray-400">Due</span>
-          </div>
-          <p className="text-sm text-gray-600 mb-1">Outstanding</p>
-          <p className="text-3xl font-bold text-orange-600">{formatCurrency(totalOutstanding)}</p>
-          <p className="text-xs text-gray-500 mt-2">
-            {studentsWithBalance} {studentsWithBalance === 1 ? 'student' : 'students'} • {collectionRate}% collected
-          </p>
-        </div>
-      </div>
-
-      {/* Revenue Chart Section */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-6">
-        <button
-          onClick={() => toggleSection('revenue')}
-          className="w-full px-6 py-4 flex items-center justify-between bg-gray-50 hover:bg-gray-100 transition-colors"
-        >
-          <div className="flex items-center space-x-2">
-            <TrendingUp className="w-5 h-5 text-blue-600" />
-            <span className="font-medium text-gray-900">Revenue Trend</span>
-          </div>
-          <div className="flex items-center space-x-4">
-            <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden">
-              <button
-                onClick={(e) => { e.stopPropagation(); setRevenueChartType('line'); }}
-                className={`p-1.5 text-xs font-medium transition-colors ${
-                  revenueChartType === 'line' ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-                }`}
-              >
-                Line
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); setRevenueChartType('bar'); }}
-                className={`p-1.5 text-xs font-medium transition-colors ${
-                  revenueChartType === 'bar' ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-                }`}
-              >
-                Bar
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); setRevenueChartType('area'); }}
-                className={`p-1.5 text-xs font-medium transition-colors ${
-                  revenueChartType === 'area' ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-                }`}
-              >
-                Area
-              </button>
-            </div>
-            {expandedSections.revenue ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
-          </div>
-        </button>
-
-        {expandedSections.revenue && (
-          <div className="p-6">
-            <RevenueChart data={revenueChartData} chartType={revenueChartType} />
-          </div>
-        )}
-      </div>
-
-      {/* Payment Methods & Enrollment Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        {/* Payment Methods Chart */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Course" value={course} onChange={e => setCourse(e.target.value)} className={select}>
+            <option value="">All courses</option>
+            {choices.courses.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </select>
+          <select aria-label="Period" value={chosenYear} onChange={e => setYear(e.target.value)} className={select}>
+            {!chosenYear && <option value="">Year</option>}
+            {choices.years.map(option => <option key={option} value={option}>{option}</option>)}
+            <option value="all">All time</option>
+          </select>
           <button
-            onClick={() => toggleSection('payments')}
-            className="w-full px-6 py-4 flex items-center justify-between bg-gray-50 hover:bg-gray-100 transition-colors"
+            type="button" onClick={refresh} aria-label="Refresh the dashboard" title="Refresh"
+            className="h-10 w-10 flex items-center justify-center bg-white border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50"
           >
-            <div className="flex items-center space-x-2">
-              <PieChart className="w-5 h-5 text-green-600" />
-              <span className="font-medium text-gray-900">Payment Methods</span>
-            </div>
-            <div className="flex items-center space-x-4">
-              <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden">
-                <button
-                  onClick={(e) => { e.stopPropagation(); setPaymentChartType('pie'); }}
-                  className={`p-1.5 text-xs font-medium transition-colors ${
-                    paymentChartType === 'pie' ? 'bg-green-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
-                  Pie
-                </button>
-                <button
-                  onClick={(e) => { e.stopPropagation(); setPaymentChartType('bar'); }}
-                  className={`p-1.5 text-xs font-medium transition-colors ${
-                    paymentChartType === 'bar' ? 'bg-green-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
-                  Bar
-                </button>
-              </div>
-              {expandedSections.payments ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
-            </div>
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
-
-          {expandedSections.payments && (
-            <div className="p-6">
-              <PaymentMethodsChart data={paymentMethodData} chartType={paymentChartType} />
-            </div>
-          )}
-        </div>
-
-        {/* Enrollment Chart */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          <button
-            onClick={() => toggleSection('enrollment')}
-            className="w-full px-6 py-4 flex items-center justify-between bg-gray-50 hover:bg-gray-100 transition-colors"
-          >
-            <div className="flex items-center space-x-2">
-              <Users className="w-5 h-5 text-purple-600" />
-              <span className="font-medium text-gray-900">Enrollment Status</span>
-            </div>
-            <div className="flex items-center space-x-4">
-              <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden">
-                <button
-                  onClick={(e) => { e.stopPropagation(); setEnrollmentChartType('pie'); }}
-                  className={`p-1.5 text-xs font-medium transition-colors ${
-                    enrollmentChartType === 'pie' ? 'bg-purple-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
-                  Pie
-                </button>
-                <button
-                  onClick={(e) => { e.stopPropagation(); setEnrollmentChartType('bar'); }}
-                  className={`p-1.5 text-xs font-medium transition-colors ${
-                    enrollmentChartType === 'bar' ? 'bg-purple-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
-                  Bar
-                </button>
-              </div>
-              {expandedSections.enrollment ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
-            </div>
-          </button>
-
-          {expandedSections.enrollment && (
-            <div className="p-6">
-              <EnrollmentChart data={enrollmentStats} chartType={enrollmentChartType} />
-            </div>
-          )}
         </div>
       </div>
 
-      {/* Attendance Stats Card */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-6">
-        <button
-          onClick={() => toggleSection('attendance')}
-          className="w-full px-6 py-4 flex items-center justify-between bg-gray-50 hover:bg-gray-100 transition-colors"
-        >
-          <div className="flex items-center space-x-2">
-            <Calendar className="w-5 h-5 text-orange-600" />
-            <span className="font-medium text-gray-900">Attendance ({periodLabel})</span>
-          </div>
-          {expandedSections.attendance ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
-        </button>
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+        {SHORTCUTS.map(({ label, to, icon }) => {
+          const Icon = icon;
+          return (
+            <Link key={to} to={to} className="inline-flex items-center h-10 px-3 sm:px-4 whitespace-nowrap bg-white border border-gray-200 rounded-full text-sm font-medium text-gray-700 shadow-sm hover:border-blue-300 hover:text-blue-700">
+              <Icon className="w-4 h-4 mr-2 text-blue-600" />
+              {label}
+            </Link>
+          );
+        })}
+      </div>
 
-        {expandedSections.attendance && (
-          <div className="p-6">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
-              <div className="bg-green-50 rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-green-600">{attendance.present || 0}</p>
-                <p className="text-xs text-gray-500">Present</p>
-              </div>
-              <div className="bg-red-50 rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-red-600">{attendance.absent || 0}</p>
-                <p className="text-xs text-gray-500">Absent</p>
-              </div>
-              <div className="bg-yellow-50 rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-yellow-600">{attendance.late || 0}</p>
-                <p className="text-xs text-gray-500">Late</p>
-              </div>
-              <div className="bg-blue-50 rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-blue-600">{attendance.excused || 0}</p>
-                <p className="text-xs text-gray-500">Excused</p>
-              </div>
-            </div>
-            <div className="mt-4 pt-4 border-t border-gray-200">
-              <div className="flex justify-between items-center">
-                <span className="text-sm font-medium text-gray-700">Attendance Rate</span>
-                <span className="text-2xl font-bold text-purple-600">{attendanceRate.toFixed(1)}%</span>
-              </div>
-              <div className="w-full bg-gray-200 rounded-full h-2 mt-2">
-                <div
-                  className={`h-2 rounded-full ${
-                    attendanceRate >= 90 ? 'bg-green-500' :
-                    attendanceRate >= 75 ? 'bg-yellow-500' :
-                    'bg-red-500'
-                  }`}
-                  style={{ width: `${Math.min(100, attendanceRate)}%` }}
+      <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-5">
+        <Figure
+          isMain label={withPeriod('Fees collected')} icon={TrendingUp} to="/fees/history"
+          isReady={Boolean(period)} failed={overview.failed}
+          value={formatCurrency(period?.collected)}
+          note={period?.previous ? `${formatCurrency(period.previous)} in ${Number(period.year) - 1}` : `From ${period?.paymentCount} payments`}
+        />
+        <Figure
+          label="Still owed now" icon={Wallet} color="bg-orange-50 text-orange-700" to="/fees"
+          isReady={Boolean(now)} failed={today.failed}
+          value={formatCurrency(now?.owed.amount)}
+          note={`By ${now?.owed.students} ${now?.owed.students === 1 ? 'student' : 'students'}`}
+        />
+        <Figure
+          label="Attending now" icon={GraduationCap} color="bg-emerald-50 text-emerald-700" to="/students"
+          isReady={Boolean(now)} failed={today.failed}
+          value={now?.attending.toLocaleString()} note={`Of ${now?.students.toLocaleString()} students on record`}
+        />
+        <Figure
+          label="Enquiries waiting" icon={MessageSquare} color="bg-violet-50 text-violet-700" to="/enquiries"
+          isReady={Boolean(now)} failed={today.failed}
+          value={now?.enquiries.count.toLocaleString()} note="Not yet replied to"
+        />
+      </div>
+
+      <div className="grid xl:grid-cols-3 gap-5">
+        <Panel title="Money collected by month" note={withPeriod('Fees')} outline="bars" className="xl:col-span-2" {...periodPanel}>
+          {data => <MoneyChart data={data} />}
+        </Panel>
+        <Panel title="Needs your attention" {...nowPanel}>
+          {data => <AttentionList data={data} />}
+        </Panel>
+      </div>
+
+      {/* Two columns, each filling its own height however many courses there are */}
+      <div className="grid xl:grid-cols-3 gap-5">
+        <div className="xl:col-span-2 flex flex-col gap-5 min-w-0">
+          <Panel title="Fees raised per course" note={withPeriod('Collected')} link={{ label: 'Fee reports', to: '/fees/reports' }} {...periodPanel}>
+            {data => <CourseBars data={data} />}
+          </Panel>
+          <Panel title="Students per intake" note={withPeriod('And how they got on')} outline="bars" className="flex-1" {...periodPanel}>
+            {data => <IntakeColumns data={data} />}
+          </Panel>
+        </div>
+        <div className="flex flex-col sm:flex-row xl:flex-col gap-5 min-w-0">
+          <Panel title="How fees were paid" note={withPeriod('Share of the money')} outline="ring" className="sm:flex-1 xl:flex-none" {...periodPanel}>
+            {data => <MethodRing data={data} />}
+          </Panel>
+          <Panel title="Completion" note={withPeriod('Intakes')} className="flex-1" {...periodPanel}>
+            {data => <OutcomeSplit data={data} />}
+          </Panel>
+        </div>
+      </div>
+
+      {/* Each appears with its first record */}
+      {(period?.expenses || period?.attendance || period?.grades || now?.events.length > 0) && (
+        <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-5">
+          {period?.expenses && (
+            <Panel title="Expenses" note={period.year === 'all' ? 'All time' : period.year} link={{ label: 'View', to: '/expenses' }} {...periodPanel}>
+              {({ expenses }) => (
+                <BigFigure
+                  value={formatCurrency(expenses.total)}
+                  note={expenses.left < 0
+                    ? `${formatCurrency(-expenses.left)} more than all income`
+                    : `${formatCurrency(expenses.left)} of all income left`}
                 />
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Recent Payments */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-6">
-        <div className="px-6 py-4 border-b border-gray-200 bg-gray-50">
-          <div className="flex items-center justify-between">
-            <h3 className="text-lg font-semibold text-gray-900 flex items-center">
-              <DollarSign className="w-5 h-5 mr-2 text-green-600" />
-              Recent Payments
-            </h3>
-            <button
-              onClick={() => navigate('/fees/history')}
-              className="text-sm text-green-600 hover:text-green-700"
-            >
-              View All →
-            </button>
-          </div>
-        </div>
-        <div className="p-6">
-          {recentPayments.length > 0 ? (
-            <div className="space-y-3">
-              {recentPayments.slice(0, 5).map((payment, index) => (
-                <div 
-                  key={index} 
-                  className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
-                  onClick={() => navigate(`/fees/student/${payment.student}`)}
-                >
-                  <div>
-                    <p className="font-medium text-gray-900">{payment.studentName}</p>
-                    <p className="text-sm text-gray-500">{payment.courseCode} • {payment.courseName}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-bold text-green-600">{formatCurrency(payment.amount)}</p>
-                    <p className="text-xs text-gray-500">{new Date(payment.paymentDate).toLocaleDateString()}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="text-center py-8 text-gray-500">
-              No recent payments
-            </div>
+              )}
+            </Panel>
+          )}
+          {period?.attendance && (
+            <Panel title="Attendance" note={period.year === 'all' ? 'All time' : period.year} link={{ label: 'View', to: '/attendance' }} {...periodPanel}>
+              {({ attendance }) => <BigFigure value={`${attendance.rate}%`} note={`Present or excused, from ${attendance.records.toLocaleString()} marks`} />}
+            </Panel>
+          )}
+          {period?.grades && (
+            <Panel title="Average grade" note={period.year === 'all' ? 'All time' : period.year} link={{ label: 'View', to: '/grades' }} {...periodPanel}>
+              {({ grades }) => <BigFigure value={`${grades.average}%`} note={`From ${grades.records.toLocaleString()} assessments`} />}
+            </Panel>
+          )}
+          {now?.events.length > 0 && (
+            <Panel title="Upcoming events" link={{ label: 'View', to: '/events' }} {...nowPanel}>
+              {({ events }) => <UpcomingEvents events={events} />}
+            </Panel>
           )}
         </div>
-      </div>
+      )}
 
-      {/* Quick Actions */}
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-200 p-6">
-        <h3 className="text-lg font-semibold text-gray-900 mb-4">Quick Actions</h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <button
-            onClick={() => navigate('/fees/record-payment')}
-            className="flex flex-col items-center p-4 bg-white rounded-lg border border-blue-200 hover:border-blue-400 hover:shadow-md transition-all group"
-          >
-            <CreditCard className="w-6 h-6 text-blue-600 mb-2 group-hover:scale-110 transition-transform" />
-            <span className="text-sm font-medium text-gray-700">Record Payment</span>
-          </button>
-
-          <button
-            onClick={() => navigate('/attendance')}
-            className="flex flex-col items-center p-4 bg-white rounded-lg border border-blue-200 hover:border-blue-400 hover:shadow-md transition-all group"
-          >
-            <Calendar className="w-6 h-6 text-blue-600 mb-2 group-hover:scale-110 transition-transform" />
-            <span className="text-sm font-medium text-gray-700">Mark Attendance</span>
-          </button>
-
-          <button
-            onClick={() => navigate('/students/add')}
-            className="flex flex-col items-center p-4 bg-white rounded-lg border border-blue-200 hover:border-blue-400 hover:shadow-md transition-all group"
-          >
-            <UserPlus className="w-6 h-6 text-blue-600 mb-2 group-hover:scale-110 transition-transform" />
-            <span className="text-sm font-medium text-gray-700">Add Student</span>
-          </button>
-
-          <button
-            onClick={() => navigate('/fees/reports')}
-            className="flex flex-col items-center p-4 bg-white rounded-lg border border-blue-200 hover:border-blue-400 hover:shadow-md transition-all group"
-          >
-            <FileText className="w-6 h-6 text-blue-600 mb-2 group-hover:scale-110 transition-transform" />
-            <span className="text-sm font-medium text-gray-700">Generate Report</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Footer Stats */}
-      <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-lg p-4 border border-gray-200">
-          <p className="text-xs text-gray-500 mb-1">Active Enrollments</p>
-          <p className="text-xl font-bold text-gray-900">{activeEnrollments}</p>
-        </div>
-        <div className="bg-white rounded-lg p-4 border border-gray-200">
-          <p className="text-xs text-gray-500 mb-1">Completed Enrollments</p>
-          <p className="text-xl font-bold text-blue-600">{completedEnrollments}</p>
-        </div>
-        <div className="bg-white rounded-lg p-4 border border-gray-200">
-          <p className="text-xs text-gray-500 mb-1">Today's Enrollments</p>
-          <p className="text-xl font-bold text-green-600">{todayEnrollments}</p>
-        </div>
-        <div className="bg-white rounded-lg p-4 border border-gray-200">
-          <p className="text-xs text-gray-500 mb-1">This Month's Enrollments</p>
-          <p className="text-xl font-bold text-purple-600">{monthEnrollments}</p>
-        </div>
+      <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-5">
+        <Panel
+          title="Online enquiries by month" note={withPeriod('All courses')} outline="bars"
+          link={{ label: 'Analytics', to: '/enquiry-analytics' }} className="lg:col-span-2 2xl:col-span-1" {...periodPanel}
+        >
+          {data => <EnquiryLine data={data} />}
+        </Panel>
+        <Panel title="Recent payments" link={{ label: 'View all', to: '/fees/history' }} {...nowPanel}>
+          {data => <RecentPayments data={data} />}
+        </Panel>
+        <Panel title="Recent enquiries" link={{ label: 'View all', to: '/enquiries' }} {...nowPanel}>
+          {data => <RecentEnquiries data={data} />}
+        </Panel>
       </div>
     </div>
   );
