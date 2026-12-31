@@ -29,6 +29,12 @@ a {
   }
 }
 
+/* Thin, dark scrollbar for the sidebar */
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
 /* Print styles */
 @page {
   size: A4 landscape;

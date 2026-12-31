@@ -74,21 +74,11 @@ const Income = () => {
   const urlSourceType = searchParams.get('sourceType');
   const urlTab = searchParams.get('tab');
 
-  // Apply URL filters on mount
+  // The menu links choose the source in the address; "All Income" has none.
+  // The list takes one source at a time, so "grant,donation" shows grants.
   useEffect(() => {
-    if (urlSourceType) {
-      // Handle multiple source types (e.g., "grant,donation")
-      const sourceTypes = urlSourceType.split(',');
-      if (sourceTypes.length === 1) {
-        setFilters({ sourceType: sourceTypes[0] });
-      } else {
-        // For multiple source types, we'll need to handle separately
-        // For now, set the first one and note that we need multiple
-        setFilters({ sourceType: sourceTypes[0] });
-        console.log('Multiple source types detected:', sourceTypes);
-      }
-      fetchIncomeTransactions();
-    }
+    setFilters({ sourceType: urlSourceType ? urlSourceType.split(',')[0] : '' });
+    fetchIncomeTransactions();
   }, [urlSourceType]);
 
   // Load income data on mount
