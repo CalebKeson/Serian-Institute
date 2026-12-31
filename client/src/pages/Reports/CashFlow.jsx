@@ -3,7 +3,6 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import {
   FileText,
-  Download,
   Printer,
   RefreshCw,
   Calendar,
@@ -22,7 +21,8 @@ import {
 import { useFinancialStore } from '../../stores/financialStore';
 import { useAuthStore } from '../../stores/authStore';
 import CashFlowTable from '../../components/Reports/CashFlowTable';
-import { formatCurrency } from '../../utils/feeFormatter';
+import ExportButtons from '../../components/Fees/ExportButtons';
+import { formatCurrency, formatDate } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
 
 const CashFlow = () => {
@@ -85,31 +85,15 @@ const CashFlow = () => {
     setShowDatePicker(false);
   };
 
-  const handleExport = () => {
-    if (!cashFlow) return;
-
-    const headers = ['Period', 'Cash Inflows', 'Cash Outflows', 'Net Cash Flow', 'Closing Balance'];
-    const data = cashFlow.cashFlow.map(period => [
-      period.period,
-      period.inflows,
-      period.outflows,
-      period.netCashFlow,
-      period.closingBalance
-    ]);
-
-    const csvContent = [headers, ...data]
-      .map(row => row.join(','))
-      .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `cash_flow_${dateRange.startDate}_to_${dateRange.endDate}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
-
-    toast.success('Report exported');
+  const exportConfig = {
+    title: 'Cash Flow Report',
+    columns: [
+      { header: 'Period', accessor: 'period' },
+      { header: 'Cash Inflows (KSh)', accessor: 'inflows', type: 'currency' },
+      { header: 'Cash Outflows (KSh)', accessor: 'outflows', type: 'currency' },
+      { header: 'Net Cash Flow (KSh)', accessor: 'netCashFlow', type: 'currency' },
+      { header: 'Closing Balance (KSh)', accessor: 'closingBalance', type: 'currency' }
+    ]
   };
 
   const handlePrint = () => {
@@ -179,13 +163,12 @@ const CashFlow = () => {
                 Print
               </button>
 
-              <button
-                onClick={handleExport}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-              >
-                <Download className="w-4 h-4 mr-2" />
-                Export
-              </button>
+              <ExportButtons
+                data={cashFlow?.cashFlow || []}
+                config={exportConfig}
+                filename={`cash_flow_${dateRange.startDate}_to_${dateRange.endDate}`}
+                period={`${formatDate(dateRange.startDate)} to ${formatDate(dateRange.endDate)}`}
+              />
 
               <button
                 onClick={handleRefresh}

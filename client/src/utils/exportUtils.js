@@ -1,364 +1,322 @@
 // src/utils/exportUtils.js
+//
+// Turns a report into a file or a page to print. Every function takes the same table:
+//   columns: [{ header, accessor, type }]   type: 'currency' | 'number' | 'date' | 'percentage'
+//   rows:    the records, as plain objects
 
 import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { jsPDF } from 'jspdf';
+import { autoTable } from 'jspdf-autotable';
 
-/**
- * Export data to CSV file
- * @param {Array} data - Array of objects to export
- * @param {string} filename - Name of the file (without extension)
- * @param {Array} headers - Custom headers (optional)
- * @param {Function} formatter - Custom formatter function (optional)
- */
-export const exportToCSV = (data, filename, headers = null, formatter = null) => {
-  try {
-    let exportData = data;
-    let exportHeaders = headers;
-    
-    // Apply custom formatter if provided
-    if (formatter && typeof formatter === 'function') {
-      exportData = data.map(item => formatter(item, 'csv'));
-      if (!exportHeaders && exportData.length > 0) {
-        exportHeaders = Object.keys(exportData[0]);
-      }
-    }
-    
-    // Prepare headers
-    const finalHeaders = exportHeaders || (exportData.length > 0 ? Object.keys(exportData[0]) : []);
-    
-    // Prepare data rows
-    const rows = exportData.map(item => {
-      if (Array.isArray(item)) {
-        return item;
-      }
-      return finalHeaders.map(header => {
-        let value = item[header];
-        // Handle nested objects
-        if (typeof value === 'object' && value !== null) {
-          value = JSON.stringify(value);
-        }
-        // Escape quotes and wrap in quotes if contains comma
-        if (typeof value === 'string' && (value.includes(',') || value.includes('"'))) {
-          value = `"${value.replace(/"/g, '""')}"`;
-        }
-        return value;
-      });
-    });
-    
-    // Build CSV content
-    let csvContent = finalHeaders.join(',') + '\n';
-    csvContent += rows.map(row => row.join(',')).join('\n');
-    
-    // Download file
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `${filename}_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    
-    return true;
-  } catch (error) {
-    console.error('CSV Export error:', error);
-    throw error;
-  }
+const INSTITUTE = 'Serian Institute';
+const today = () => new Date().toISOString().split('T')[0];
+
+const getValue = (row, path) => path.split('.').reduce((value, key) => value?.[key], row);
+
+// Pages send real dates, or text such as "N/A" which is shown as it is
+const readDate = (value) => {
+  if (value instanceof Date) return value;
+  return /^\d{4}-\d{2}-\d{2}/.test(value) ? new Date(value) : null;
 };
 
-// In src/utils/exportUtils.js - Replace the exportToExcel function with this
+/** How a value reads on paper: PDF and print */
+export const formatValue = (value, type) => {
+  if (value === null || value === undefined || value === '') return '-';
+  if (type === 'date') return readDate(value)?.toLocaleDateString('en-GB') || String(value);
+  if (typeof value !== 'number') return String(value);
+  if (type === 'percentage') return `${Math.round(value)}%`;
+  return value.toLocaleString();
+};
 
-/**
- * Export data to Excel file (XLSX)
- * @param {Array} data - Array of objects to export
- * @param {string} filename - Name of the file (without extension)
- * @param {string} sheetName - Name of the worksheet (will be truncated to 31 chars)
- * @param {Array} headers - Custom headers (optional)
- * @param {Function} formatter - Custom formatter function (optional)
- */
-export const exportToExcel = (data, filename, sheetName = 'Data', headers = null, formatter = null) => {
-  try {
-    let worksheetData = [];
-    
-    // Truncate sheet name to maximum 31 characters (Excel limit)
-    let safeSheetName = sheetName.substring(0, 31);
-    // Remove any invalid characters from sheet name
-    safeSheetName = safeSheetName.replace(/[\\/*?:\[\]]/g, '');
-    
-    // Apply custom formatter if provided
-    let exportData = data;
-    if (formatter && typeof formatter === 'function') {
-      exportData = data.map(item => formatter(item, 'excel'));
-    }
-    
-    // Prepare headers
-    const finalHeaders = headers || (exportData.length > 0 ? Object.keys(exportData[0]) : []);
-    
-    // Build worksheet data array
-    if (finalHeaders.length > 0) {
-      worksheetData.push(finalHeaders);
-    }
-    
-    // Add data rows
-    exportData.forEach(item => {
-      const row = [];
-      finalHeaders.forEach(header => {
-        let value = item[header];
-        if (typeof value === 'object' && value !== null) {
-          value = JSON.stringify(value);
-        }
-        row.push(value);
-      });
-      worksheetData.push(row);
-    });
-    
-    // Create worksheet
-    const worksheet = XLSX.utils.aoa_to_sheet(worksheetData);
-    
-    // Auto-size columns
-    const colWidths = [];
-    worksheetData[0]?.forEach((_, idx) => {
-      let maxLength = 0;
-      worksheetData.forEach(row => {
-        const cellValue = row[idx]?.toString() || '';
-        maxLength = Math.max(maxLength, cellValue.length);
-      });
-      colWidths.push({ wch: Math.min(maxLength + 2, 50) });
-    });
-    worksheet['!cols'] = colWidths;
-    
-    // Create workbook
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, safeSheetName);
-    
-    // Generate Excel file
-    XLSX.writeFile(workbook, `${filename}_${new Date().toISOString().split('T')[0]}.xlsx`);
-    
-    return true;
-  } catch (error) {
-    console.error('Excel Export error:', error);
-    throw error;
-  }
+const toText = (columns, rows) =>
+  rows.map(row => columns.map(col => formatValue(getValue(row, col.accessor), col.type)));
+
+const save = (blob, name) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
 /**
- * Export data to PDF file
- * @param {Array} data - Array of objects to export
- * @param {string} title - Title of the report
- * @param {string} filename - Name of the file (without extension)
- * @param {Object} options - Additional options (headers, summary, dateRange)
+ * Share the page width between the columns so that the table is never wider than the page.
+ * Text wraps between words; only when even single words are too wide does `fits` come back
+ * false, and the longest columns are then narrowed so that their words break.
+ * @param {(text: string, isHeader: boolean) => number} measure
  */
-export const exportToPDF = (data, title, filename, options = {}) => {
-  try {
-    const { headers, summary, dateRange, columns } = options;
-    
-    // Initialize PDF
-    const doc = new jsPDF({
-      orientation: 'landscape',
-      unit: 'mm',
-      format: 'a4'
-    });
-    
-    // Add header
-    doc.setFontSize(20);
-    doc.setTextColor(5, 150, 105); // Green color
-    doc.text(title, 14, 20);
-    
-    // Add institution name
-    doc.setFontSize(12);
-    doc.setTextColor(100, 100, 100);
-    doc.text('Serian Institute', 14, 30);
-    
-    // Add date range if provided
-    if (dateRange && (dateRange.startDate || dateRange.endDate)) {
-      doc.setFontSize(10);
-      doc.setTextColor(128, 128, 128);
-      let dateText = 'Period: ';
-      if (dateRange.startDate) dateText += `${dateRange.startDate} to `;
-      if (dateRange.endDate) dateText += dateRange.endDate;
-      doc.text(dateText, 14, 38);
+export const fitColumns = (headers, body, measure, available, padding) => {
+  const cells = headers.map((header, i) => [header, ...body.map(row => row[i])]);
+  const widest = (texts) => texts.reduce((max, [text, isHeader]) => Math.max(max, measure(text, isHeader)), 0) + padding;
+  const full = cells.map(texts => widest(texts.map((text, i) => [text, i === 0])));
+  const least = cells.map(texts => widest(texts.flatMap((text, i) => text.split(/\s+/).map(word => [word, i === 0]))));
+  const sum = (list) => list.reduce((total, n) => total + n, 0);
+
+  if (sum(full) <= available) {
+    return { widths: full.map(w => (w * available) / sum(full)), fits: true, wraps: false };
+  }
+  if (sum(least) <= available) {
+    const spare = available - sum(least);
+    const wanted = sum(full) - sum(least);
+    return { widths: least.map((w, i) => w + ((full[i] - w) * spare) / wanted), fits: true, wraps: true };
+  }
+
+  // Short columns keep their width and the long ones share what is left
+  const widths = [];
+  let left = available;
+  let open = least.map((_, i) => i);
+  for (;;) {
+    const share = left / open.length;
+    const short = open.filter(i => least[i] <= share);
+    if (!short.length) {
+      open.forEach(i => { widths[i] = share; });
+      return { widths, fits: false, wraps: true };
     }
-    
-    // Add generation date
-    doc.setFontSize(10);
-    doc.setTextColor(128, 128, 128);
-    doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 46);
-    
-    // Add summary section if provided
-    let yOffset = 55;
-    if (summary && Object.keys(summary).length > 0) {
-      doc.setFontSize(12);
-      doc.setTextColor(0, 0, 0);
-      doc.text('Summary', 14, yOffset);
-      yOffset += 6;
-      
-      const summaryKeys = Object.keys(summary);
-      const summaryPerRow = 4;
-      const summaryWidth = 45;
-      let startX = 14;
-      
-      summaryKeys.forEach((key, index) => {
-        const xPos = startX + (index % summaryPerRow) * summaryWidth;
-        const yPos = yOffset + Math.floor(index / summaryPerRow) * 12;
-        
-        doc.setFontSize(9);
-        doc.setTextColor(128, 128, 128);
-        doc.text(key.replace(/([A-Z])/g, ' $1').trim(), xPos, yPos);
-        
-        doc.setFontSize(11);
-        doc.setTextColor(0, 0, 0);
-        let value = summary[key];
-        if (typeof value === 'number' && key.toLowerCase().includes('amount')) {
-          value = `KSh ${value.toLocaleString()}`;
-        } else if (typeof value === 'number') {
-          value = value.toLocaleString();
-        }
-        doc.text(value.toString(), xPos, yPos + 6);
-      });
-      
-      yOffset += Math.ceil(summaryKeys.length / summaryPerRow) * 12 + 10;
-    }
-    
-    // Prepare table data
-    let tableHeaders = headers || (data.length > 0 ? Object.keys(data[0]) : []);
-    let tableData = data;
-    
-    // Apply custom column mapping if provided
-    if (columns && Array.isArray(columns)) {
-      tableHeaders = columns.map(col => col.header);
-      tableData = data.map(row => {
-        return columns.map(col => {
-          let value = row[col.accessor];
-          if (col.format === 'currency' && typeof value === 'number') {
-            return `KSh ${value.toLocaleString()}`;
-          }
-          if (col.format === 'date' && value) {
-            return new Date(value).toLocaleDateString();
-          }
-          return value || '-';
-        });
-      });
-    } else {
-      // Format data for table
-      tableData = data.map(item => {
-        return tableHeaders.map(header => {
-          let value = item[header];
-          if (typeof value === 'object' && value !== null) {
-            return JSON.stringify(value);
-          }
-          if (typeof value === 'number' && (header.toLowerCase().includes('amount') || header.toLowerCase().includes('fee') || header.toLowerCase().includes('paid'))) {
-            return `KSh ${value.toLocaleString()}`;
-          }
-          if (header.toLowerCase().includes('date') && value) {
-            return new Date(value).toLocaleDateString();
-          }
-          return value || '-';
-        });
-      });
-    }
-    
-    // Add table to PDF
-    autoTable(doc, {
-      head: [tableHeaders],
-      body: tableData,
-      startY: yOffset,
-      margin: { top: 10, left: 14, right: 14 },
-      theme: 'striped',
-      headStyles: {
-        fillColor: [5, 150, 105],
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-        halign: 'center'
-      },
-      bodyStyles: {
-        fontSize: 8,
-        cellPadding: 3
-      },
-      alternateRowStyles: {
-        fillColor: [245, 245, 245]
-      },
-      columnStyles: {
-        0: { cellWidth: 'auto' }
-      },
-      styles: {
-        overflow: 'linebreak',
-        valign: 'middle'
-      },
-      didDrawPage: (data) => {
-        // Add footer on each page
-        const pageCount = doc.getNumberOfPages();
-        const currentPage = data.pageNumber;
-        doc.setFontSize(8);
-        doc.setTextColor(128, 128, 128);
-        doc.text(
-          `Page ${currentPage} of ${pageCount}`,
-          doc.internal.pageSize.getWidth() / 2,
-          doc.internal.pageSize.getHeight() - 10,
-          { align: 'center' }
-        );
-      }
-    });
-    
-    // Save PDF
-    doc.save(`${filename}_${new Date().toISOString().split('T')[0]}.pdf`);
-    
-    return true;
-  } catch (error) {
-    console.error('PDF Export error:', error);
-    throw error;
+    short.forEach(i => { widths[i] = least[i]; left -= least[i]; });
+    open = open.filter(i => !short.includes(i));
   }
 };
 
-/**
- * Calculate summary statistics from data
- * @param {Array} data - Array of objects
- * @returns {Object} Summary statistics
- */
-export const calculateExportSummary = (data) => {
-  if (!data || data.length === 0) {
-    return { totalRecords: 0 };
+// The largest text size at which no word has to be broken
+const chooseSize = (sizes, layoutAt) => {
+  let layout;
+  for (const size of sizes) {
+    layout = { size, ...layoutAt(size) };
+    if (layout.fits) break;
   }
-  
-  const summary = {
-    totalRecords: data.length
+  return layout;
+};
+
+/** CSV: opens in any spreadsheet. Numbers have no "KSh" or commas, so they can be added up. */
+export const exportToCSV = ({ columns, rows, filename }) => {
+  const quote = (value) => {
+    const text = String(value ?? '');
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
-  
-  // Find amount fields
-  const amountFields = [];
-  const sampleItem = data[0];
-  if (sampleItem && typeof sampleItem === 'object') {
-    Object.keys(sampleItem).forEach(key => {
-      if (key.toLowerCase().includes('amount') || 
-          key.toLowerCase().includes('fee') || 
-          key.toLowerCase().includes('price') ||
-          key.toLowerCase().includes('paid') ||
-          key.toLowerCase().includes('balance')) {
-        amountFields.push(key);
-      }
+  const lines = rows.map(row => columns.map(col => {
+    const value = getValue(row, col.accessor);
+    return typeof value === 'number' || value === null || value === undefined
+      ? value
+      : formatValue(value, col.type);
+  }));
+  const csv = [columns.map(col => col.header), ...lines].map(line => line.map(quote).join(',')).join('\r\n');
+
+  // The mark at the start tells Excel the text is UTF-8
+  save(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' }), `${filename}_${today()}.csv`);
+};
+
+// The spreadsheet library cannot set the page up for printing, so add it to the sheet it
+// made: landscape A4, as many pages down as needed but never more than one across.
+const fitSheetToPage = (bytes) => {
+  const file = XLSX.CFB.read(new Uint8Array(bytes), { type: 'array' });
+  const sheet = XLSX.CFB.find(file, '/xl/worksheets/sheet1.xml');
+  const xml = new TextDecoder().decode(new Uint8Array(sheet.content))
+    .replace(/<sheetPr\b[^>]*\/>|<sheetPr\b[^>]*>.*?<\/sheetPr>/s, '')
+    .replace(/(<worksheet\b[^>]*>)/, '$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>')
+    .replace(/(<pageMargins\b[^>]*\/>)/, '$1<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>');
+  sheet.content = new TextEncoder().encode(xml);
+  sheet.size = sheet.content.length;
+  return XLSX.CFB.write(file, { fileType: 'zip', type: 'array' });
+};
+
+/** The Excel file itself, as bytes */
+export const buildExcel = ({ columns, rows, title }) => {
+  const toCell = (value, type) => {
+    if (value === null || value === undefined || value === '') return null;
+    if (type === 'date') {
+      const date = readDate(value);
+      if (!date) return { t: 's', v: String(value) };
+      const days = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+      return { t: 'n', v: days + 25569, z: 'dd/mm/yyyy' };
+    }
+    if (typeof value === 'number') return { t: 'n', v: value, z: Number.isInteger(value) ? '#,##0' : '#,##0.00' };
+    return { t: 's', v: String(value) };
+  };
+
+  const sheet = XLSX.utils.aoa_to_sheet([
+    columns.map(col => col.header),
+    ...rows.map(row => columns.map(col => toCell(getValue(row, col.accessor), col.type)))
+  ]);
+  const text = toText(columns, rows);
+  sheet['!cols'] = columns.map((col, i) => ({
+    wch: Math.min(60, Math.max(col.header.length, ...text.map(row => row[i].length)) + 2)
+  }));
+  sheet['!margins'] = { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 };
+
+  // Excel allows 31 characters and none of these
+  const name = title.replace(/[\\/*?:[\]']/g, '').substring(0, 31).trim() || 'Data';
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, name);
+  // Repeat the headings on every printed page
+  book.Workbook = { Names: [{ Name: '_xlnm.Print_Titles', Sheet: 0, Ref: `'${name}'!$1:$1` }] };
+
+  return fitSheetToPage(XLSX.write(book, { type: 'array', bookType: 'xlsx' }));
+};
+
+export const exportToExcel = (report) => {
+  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  save(new Blob([new Uint8Array(buildExcel(report))], { type }), `${report.filename}_${today()}.xlsx`);
+};
+
+/** The PDF itself. Upright when the columns fit that way, otherwise landscape. */
+export const buildPDF = ({ columns, rows, title, summary = {}, period }) => {
+  const MARGIN = 12;
+  const PADDING = 1.8;
+  const headers = columns.map(col => col.header);
+  const body = toText(columns, rows);
+
+  const ruler = new jsPDF({ unit: 'mm', format: 'a4' });
+  const layoutAt = (width) => (size) => {
+    ruler.setFontSize(size);
+    const measure = (text, isHeader) => {
+      ruler.setFont('helvetica', isHeader ? 'bold' : 'normal');
+      return ruler.getTextWidth(text);
+    };
+    return fitColumns(headers, body, measure, width, PADDING * 2 + 0.4);
+  };
+
+  const upright = layoutAt(210 - MARGIN * 2)(9);
+  const orientation = upright.wraps ? 'landscape' : 'portrait';
+  const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const width = pageWidth - MARGIN * 2;
+  const { size, widths } = chooseSize([9, 8.5, 8, 7.5, 7, 6.5, 6], layoutAt(width));
+
+  doc.setFontSize(18).setTextColor(5, 150, 105);
+  const titleLines = doc.splitTextToSize(title, width);
+  doc.text(titleLines, MARGIN, 18);
+  let y = 18 + (titleLines.length - 1) * 7.5 + 7;
+
+  doc.setFontSize(10).setTextColor(100, 100, 100);
+  doc.text(INSTITUTE, MARGIN, y);
+  y += 5;
+  doc.setFontSize(9).setTextColor(128, 128, 128);
+  doc.text([period && `Period: ${period}`, `Generated: ${new Date().toLocaleString('en-GB')}`].filter(Boolean).join('   |   '), MARGIN, y);
+  y += 5;
+
+  const figures = Object.entries(summary);
+  if (figures.length) {
+    const perRow = orientation === 'landscape' ? 5 : 4;
+    const lines = [];
+    for (let i = 0; i < figures.length; i += perRow) {
+      const group = figures.slice(i, i + perRow);
+      const pad = (list) => [...list, ...Array(perRow - list.length).fill('')];
+      lines.push(
+        pad(group.map(([label]) => label)).map(content => ({ content, styles: { fontSize: 8, textColor: 120, cellPadding: { top: 2, left: 2, right: 2, bottom: 0 } } })),
+        pad(group.map(([, value]) => value)).map(content => ({ content, styles: { fontSize: 10, textColor: 20, fontStyle: 'bold', cellPadding: { top: 0.5, left: 2, right: 2, bottom: 2 } } }))
+      );
+    }
+    autoTable(doc, {
+      body: lines,
+      startY: y,
+      margin: { left: MARGIN, right: MARGIN },
+      theme: 'plain',
+      styles: { fillColor: [247, 250, 248], overflow: 'linebreak' },
+      columnStyles: Object.fromEntries(Array.from({ length: perRow }, (_, i) => [i, { cellWidth: width / perRow }]))
     });
+    y = doc.lastAutoTable.finalY + 6;
   }
-  
-  // Calculate totals for amount fields
-  amountFields.forEach(field => {
-    const total = data.reduce((sum, item) => {
-      const value = item[field] || 0;
-      return sum + (typeof value === 'number' ? value : 0);
-    }, 0);
-    summary[`total${field.charAt(0).toUpperCase() + field.slice(1)}`] = total;
-    summary[`average${field.charAt(0).toUpperCase() + field.slice(1)}`] = total / (data.length || 1);
+
+  autoTable(doc, {
+    head: [headers],
+    body,
+    startY: y,
+    margin: { top: MARGIN, bottom: 15, left: MARGIN, right: MARGIN },
+    theme: 'striped',
+    rowPageBreak: 'avoid',
+    styles: { fontSize: size, cellPadding: PADDING, overflow: 'linebreak', valign: 'middle' },
+    headStyles: { fillColor: [5, 150, 105], textColor: 255, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: [245, 245, 245] },
+    columnStyles: Object.fromEntries(columns.map((col, i) => [i, {
+      cellWidth: widths[i],
+      halign: ['currency', 'number', 'percentage'].includes(col.type) ? 'right' : 'left'
+    }])),
+    // Headings line up with the figures under them
+    didParseCell: ({ section, column, cell }) => {
+      if (section === 'head' && ['currency', 'number', 'percentage'].includes(columns[column.index]?.type)) {
+        cell.styles.halign = 'right';
+      }
+    }
   });
-  
-  return summary;
+
+  const pages = doc.getNumberOfPages();
+  for (let page = 1; page <= pages; page++) {
+    doc.setPage(page);
+    doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(128, 128, 128);
+    doc.text(`Page ${page} of ${pages}`, pageWidth / 2, doc.internal.pageSize.getHeight() - 7, { align: 'center' });
+  }
+  return doc;
 };
 
-// Export all functions as default object as well
-const exportUtils = {
-  exportToCSV,
-  exportToExcel,
-  exportToPDF,
-  calculateExportSummary
+export const exportToPDF = (report) => buildPDF(report).save(`${report.filename}_${today()}.pdf`);
+
+const escapeHtml = (text) => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+/** The page to print, as HTML. Laid out for A4 landscape. */
+export const buildPrintPage = ({ columns, rows, title, summary = {}, period }) => {
+  const headers = columns.map(col => col.header);
+  const body = toText(columns, rows);
+
+  const PAGE_WIDTH = 1046; // 277mm: A4 landscape inside 10mm margins
+  const pen = document.createElement('canvas').getContext('2d');
+  const { size, widths } = chooseSize([12, 11, 10, 9, 8], (px) => fitColumns(headers, body, (text, isHeader) => {
+    pen.font = `${isHeader ? 'bold ' : ''}${px}px Arial, sans-serif`;
+    return pen.measureText(text).width;
+  }, PAGE_WIDTH, 14));
+
+  const align = (col) => (['currency', 'number', 'percentage'].includes(col.type) ? ' class="number"' : '');
+  const figures = Object.entries(summary)
+    .map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`)
+    .join('');
+
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>${escapeHtml(title)}</title>
+    <style>
+      @page { size: A4 landscape; margin: 10mm; }
+      * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body { font-family: Arial, sans-serif; margin: 0 auto; padding: 20px; max-width: ${PAGE_WIDTH + 40}px; color: #111; }
+      h1 { color: #059669; font-size: 22px; margin: 0 0 4px; }
+      .about { color: #666; font-size: 12px; margin: 0 0 14px; }
+      .figures { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 14px; }
+      .figures div { background: #f7faf8; border: 1px solid #e5e7eb; border-radius: 6px; padding: 7px 9px; overflow-wrap: anywhere; }
+      .figures span { display: block; color: #666; font-size: 10px; margin-bottom: 3px; }
+      .figures strong { font-size: 13px; }
+      table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: ${size}px; }
+      thead { display: table-header-group; }
+      tr { break-inside: avoid; }
+      th, td { border: 1px solid #ddd; padding: 5px 6px; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
+      th { background: #059669; color: #fff; }
+      .number { text-align: right; }
+      tbody tr:nth-child(even) { background: #f6f6f6; }
+      .buttons { text-align: center; margin: 20px 0; }
+      .buttons button { padding: 9px 20px; font-size: 14px; margin: 0 5px; cursor: pointer; }
+      @media print { body { padding: 0; max-width: none; } .buttons { display: none; } }
+    </style>
+  </head>
+  <body>
+    <h1>${escapeHtml(title)}</h1>
+    <p class="about">${INSTITUTE}${period ? ` &nbsp;|&nbsp; Period: ${escapeHtml(period)}` : ''} &nbsp;|&nbsp; Generated: ${escapeHtml(new Date().toLocaleString('en-GB'))}</p>
+    ${figures && `<div class="figures">${figures}</div>`}
+    <table>
+      <colgroup>${widths.map(w => `<col style="width:${((w / PAGE_WIDTH) * 100).toFixed(3)}%">`).join('')}</colgroup>
+      <thead><tr>${columns.map(col => `<th${align(col)}>${escapeHtml(col.header)}</th>`).join('')}</tr></thead>
+      <tbody>${body.map(row => `<tr>${row.map((text, i) => `<td${align(columns[i])}>${escapeHtml(text)}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table>
+    <div class="buttons"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div>
+  </body>
+</html>`;
 };
 
-export default exportUtils;
+/** Fill a window opened for printing. Open it on the click itself, or the browser blocks it. */
+export const printReport = (report, printWindow) => {
+  printWindow.document.write(buildPrintPage(report));
+  printWindow.document.close();
+  printWindow.focus();
+  setTimeout(() => printWindow.print(), 300);
+};

@@ -319,7 +319,6 @@ const CourseFees = () => {
                 data={exportData}
                 config={dynamicConfig}
                 filename={`${currentCourse.courseCode}_fee_report`}
-                formats={['csv', 'excel', 'pdf', 'print', 'email']}
                 includeDateRange={false}
                 buttonStyle="default"
                 buttonText="Export Report"

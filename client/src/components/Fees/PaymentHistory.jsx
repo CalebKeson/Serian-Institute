@@ -158,7 +158,7 @@ const PaymentHistory = () => {
     
     return allPayments.map(payment => {
       return {
-        paymentDate: new Date(payment.paymentDate).toLocaleDateString(),
+        paymentDate: payment.paymentDate,
         receiptNumber: payment.receiptNumber || 'N/A',
         studentName: payment.student?.user?.name || payment.studentName || 'N/A',
         admissionNumber: getPaymentAdmissionNumber(payment),
@@ -177,7 +177,7 @@ const PaymentHistory = () => {
         paymentPurpose: payment.paymentForDisplay || payment.paymentFor || 'N/A',
         status: payment.status || 'completed',
         recordedBy: payment.recordedBy?.name || 'System',
-        recordedAt: payment.createdAt ? new Date(payment.createdAt).toLocaleString() : 'N/A'
+        recordedAt: payment.createdAt
       };
     });
   }, [allPayments]);
@@ -199,23 +199,14 @@ const PaymentHistory = () => {
         { header: 'Payer Name', accessor: 'payerName', width: 20 },
         { header: 'Payer Relationship', accessor: 'payerRelationship', width: 12 },
         { header: 'Purpose', accessor: 'paymentPurpose', width: 15 },
-        { header: 'Status', accessor: 'status', width: 10 }
+        { header: 'Status', accessor: 'status', width: 10 },
+        { header: 'Phone', accessor: 'studentPhone', optional: true },
+        { header: 'Payer Contact', accessor: 'payerContact', optional: true },
+        { header: 'Recorded By', accessor: 'recordedBy', optional: true },
+        { header: 'Recorded On', accessor: 'recordedAt', type: 'date', optional: true }
       ]
     };
   }, []);
-
-  const handleExport = async (format, options) => {
-    console.log(`📊 Exporting ${exportData.length} payment records as ${format}`);
-    console.log('📊 Sample flattened export data:', exportData[0]);
-    
-    if (exportData.length === 0) {
-      toast.error('No payment records to export');
-      return { success: false, data: [] };
-    }
-    
-    toast.success(`Exporting ${exportData.length} records...`);
-    return { success: true, data: exportData };
-  };
 
   const handleViewPayment = (payment) => {
     setSelectedPayment(payment);
@@ -340,12 +331,10 @@ const PaymentHistory = () => {
                 data={exportData}
                 config={dynamicExportConfig}
                 filename="payment_history_report"
-                formats={['csv', 'excel', 'pdf', 'print', 'email']}
                 includeDateRange={false}
                 buttonStyle="default"
                 buttonText={`Export Report (${exportData.length} records)`}
                 customSummaryData={exportSummary}
-                onExport={handleExport}
               />
             </div>
           </div>

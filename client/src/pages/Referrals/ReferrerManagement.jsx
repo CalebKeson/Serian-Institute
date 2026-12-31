@@ -34,6 +34,7 @@ import {
 import { useReferralStore } from '../../stores/referralStore';
 import { useAuthStore } from '../../stores/authStore';
 import { formatCurrency } from '../../utils/feeFormatter';
+import { referralAPI } from '../../services/referralAPI';
 import ExportButtons from '../../components/Fees/ExportButtons';
 import toast from 'react-hot-toast';
 
@@ -227,17 +228,8 @@ const ReferrerManagement = () => {
     return referrerTypes.find(t => t.value === type) || referrerTypes[6];
   };
 
-  const formatDate = (dateString) => {
-    if (!dateString) return 'N/A';
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric'
-    });
-  };
-
   // Prepare export data
-  const exportData = referrers.map(referrer => ({
+  const toExportRow = (referrer) => ({
     referrerName: referrer.referrerName,
     referrerType: getReferrerTypeDetails(referrer.referrerType)?.label || referrer.referrerType,
     referrerCode: referrer.referrerCode || 'Not generated',
@@ -248,8 +240,14 @@ const ReferrerManagement = () => {
     bonusEarned: referrer.bonusEarned || 0,
     bonusPaid: referrer.bonusPaid ? 'Yes' : 'No',
     status: referrer.isActive ? 'Active' : 'Inactive',
-    created: formatDate(referrer.createdAt)
-  }));
+    created: referrer.createdAt
+  });
+
+  // Every referrer that matches the filters, not only the page on screen
+  const loadExport = async () => {
+    const response = await referralAPI.getReferrers({ ...filters, page: 1, limit: Math.max(1, pagination.results) });
+    return (response.data.data || []).map(toExportRow);
+  };
 
   const exportConfig = {
     title: 'Referrer Management Report',
@@ -265,7 +263,7 @@ const ReferrerManagement = () => {
       { header: 'Bonus Earned (KSh)', accessor: 'bonusEarned', width: 12, type: 'currency' },
       { header: 'Bonus Paid', accessor: 'bonusPaid', width: 10 },
       { header: 'Status', accessor: 'status', width: 10 },
-      { header: 'Created', accessor: 'created', width: 12 }
+      { header: 'Created', accessor: 'created', width: 12, type: 'date' }
     ],
     summaryFields: [
       { label: 'Total Referrers', value: pagination.results || 0, format: 'number' },
@@ -315,10 +313,9 @@ const ReferrerManagement = () => {
               </button>
 
               <ExportButtons
-                data={exportData}
+                loadData={loadExport}
                 config={exportConfig}
                 filename="referrer_management"
-                formats={['csv', 'excel', 'pdf', 'print', 'email']}
                 includeDateRange={false}
                 buttonStyle="default"
                 buttonText="Export"

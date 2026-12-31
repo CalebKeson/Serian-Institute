@@ -54,7 +54,7 @@ export const courseFeesExportConfig = {
   columns: [
     { header: 'Student Name', accessor: 'studentName', width: 25 },
     { header: 'Admission Number', accessor: 'admissionNumber', width: 18 },
-    { header: 'Phone', accessor: 'phone', width: 15 },
+    { header: 'Fee Status', accessor: 'feeStatus', width: 15 },
     { header: 'Total Fees (KSh)', accessor: 'totalFees', width: 15, type: 'currency' },
     { header: 'Amount Paid (KSh)', accessor: 'amountPaid', width: 15, type: 'currency' },
     { header: 'Balance (KSh)', accessor: 'balance', width: 15, type: 'currency' },
@@ -250,15 +250,19 @@ export const studentExportConfig = {
     { header: 'Enrollment Status', accessor: 'enrollmentStatus', width: 15 },
     { header: 'Enrolled Courses', accessor: 'enrolledCourses', width: 12, type: 'number' },
     { header: 'Enrollment Date', accessor: 'enrollmentDate', width: 12, type: 'date' },
-    { header: 'Status', accessor: 'status', width: 12 }
+    { header: 'Status', accessor: 'status', width: 12 },
+    { header: 'Courses', accessor: 'courses', optional: true },
+    { header: 'Gender', accessor: 'gender', optional: true },
+    { header: 'Date of Birth', accessor: 'dateOfBirth', type: 'date', optional: true },
+    { header: 'Graduation Date', accessor: 'graduationDate', type: 'date', optional: true }
   ],
   
   summaryFields: [
     { label: 'Total Students', value: 'totalStudents', format: 'number' },
     { label: 'Active Students', value: 'activeStudents', format: 'number' },
     { label: 'Enrolled Students', value: 'enrolledStudents', format: 'number' },
-    { label: 'Not Enrolled Students', value: 'notEnrolledStudents', format: 'number' },
-    { label: 'Graduated Students', value: 'graduatedStudents', format: 'number' }
+    { label: 'Graduated Students', value: 'graduatedStudents', format: 'number' },
+    { label: 'Inactive Students', value: 'inactiveStudents', format: 'number' }
   ],
   
   pdfOptions: {

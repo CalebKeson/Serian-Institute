@@ -56,7 +56,6 @@ const StudentFees = () => {
     fetchPayments,
     payments,
     loading,
-    exportPayments
   } = usePaymentStore();
 
   const [activeTab, setActiveTab] = useState('overview');
@@ -196,19 +195,6 @@ const StudentFees = () => {
     navigate(`/fees/record-payment?${params.toString()}`);
   };
 
-  const handleExport = async (format, options) => {
-    const result = await exportPayments({ 
-      studentId,
-      format,
-      startDate: options.dateRange?.startDate,
-      endDate: options.dateRange?.endDate
-    });
-    if (result.success) {
-      toast.success(`Student fees exported as ${format.toUpperCase()}`);
-    }
-    return result;
-  };
-
   const handlePrintReceipt = (payment) => {
     const receiptWindow = window.open('', '_blank');
     receiptWindow.document.write(`
@@ -309,7 +295,7 @@ const StudentFees = () => {
 
   // Prepare export data for Student Fees Report
   const exportData = filteredPayments.map(payment => ({
-    date: new Date(payment.paymentDate).toLocaleDateString(),
+    date: payment.paymentDate,
     course: payment.course?.name || 'N/A',
     amount: payment.amount,
     receiptNumber: payment.receiptNumber || 'N/A',
@@ -414,7 +400,6 @@ const StudentFees = () => {
                 data={exportData}
                 config={dynamicConfig}
                 filename={`student_fees_${studentId}`}
-                formats={['csv', 'excel', 'pdf', 'print', 'email']}
                 includeDateRange={true}
                 buttonStyle="default"
                 buttonText="Export Statement"

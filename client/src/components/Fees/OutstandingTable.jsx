@@ -12,7 +12,6 @@ import {
   ChevronUp,
   Search,
   Filter,
-  Download,
   Mail,
   Phone,
   User,
@@ -24,8 +23,8 @@ import {
   ArrowUpRight,
   ArrowDownRight
 } from 'lucide-react';
+import ExportButtons from './ExportButtons';
 import { LEFT_STATUSES, formatCurrency, getOwedLabel, getFeeStatusBadge, getProgressColor } from '../../utils/feeFormatter';
-import toast from 'react-hot-toast';
 
 const OutstandingTable = ({
   students = [],
@@ -33,7 +32,6 @@ const OutstandingTable = ({
   onViewStudent,
   onViewCourse,
   onRecordPayment,
-  onExport,
   showActions = true,
   compact = false,
   title = 'Outstanding Balances',
@@ -131,39 +129,26 @@ const OutstandingTable = ({
     );
   };
 
-  const handleExport = () => {
-    if (onExport) {
-      onExport(filteredStudents);
-    } else {
-      // Default export as CSV
-      const headers = ['Admission Number', 'Student Name', 'Email', 'Phone', 'Total Fees', 'Paid', 'Balance', 'Owed When Terminated/Discontinued', 'Percentage', 'Status'];
-      const csvData = filteredStudents.map(s => [
-        s.admissionNumber,
-        s.studentName,
-        s.email,
-        s.phone,
-        s.totalFees,
-        s.totalPaid,
-        s.totalBalance,
-        s.unpaidOnLeaving || 0,
-        `${s.paymentPercentage}%`,
-        getFeeStatusBadge(s.status).label
-      ]);
+  const exportData = filteredStudents.map(s => ({
+    ...s,
+    unpaidOnLeaving: s.unpaidOnLeaving || 0,
+    feeStatus: getFeeStatusBadge(s.status).label
+  }));
 
-      const csvContent = [headers, ...csvData]
-        .map(row => row.join(','))
-        .join('\n');
-
-      const blob = new Blob([csvContent], { type: 'text/csv' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `outstanding_${new Date().toISOString().split('T')[0]}.csv`;
-      a.click();
-      window.URL.revokeObjectURL(url);
-
-      toast.success('Outstanding list exported successfully');
-    }
+  const exportConfig = {
+    title: 'Student Fees List',
+    columns: [
+      { header: 'Admission Number', accessor: 'admissionNumber' },
+      { header: 'Student Name', accessor: 'studentName' },
+      { header: 'Email', accessor: 'email' },
+      { header: 'Phone', accessor: 'phone' },
+      { header: 'Total Fees (KSh)', accessor: 'totalFees', type: 'currency' },
+      { header: 'Paid (KSh)', accessor: 'totalPaid', type: 'currency' },
+      { header: 'Balance (KSh)', accessor: 'totalBalance', type: 'currency' },
+      { header: 'Owed When Terminated/Discontinued (KSh)', accessor: 'unpaidOnLeaving', type: 'currency' },
+      { header: 'Paid %', accessor: 'paymentPercentage', type: 'percentage' },
+      { header: 'Status', accessor: 'feeStatus' }
+    ]
   };
 
   // FIXED: Handle record payment with navigation
@@ -252,13 +237,11 @@ const OutstandingTable = ({
               <Filter className="w-4 h-4 mr-2" />
               Filters
             </button>
-            <button
-              onClick={handleExport}
-              className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-            >
-              <Download className="w-4 h-4 mr-2" />
-              Export
-            </button>
+            <ExportButtons
+              data={exportData}
+              config={exportConfig}
+              filename="student_fees_list"
+            />
           </div>
         </div>
 

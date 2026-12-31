@@ -10,7 +10,6 @@ import {
   XCircle,
   Clock as TimeIcon,
   FileText,
-  Download,
   BarChart3,
   RefreshCw,
   PieChart,
@@ -25,6 +24,7 @@ import ExcusedReasonModal from '../../components/Attendance/ExcusedReasonModal';
 import AttendanceCharts from '../../components/Attendance/AttendanceCharts';
 import DateRangePicker from '../../components/Attendance/DateRangePicker';
 import ReportSummary from '../../components/Attendance/ReportSummary';
+import ExportButtons from '../../components/Fees/ExportButtons';
 import toast from 'react-hot-toast';
 import { getAdmissionNumber } from '../../utils/admissionNumber';
 import { getInstructorName } from '../../utils/courseInstructor';
@@ -185,32 +185,23 @@ const CourseAttendance = () => {
     openEditModal(attendanceRecord);
   };
 
-  const handleExportAttendance = () => {
-    const headers = ['Admission Number', 'Name', 'Email', 'Phone', 'Status', 'Check-in Time', 'Notes', 'Excused Reason'];
-    const csvData = courseAttendance.map(record => [
-      getAdmissionNumber(record.student, record.course),
-      record.student?.user?.name || '',
-      record.student?.user?.email || '',
-      record.student?.phone || '',
-      record.status,
-      record.checkInTime || '',
-      record.notes || '',
-      record.excusedReason || ''
-    ]);
+  const exportData = courseAttendance.map(record => ({
+    ...record,
+    admissionNumber: getAdmissionNumber(record.student, record.course)
+  }));
 
-    const csvContent = [headers, ...csvData]
-      .map(row => row.map(field => `"${field}"`).join(','))
-      .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${currentCourse?.courseCode || 'course'}_attendance_${selectedDate}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
-
-    toast.success('Attendance exported successfully!');
+  const exportConfig = {
+    title: `${currentCourse?.name || 'Course'} - Attendance`,
+    columns: [
+      { header: 'Admission Number', accessor: 'admissionNumber' },
+      { header: 'Name', accessor: 'student.user.name' },
+      { header: 'Email', accessor: 'student.user.email' },
+      { header: 'Phone', accessor: 'student.phone' },
+      { header: 'Status', accessor: 'status' },
+      { header: 'Check-in Time', accessor: 'checkInTime' },
+      { header: 'Notes', accessor: 'notes' },
+      { header: 'Excused Reason', accessor: 'excusedReason' }
+    ]
   };
 
   const handleDateRangeChange = (range) => {
@@ -411,13 +402,14 @@ const CourseAttendance = () => {
                   Refresh
                 </button>
 
-                <button
-                  onClick={handleExportAttendance}
-                  className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors ml-auto"
-                >
-                  <Download className="w-4 h-4 mr-2" />
-                  Export
-                </button>
+                <div className="ml-auto">
+                  <ExportButtons
+                    data={exportData}
+                    config={exportConfig}
+                    filename={`${currentCourse?.courseCode || 'course'}_attendance_${selectedDate}`}
+                    period={selectedDate}
+                  />
+                </div>
               </div>
             </div>
 

@@ -29,7 +29,12 @@ a {
   }
 }
 
-/* Print styles for react-to-print */
+/* Print styles */
+@page {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
 @media print {
   /* Hide navigation, buttons, and other non-printable elements */
   nav, 
@@ -48,15 +53,38 @@ a {
     width: 100% !important;
   }
   
-  /* Ensure tables print properly */
-  table {
-    page-break-inside: avoid;
-    width: 100% !important;
+  /* A box that scrolls on screen would cut off whatever is outside it */
+  main,
+  main * {
+    overflow: visible !important;
   }
-  
+
+  main *:has(> table),
+  table {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  /* Tables use the page width and wrap, instead of running off its edge */
+  table {
+    width: 100% !important;
+    font-size: 11px;
+  }
+
+  th,
+  td {
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    padding: 4px 6px !important;
+  }
+
+  td *,
+  th * {
+    white-space: normal !important;
+  }
+
   tr {
-    page-break-inside: avoid;
-    page-break-after: avoid;
+    break-inside: avoid;
   }
   
   thead {

@@ -3,7 +3,6 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import {
   FileText,
-  Download,
   Printer,
   RefreshCw,
   Calendar,
@@ -21,6 +20,7 @@ import {
 import { useFinancialStore } from '../../stores/financialStore';
 import { useAuthStore } from '../../stores/authStore';
 import BudgetTable from '../../components/Reports/BudgetTable';
+import ExportButtons from '../../components/Fees/ExportButtons';
 import { formatCurrency } from '../../utils/feeFormatter';
 import toast from 'react-hot-toast';
 
@@ -64,32 +64,16 @@ const BudgetVsActual = () => {
     setShowYearPicker(false);
   };
 
-  const handleExport = () => {
-    if (!budgetVsActual) return;
-
-    const headers = ['Category', 'Budget', 'Actual', 'Variance', 'Variance (%)', 'Status'];
-    const data = (budgetVsActual.categorySummary || []).map(cat => [
-      cat.categoryName,
-      cat.budgetAmount,
-      cat.actualAmount,
-      cat.variance,
-      cat.variancePercentage.toFixed(2),
-      cat.variance >= 0 ? 'Over Budget' : 'Under Budget'
-    ]);
-
-    const csvContent = [headers, ...data]
-      .map(row => row.join(','))
-      .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `budget_vs_actual_${year}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
-
-    toast.success('Report exported');
+  const exportConfig = {
+    title: 'Budget vs Actual Report',
+    columns: [
+      { header: 'Category', accessor: 'categoryName' },
+      { header: 'Budget (KSh)', accessor: 'budgetAmount', type: 'currency' },
+      { header: 'Actual (KSh)', accessor: 'actualAmount', type: 'currency' },
+      { header: 'Variance (KSh)', accessor: 'variance', type: 'currency' },
+      { header: 'Variance (%)', accessor: 'variancePercentage', type: 'percentage' },
+      { header: 'Status', accessor: 'status' }
+    ]
   };
 
   const handlePrint = () => {
@@ -165,13 +149,12 @@ const BudgetVsActual = () => {
                 Print
               </button>
 
-              <button
-                onClick={handleExport}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-              >
-                <Download className="w-4 h-4 mr-2" />
-                Export
-              </button>
+              <ExportButtons
+                data={(budgetVsActual?.categorySummary || []).map(cat => ({ ...cat, status: cat.variance >= 0 ? 'Over Budget' : 'Under Budget' }))}
+                config={exportConfig}
+                filename={`budget_vs_actual_${year}`}
+                period={String(year)}
+              />
 
               <button
                 onClick={handleRefresh}

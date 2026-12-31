@@ -8,11 +8,10 @@ import {
   DollarSign,
   ArrowUpRight,
   CheckCircle,
-  Download,
   Receipt
 } from 'lucide-react';
+import ExportButtons from '../../components/Fees/ExportButtons';
 import { formatCurrency, formatDate } from '../../utils/feeFormatter';
-import toast from 'react-hot-toast';
 
 const RepaymentHistoryTable = ({ director, loading = false }) => {
   const [sortConfig, setSortConfig] = useState({
@@ -79,34 +78,17 @@ const RepaymentHistoryTable = ({ director, loading = false }) => {
 
   const totalRepaid = sortedRepayments.reduce((sum, rep) => sum + (rep.amount || 0), 0);
 
-  const handleExport = () => {
-    if (sortedRepayments.length === 0) {
-      toast.error('No data to export');
-      return;
-    }
+  const exportData = sortedRepayments.map(rep => ({ ...rep, type: rep.type?.toUpperCase() || 'Repayment' }));
 
-    const headers = ['Date', 'Type', 'Amount', 'Reference', 'Description'];
-    const csvData = sortedRepayments.map(rep => [
-      formatDate(rep.paymentDate),
-      rep.type?.toUpperCase() || 'Repayment',
-      rep.amount,
-      rep.reference || 'N/A',
-      rep.description || ''
-    ]);
-
-    const csvContent = [headers, ...csvData]
-      .map(row => row.map(field => `"${field}"`).join(','))
-      .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `repayment_history_${director?.name?.replace(/\s/g, '_')}_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
-
-    toast.success('Repayment history exported');
+  const exportConfig = {
+    title: 'Repayment History',
+    columns: [
+      { header: 'Date', accessor: 'paymentDate', type: 'date' },
+      { header: 'Type', accessor: 'type' },
+      { header: 'Amount (KSh)', accessor: 'amount', type: 'currency' },
+      { header: 'Reference', accessor: 'reference' },
+      { header: 'Description', accessor: 'description' }
+    ]
   };
 
   if (loading) {
@@ -154,13 +136,12 @@ const RepaymentHistoryTable = ({ director, loading = false }) => {
                 className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-48"
               />
             </div>
-            <button
-              onClick={handleExport}
-              className="p-1.5 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
-              title="Export"
-            >
-              <Download className="w-4 h-4" />
-            </button>
+            <ExportButtons
+              data={exportData}
+              config={exportConfig}
+              filename={`repayment_history_${director?.name?.replace(/\s/g, '_') || ''}`}
+              buttonStyle="icon"
+            />
           </div>
         </div>
       </div>

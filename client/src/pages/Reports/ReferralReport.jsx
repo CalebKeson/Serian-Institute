@@ -28,6 +28,7 @@ import {
 import { useReferralStore } from '../../stores/referralStore';
 import { useAuthStore } from '../../stores/authStore';
 import { formatCurrency } from '../../utils/feeFormatter';
+import { referralAPI } from '../../services/referralAPI';
 import ExportButtons from '../../components/Fees/ExportButtons';
 import toast from 'react-hot-toast';
 
@@ -145,7 +146,7 @@ const ReferralReport = () => {
   };
 
   // Prepare export data
-  const exportData = referrers.map(referrer => ({
+  const toExportRow = (referrer) => ({
     referrerName: referrer.referrerName,
     referrerType: getReferrerTypeLabel(referrer.referrerType),
     referrerCode: referrer.referrerCode || 'N/A',
@@ -154,7 +155,13 @@ const ReferralReport = () => {
     bonusPerStudent: referrer.bonusPerStudent || 0,
     bonusPaid: referrer.bonusPaid ? 'Yes' : 'No',
     status: referrer.isActive ? 'Active' : 'Inactive'
-  }));
+  });
+
+  // Every referrer that matches the filters, not only the page on screen
+  const loadExport = async () => {
+    const response = await referralAPI.getReferrers({ search: searchTerm, type: typeFilter, page: 1, limit: Math.max(1, pagination.results) });
+    return (response.data.data || []).map(toExportRow);
+  };
 
   const exportConfig = {
     title: 'Referral Report',
@@ -226,10 +233,9 @@ const ReferralReport = () => {
               </button>
 
               <ExportButtons
-                data={exportData}
+                loadData={loadExport}
                 config={exportConfig}
                 filename="referral_report"
-                formats={['csv', 'excel', 'pdf', 'print', 'email']}
                 includeDateRange={false}
                 buttonStyle="default"
                 buttonText="Export Report"

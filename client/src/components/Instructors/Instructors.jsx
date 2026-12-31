@@ -18,10 +18,10 @@ import {
 import InstructorTable from "../../components/Instructors/InstructorTable";
 import SalaryPaymentModal from "../../components/Instructors/SalaryPaymentModal";
 import ExportButtons from "../../components/Fees/ExportButtons";
+import { instructorAPI } from "../../services/instructorAPI";
 import { instructorExportConfig } from "../../utils/exportConfigs";
 import { useInstructorStore } from "../../stores/instructorStore";
 import { useAuthStore } from "../../stores/authStore";
-import toast from "react-hot-toast";
 
 const Instructors = () => {
   const { user } = useAuthStore();
@@ -43,14 +43,6 @@ const Instructors = () => {
   const [selectedInstructor, setSelectedInstructor] = useState(null);
   const [filterDepartment, setFilterDepartment] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
-  const [exportData, setExportData] = useState([]);
-  const [exportSummary, setExportSummary] = useState({
-    totalInstructors: 0,
-    activeInstructors: 0,
-    onLeaveInstructors: 0,
-    departmentsCount: 0,
-    newThisMonth: 0
-  });
 
   const navigate = useNavigate();
 
@@ -60,45 +52,35 @@ const Instructors = () => {
     fetchInstructorStats();
   }, []);
 
-  // Prepare export data when instructors change
-  useEffect(() => {
-    if (instructors.length > 0) {
-      prepareExportData();
-    } else {
-      setExportData([]);
-    }
-  }, [instructors, instructorStats]);
-
-  // Prepare data for export
-  const prepareExportData = () => {
-    // Format instructors for export - only the columns requested
-    const formattedInstructors = instructors.map(instructor => ({
-      instructorName: instructor.user?.name || 'N/A',
-      employeeId: instructor.employeeId || 'N/A',
-      department: instructor.department || 'N/A',
-      email: instructor.user?.email || 'N/A',
-      phone: instructor.phone || 'N/A',
-      bankName: instructor.bankAccount?.bankName || 'Not set',
-      accountNumber: instructor.bankAccount?.accountNumber || 'Not set',
-      salary: instructor.salary || 0
-    }));
-
-    setExportData(formattedInstructors);
-
-    // Calculate summary statistics
-    const totalInstructors = instructorStats?.total || instructors.length;
-    const activeInstructors = instructorStats?.active || instructors.filter(i => i.status === 'active').length;
-    const onLeaveInstructors = instructorStats?.onLeave || instructors.filter(i => i.status === 'on_leave').length;
-    const departmentsCount = instructorStats?.byDepartment?.length || new Set(instructors.map(i => i.department)).size;
-    const newThisMonth = instructorStats?.newThisMonth || 0;
-
-    setExportSummary({
-      totalInstructors,
-      activeInstructors,
-      onLeaveInstructors,
-      departmentsCount,
-      newThisMonth
+  // Every instructor that matches the search and filters
+  const loadExport = async () => {
+    const response = await instructorAPI.getInstructors({
+      limit: Math.max(1, pagination.results),
+      search: searchTerm,
+      department: filterDepartment,
+      status: filterStatus
     });
+    const all = response.data.data || [];
+
+    return {
+      data: all.map(instructor => ({
+        instructorName: instructor.user?.name || 'N/A',
+        employeeId: instructor.employeeId || 'N/A',
+        department: instructor.department || 'N/A',
+        email: instructor.user?.email || 'N/A',
+        phone: instructor.phone || 'N/A',
+        bankName: instructor.bankAccount?.bankName || 'Not set',
+        accountNumber: instructor.bankAccount?.accountNumber || 'Not set',
+        salary: instructor.salary || 0
+      })),
+      summary: {
+        totalInstructors: all.length,
+        activeInstructors: all.filter(i => i.status === 'active').length,
+        onLeaveInstructors: all.filter(i => i.status === 'on_leave').length,
+        departmentsCount: new Set(all.map(i => i.department).filter(Boolean)).size,
+        newThisMonth: instructorStats?.newThisMonth || 0
+      }
+    };
   };
 
   // Handle search with debounce
@@ -153,11 +135,6 @@ const Instructors = () => {
     fetchInstructorStats();
   };
 
-  const handleExport = async (format, options) => {
-    toast.success(`Preparing ${format.toUpperCase()} export...`);
-    return { success: true };
-  };
-
   const clearFilters = () => {
     setFilterDepartment("");
     setFilterStatus("");
@@ -192,14 +169,12 @@ const Instructors = () => {
           <div className="mt-4 sm:mt-0 flex space-x-3">
             {/* Export Button */}
             <ExportButtons
-              data={exportData}
+              loadData={loadExport}
               config={instructorExportConfig}
               filename="instructors_report"
-              formats={['csv', 'excel', 'pdf', 'print', 'email']}
               includeDateRange={false}
               buttonStyle="default"
               buttonText="Export Instructors"
-              customSummaryData={exportSummary}
             />
 
             <button className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors shadow-sm">
