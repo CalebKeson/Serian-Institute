@@ -2,6 +2,12 @@
 import api from './api';
 
 export const dashboardAPI = {
+  // What needs attention now, and the latest payments and enquiries
+  getToday: () => api.get('/dashboard/today'),
+
+  // A year or all time, for every course or one from the course list
+  getOverview: (params) => api.get('/dashboard/overview', { params }),
+
   // Get financial dashboard data
   getFinancialDashboard: () => {
     return api.get('/dashboard/financial');

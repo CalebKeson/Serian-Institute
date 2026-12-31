@@ -6,7 +6,7 @@ import { BookOpen, CalendarDays, Table } from 'lucide-react';
 import {
   Bar, BarChart, CartesianGrid, LabelList, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
-import { formatCurrency } from '../../utils/feeFormatter';
+import { formatCompact, formatCurrency } from '../../utils/feeFormatter';
 import { compareCourses, compareIntakes } from '../../utils/feeReportUtils';
 
 // Told apart by colour-blind readers too
@@ -14,13 +14,6 @@ const COLLECTED = '#059669';
 const OWED = '#ea580c';
 const TEXT = '#4b5563';
 const ROWS_SHOWN = 10;
-
-// 26,500 as 26.5K, so figures fit above the bars
-const compact = (amount) => {
-  if (amount >= 1000000) return `${Math.round(amount / 10000) / 100}M`;
-  if (amount >= 1000) return `${Math.round(amount / 100) / 10}K`;
-  return String(amount);
-};
 
 // With more intakes than fit, start at the latest
 const scrollToEnd = (element) => {
@@ -93,11 +86,11 @@ const IntakeChart = ({ data }) => (
             <CartesianGrid vertical={false} stroke="#e5e7eb" />
             <XAxis dataKey="intake" interval={0} tick={{ fontSize: 12, fill: TEXT }} tickLine={false} axisLine={{ stroke: '#d1d5db' }}
               tickFormatter={label => label.replace(/^(\w{3})\w*/, '$1')} />
-            <YAxis tickFormatter={compact} tick={{ fontSize: 12, fill: TEXT }} tickLine={false} axisLine={false} width={48} />
+            <YAxis tickFormatter={formatCompact} tick={{ fontSize: 12, fill: TEXT }} tickLine={false} axisLine={false} width={48} />
             <Tooltip cursor={{ fill: '#f3f4f6' }} content={<FiguresTooltip name="intake" />} />
             <Bar dataKey="collected" name="Collected" stackId="fees" fill={COLLECTED} barSize={24} shape={CollectedBar} />
             <Bar dataKey="owed" name="Still owed" stackId="fees" fill={OWED} barSize={24} shape={OwedBar}>
-              <LabelList dataKey="expected" position="top" formatter={compact} fill="#111827" fontSize={12} />
+              <LabelList dataKey="expected" position="top" formatter={formatCompact} fill="#111827" fontSize={12} />
             </Bar>
           </BarChart>
         </ResponsiveContainer>

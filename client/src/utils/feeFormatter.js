@@ -22,6 +22,17 @@ export const formatCurrencyPlain = (amount) => {
 };
 
 /**
+ * Format an amount to fit on a chart: 26,500 as 26.5K
+ * @param {number} amount - The amount to format
+ * @returns {string} Shortened amount without symbol
+ */
+export const formatCompact = (amount) => {
+  if (amount >= 1000000) return `${Math.round(amount / 10000) / 100}M`;
+  if (amount >= 1000) return `${Math.round(amount / 100) / 10}K`;
+  return String(amount);
+};
+
+/**
  * Get payment status badge color
  * @param {string} status - Payment status
  * @returns {object} Color classes for badge
@@ -122,6 +133,14 @@ export const getPaymentMethodInfo = (method) => {
       bgColor: 'bg-yellow-100',
       textColor: 'text-yellow-800',
       borderColor: 'border-yellow-200'
+    },
+    bank_transfer: {
+      label: 'Bank transfer',
+      icon: '🏦',
+      color: 'indigo',
+      bgColor: 'bg-indigo-100',
+      textColor: 'text-indigo-800',
+      borderColor: 'border-indigo-200'
     },
     other: { 
       label: 'Other', 
