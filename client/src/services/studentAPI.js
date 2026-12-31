@@ -3,9 +3,9 @@ import api from "./api";
 export const studentAPI = {
   // Get all students with pagination and search
   getStudents: (params = {}) => {
-    const { page = 1, limit = 10, search = "" } = params;
+    const { page = 1, limit = 10, search = "", status = "" } = params;
     return api.get("/students", {
-      params: { page, limit, search },
+      params: { page, limit, search, status },
     });
   },
 

@@ -1,26 +1,21 @@
 // src/components/Courses/CourseEnrollments.jsx
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import {
-  ArrowLeft,
-  Users,
-  UserPlus,
-  UserMinus,
-  UserX,
-  Award,
-  RefreshCw,
-  AlertCircle,
-  Search
-} from 'lucide-react';
+import { Award, UserMinus, UserPlus, Users, UserX } from 'lucide-react';
 import { useCourseStore } from '../../stores/courseStore';
 import { useEnrollmentStore } from '../../stores/enrollmentStore';
 import { useAuthStore } from '../../stores/authStore';
 import EnrollmentTable from '../../components/Enrollment/EnrollmentTable';
 import AddStudentModal from '../../components/Enrollment/AddStudentModal';
 import EndTrainingModal from '../../components/Enrollment/EndTrainingModal';
+import { Empty, Figures, NotFound, Tabs } from '../../components/Common/PageKit';
+import Figure from '../../components/Dashboard/Figure';
+import { PageHeader, Pager, RefreshButton, RowsOutline, SearchBox } from '../../components/Fees/FeesKit';
 import ChangeFeeModal from '../../components/Fees/ChangeFeeModal';
 import ExportButtons from '../../components/Fees/ExportButtons';
 import { formatCurrency } from '../../utils/feeFormatter';
+import { CARD, PAGE, PRIMARY } from '../../utils/feesStyles';
+import { usePages } from '../../utils/usePages';
 import toast from 'react-hot-toast';
 
 const VIEWS = [
@@ -35,22 +30,6 @@ const VIEWS = [
 // reasons were kept count as discontinued.
 const getView = (enrollment) =>
   enrollment.status === 'dropped' ? enrollment.leftReason || 'discontinued' : enrollment.status;
-
-const StatCard = ({ label, value, note, icon, color, children }) => (
-  <div className="bg-white rounded-xl border border-gray-200 p-4">
-    <div className="flex items-start justify-between gap-2">
-      <div className="min-w-0">
-        <p className="text-sm text-gray-600">{label}</p>
-        <p className="mt-1 text-2xl font-semibold text-gray-900">{value}</p>
-      </div>
-      <div className={`p-2 rounded-lg shrink-0 ${color}`}>
-        {icon}
-      </div>
-    </div>
-    {children}
-    {note && <p className="mt-1 text-xs text-gray-500">{note}</p>}
-  </div>
-);
 
 const CourseEnrollments = () => {
   const navigate = useNavigate();
@@ -163,12 +142,13 @@ const CourseEnrollments = () => {
   const maxStudents = currentCourse?.maxStudents || 0;
   const availableSpots = Math.max(0, maxStudents - counts.enrolled);
   const isFull = counts.enrolled >= maxStudents;
-  const filled = maxStudents > 0 ? Math.min(100, Math.round((counts.enrolled / maxStudents) * 100)) : 0;
 
   const typed = listSearch.trim().toLowerCase();
   const shown = inView(activeView).filter(e => !typed || [
     e.student?.user?.name, e.admissionNumber
   ].some(text => text?.toLowerCase().includes(typed)));
+
+  const { shown: rows, pager } = usePages(shown);
 
   const exportData = shown.map(e => ({
     admissionNumber: e.admissionNumber || 'Not assigned',
@@ -207,174 +187,71 @@ const CourseEnrollments = () => {
     ]
   };
 
-  if (loaded && !currentCourse) {
-    return (
-      <div className="text-center py-16">
-        <AlertCircle className="mx-auto h-10 w-10 text-red-500" />
-        <h3 className="mt-4 text-lg font-medium text-gray-900">Course not found</h3>
-        <button
-          onClick={() => navigate('/courses')}
-          className="mt-6 inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700"
-        >
-          <ArrowLeft className="w-4 h-4 mr-2" />
-          Back to Courses
-        </button>
-      </div>
-    );
-  }
+  if (loaded && !currentCourse) return <NotFound title="This course could not be opened" to="/courses" linkText="Back to courses" />;
 
   const addButton = (
-    <button
-      onClick={() => setShowAddModal(true)}
-      className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700"
-    >
+    <button type="button" onClick={() => setShowAddModal(true)} className={PRIMARY}>
       <UserPlus className="w-4 h-4 mr-2" />
-      Add Student
+      Add student
     </button>
   );
-  const quietButton = 'inline-flex items-center px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50';
+  const figure = { isReady: loaded };
 
   return (
-    <>
-      <div className="px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        {/* Header */}
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="flex items-start gap-3 min-w-0">
-            <button
-              onClick={() => navigate(`/courses/${id}`)}
-              aria-label="Back to the course"
-              className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-2xl font-bold text-gray-900">Enrollment Management</h1>
-              {loaded ? (
-                <p className="mt-1 text-gray-600">
-                  <span className="font-medium text-gray-900">{currentCourse.name}</span>
-                  {' • '}{currentCourse.courseCode}
-                  {currentCourse.intakeMonth && ` • ${currentCourse.intakeMonth} ${currentCourse.intakeYear} intake`}
-                </p>
-              ) : (
-                <div className="mt-2 h-4 w-64 bg-gray-200 rounded animate-pulse" />
-              )}
-            </div>
-          </div>
+    <div className={PAGE}>
+      <PageHeader
+        title="Students on this course" onBack={() => navigate(`/courses/${id}`)}
+        note={loaded
+          ? `${currentCourse.name} · ${currentCourse.courseCode} · ${currentCourse.intakeMonth} ${currentCourse.intakeYear} intake`
+          : <span aria-hidden="true" className="block mt-2 h-4 w-64 max-w-full bg-gray-200 rounded animate-pulse" />}
+      >
+        <RefreshButton onClick={handleRefresh} isLoading={refreshing || !loaded} />
+        <ExportButtons
+          data={exportData} config={exportConfig} buttonText="Export" disabled={shown.length === 0}
+          filename={`${currentCourse?.courseCode || 'course'}_enrollments`}
+        />
+        {loaded && canEnroll && addButton}
+      </PageHeader>
 
-          <div className="flex flex-wrap gap-2">
-            <button onClick={handleRefresh} disabled={refreshing} className={quietButton}>
-              <RefreshCw className={`w-4 h-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
-              Refresh
-            </button>
-            <ExportButtons
-              data={exportData}
-              config={exportConfig}
-              filename={`${currentCourse?.courseCode || 'course'}_enrollments`}
-              disabled={shown.length === 0}
-            />
-            {loaded && canEnroll && addButton}
-          </div>
-        </div>
+      <Figures count={4}>
+        <Figure
+          icon={Users} color="bg-blue-50 text-blue-700" label="Enrolled" value={`${counts.enrolled} of ${maxStudents}`}
+          note={currentCourse?.status === 'completed' ? 'This course has finished' : isFull ? 'This course is full' : `${availableSpots} places free`} {...figure}
+        />
+        <Figure icon={Award} color="bg-emerald-50 text-emerald-700" label="Completed" value={counts.completed} note="Finished training" {...figure} />
+        <Figure icon={UserX} color="bg-red-50 text-red-700" label="Terminated" value={counts.terminated} note={owedNote('terminated') || 'By the college'} {...figure} />
+        <Figure icon={UserMinus} color="bg-orange-50 text-orange-700" label="Discontinued" value={counts.discontinued} note={owedNote('discontinued') || 'Stopped themselves'} {...figure} />
+      </Figures>
 
-        {/* Totals */}
-        {loaded ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <StatCard
-              label="Enrolled"
-              value={`${counts.enrolled} of ${maxStudents}`}
-              note={isFull ? 'This course is full' : `${availableSpots} places free`}
-              icon={<Users className="w-5 h-5" />}
-              color="bg-green-100 text-green-700"
-            >
-              <div className="mt-2 h-1.5 bg-gray-200 rounded-full">
-                <div
-                  className={`h-1.5 rounded-full ${isFull ? 'bg-red-500' : 'bg-green-500'}`}
-                  style={{ width: `${filled}%` }}
-                />
-              </div>
-            </StatCard>
-            <StatCard label="Completed" value={counts.completed} icon={<Award className="w-5 h-5" />} color="bg-blue-100 text-blue-700" />
-            <StatCard
-              label="Terminated"
-              value={counts.terminated}
-              note={owedNote('terminated')}
-              icon={<UserX className="w-5 h-5" />}
-              color="bg-red-100 text-red-700"
+      <section className={`${CARD} overflow-hidden`} aria-label="Students">
+        {(!loaded || enrollments.length > 0) && (
+          <div className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <Tabs
+              label="Filter by training" active={activeView} onChange={setActiveView}
+              tabs={VIEWS.map(view => [view.id, loaded ? `${view.label} ${counts[view.id]}` : view.label])}
             />
-            <StatCard
-              label="Discontinued"
-              value={counts.discontinued}
-              note={owedNote('discontinued')}
-              icon={<UserMinus className="w-5 h-5" />}
-              color="bg-orange-100 text-orange-700"
-            />
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
-            {[0, 1, 2, 3].map(card => <div key={card} className="h-28 bg-gray-200 rounded-xl" />)}
+            <SearchBox value={listSearch} onChange={setListSearch} placeholder="Search name or number" className="w-full lg:w-72 flex-shrink-0" />
           </div>
         )}
-
-        {/* Students */}
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-          {(!loaded || enrollments.length > 0) && (
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 px-4 pt-3 lg:pt-0 border-b border-gray-200">
-              <div className="flex overflow-x-auto order-2 lg:order-1">
-                {VIEWS.map(view => (
-                  <button
-                    key={view.id}
-                    onClick={() => setActiveView(view.id)}
-                    aria-pressed={activeView === view.id}
-                    className={`px-3 py-3 text-sm font-medium whitespace-nowrap border-b-2 ${
-                      activeView === view.id
-                        ? 'border-purple-600 text-purple-700'
-                        : 'border-transparent text-gray-600 hover:text-gray-900'
-                    }`}
-                  >
-                    {view.label} ({counts[view.id]})
-                  </button>
-                ))}
-              </div>
-              <div className="relative order-1 lg:order-2 lg:w-72">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input
-                  type="text"
-                  value={listSearch}
-                  onChange={(e) => setListSearch(e.target.value)}
-                  placeholder="Find a student in this course"
-                  aria-label="Find a student in this course"
-                  className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
-                />
-              </div>
-            </div>
-          )}
-
-          {loaded && enrollments.length === 0 ? (
-            <div className="text-center py-14 px-4">
-              <Users className="mx-auto h-10 w-10 text-gray-300" />
-              <h3 className="mt-3 text-base font-medium text-gray-900">No students yet</h3>
-              <p className="mt-1 mb-5 text-sm text-gray-500">Students you add to this course appear here.</p>
-              {canEnroll && addButton}
-            </div>
-          ) : loaded && shown.length === 0 ? (
-            <p className="text-center py-12 px-4 text-sm text-gray-500">
-              {typed
-                ? `No student here matches "${listSearch.trim()}".`
-                : `No ${activeView} students in this course.`}
-            </p>
-          ) : (
+        {!loaded ? <RowsOutline /> : enrollments.length === 0 ? (
+          <Empty icon={Users} title="No students yet">
+            <p>Students you add to this course appear here.</p>
+            {canEnroll && <div className="mt-5">{addButton}</div>}
+          </Empty>
+        ) : shown.length === 0 ? (
+          <Empty icon={Users} title={typed ? 'No students match' : `No ${activeView} students on this course`} />
+        ) : (
+          <div className={refreshing ? 'opacity-60' : ''}>
             <EnrollmentTable
-              enrollments={shown}
-              loading={!loaded || refreshing}
+              enrollments={rows} currentUser={user} view="course"
               onUpdateEnrollment={handleUpdateStatus}
               onChangeFee={canEnroll ? setFeeEnrollment : undefined}
               onEndTraining={(enrollment, outcome) => setEnding({ enrollment, outcome })}
-              currentUser={user}
-              view="course"
             />
-          )}
-        </div>
-      </div>
+            <Pager {...pager} />
+          </div>
+        )}
+      </section>
 
       {showAddModal && currentCourse && (
         <AddStudentModal
@@ -412,7 +289,7 @@ const CourseEnrollments = () => {
           onClose={() => setFeeEnrollment(null)}
         />
       )}
-    </>
+    </div>
   );
 };
 

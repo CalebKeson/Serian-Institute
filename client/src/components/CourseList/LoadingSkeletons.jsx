@@ -1,5 +1,5 @@
 // src/components/CourseList/LoadingSkeletons.jsx
-// Grey outlines of the course pages, shown while their data loads.
+// The grey outline of the course list, shown while it loads.
 import React from "react";
 
 const Bar = ({ className = "" }) => (
@@ -9,13 +9,13 @@ const Bar = ({ className = "" }) => (
 const Loading = ({ children }) => (
   <div role="status">
     <span className="sr-only">Loading</span>
-    <div aria-hidden="true" className="animate-pulse">
+    <div aria-hidden="true" className="animate-pulse space-y-5">
       {children}
     </div>
   </div>
 );
 
-const cardClass = "bg-white rounded-xl shadow-sm border border-gray-200 mb-6 overflow-hidden";
+const cardClass = "bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden";
 
 export const CourseListSkeleton = () => (
   <Loading>
@@ -43,28 +43,5 @@ export const CourseListSkeleton = () => (
         </div>
       </div>
     ))}
-  </Loading>
-);
-
-// `sections` is the number of fields in each card of the form
-export const FormSkeleton = ({ sections }) => (
-  <Loading>
-    {sections.map((fields, card) => (
-      <div key={card} className={`${cardClass} p-6`}>
-        <Bar className="h-5 w-32 mb-6" />
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-5">
-          {Array.from({ length: fields }, (_, field) => (
-            <div key={field}>
-              <Bar className="h-3 w-28 mb-2" />
-              <Bar className="h-10 w-full rounded-lg" />
-            </div>
-          ))}
-        </div>
-      </div>
-    ))}
-    <div className="flex justify-end gap-3">
-      <Bar className="h-9 w-20 rounded-lg" />
-      <Bar className="h-9 w-24 rounded-lg" />
-    </div>
   </Loading>
 );

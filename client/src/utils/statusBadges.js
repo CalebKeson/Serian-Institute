@@ -1,0 +1,69 @@
+// src/utils/statusBadges.js
+// The wording and colour of each status, for <Badge>.
+
+const GREEN = 'bg-green-100 text-green-800';
+const BLUE = 'bg-blue-100 text-blue-800';
+const ORANGE = 'bg-orange-100 text-orange-800';
+const RED = 'bg-red-100 text-red-800';
+const GREY = 'bg-gray-100 text-gray-700';
+const PURPLE = 'bg-purple-100 text-purple-800';
+
+const STUDENT = {
+  active: { label: 'Active', color: GREEN },
+  inactive: { label: 'Inactive', color: GREY },
+  suspended: { label: 'Suspended', color: RED },
+  graduated: { label: 'Graduated', color: PURPLE }
+};
+
+const COURSE = {
+  active: { label: 'Active', color: GREEN },
+  inactive: { label: 'Inactive', color: GREY },
+  completed: { label: 'Completed', color: BLUE },
+  cancelled: { label: 'Cancelled', color: RED }
+};
+
+const TRAINING = {
+  Enrolled: GREEN,
+  Completed: BLUE,
+  Waitlisted: 'bg-yellow-100 text-yellow-800',
+  Terminated: RED,
+  Discontinued: ORANGE
+};
+
+export const getStudentStatus = (status) => STUDENT[status] || STUDENT.inactive;
+export const getCourseStatus = (status) => COURSE[status] || COURSE.inactive;
+
+/** For what getTrainingStatus returns */
+export const getTrainingBadge = (label) => ({ label, color: TRAINING[label] || GREY });
+
+/** For one enrollment. Someone dropped before reasons were kept counts as discontinued. */
+export const getEnrollmentBadge = ({ status, leftReason }) => getTrainingBadge({
+  completed: 'Completed',
+  waitlisted: 'Waitlisted',
+  dropped: leftReason === 'terminated' ? 'Terminated' : 'Discontinued'
+}[status] || 'Enrolled');
+
+const INSTRUCTOR = {
+  active: { label: 'Active', color: GREEN },
+  inactive: { label: 'Inactive', color: GREY },
+  on_leave: { label: 'On leave', color: ORANGE },
+  terminated: { label: 'Terminated', color: RED },
+  retired: { label: 'Retired', color: PURPLE }
+};
+
+const SALARY = {
+  pending: { label: 'Not paid', color: RED },
+  partial: { label: 'Part paid', color: ORANGE },
+  paid: { label: 'Paid', color: GREEN },
+  overdue: { label: 'Overdue', color: RED }
+};
+
+const TEACHING = {
+  available: { label: 'Can take more courses', color: BLUE },
+  fully_assigned: { label: 'Fully assigned', color: ORANGE },
+  on_break: { label: 'On a break', color: GREY }
+};
+
+export const getInstructorStatus = (status) => INSTRUCTOR[status] || INSTRUCTOR.inactive;
+export const getSalaryStatus = (status) => SALARY[status] || SALARY.pending;
+export const getTeachingStatus = (status) => TEACHING[status] || TEACHING.available;

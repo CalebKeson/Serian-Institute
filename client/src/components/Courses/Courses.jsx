@@ -1,508 +1,137 @@
-// src/pages/Courses/Courses.jsx - FIXED SUMMARY DATA
+// src/components/Courses/Courses.jsx
+// Every intake of every course: the totals, and a list to search and filter.
 
-import React, { useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router";
-import {
-  BookOpen,
-  Search,
-  Plus,
-  Filter,
-  Upload,
-  BadgeCheck,
-  Trash2,
-  Users,
-  Award,
-} from "lucide-react";
-import CourseTable from "../../components/Courses/CourseTable";
-import { useCourseStore } from "../../stores/courseStore";
-import { useAuthStore } from "../../stores/authStore";
-import { courseAPI } from "../../services/courseAPI";
-import ExportButtons from "../../components/Fees/ExportButtons";
-import { courseExportConfig } from "../../utils/exportConfigs";
+import React, { useState } from 'react';
+import { Link } from 'react-router';
+import { BadgeCheck, BookOpen, Layers, Plus, Users } from 'lucide-react';
+import { courseAPI } from '../../services/courseAPI';
+import { useAuthStore } from '../../stores/authStore';
+import { useCourseStore } from '../../stores/courseStore';
 import { getInstructorName } from '../../utils/courseInstructor';
 import { getStudentCount } from '../../utils/courseStudents';
-import toast from "react-hot-toast";
+import { courseExportConfig } from '../../utils/exportConfigs';
+import { CARD, PAGE, PRIMARY, SECONDARY, SELECT } from '../../utils/feesStyles';
+import { getCourseStatus } from '../../utils/statusBadges';
+import { useServerList } from '../../utils/useServerList';
+import { ConfirmDelete, Empty, Figures, ServerPager } from '../Common/PageKit';
+import Figure from '../Dashboard/Figure';
+import ExportButtons from '../Fees/ExportButtons';
+import { LoadFailed, PageHeader, RowsOutline, SearchBox } from '../Fees/FeesKit';
+import CourseTable from './CourseTable';
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'
+];
+const STATUSES = ['active', 'inactive', 'completed', 'cancelled'];
+const NO_FILTERS = { courseType: '', intakeMonth: '', status: '' };
+
+const sumOf = (courses, get) => courses.reduce((sum, course) => sum + (get(course) || 0), 0);
+
+const Filter = ({ label, value, onChange, options }) => (
+  <select aria-label={label} value={value} onChange={event => onChange(event.target.value)} className={`${SELECT} w-full sm:w-auto`}>
+    <option value="">{label}</option>
+    {options.map(([option, text]) => <option key={option} value={option}>{text}</option>)}
+  </select>
+);
 
 const Courses = () => {
-  const { user } = useAuthStore();
-  const {
-    courses,
-    totals,
-    loading,
-    pagination,
-    searchTerm,
-    filters,
-    fetchCourses,
-    deleteCourse,
-    setSearchTerm,
-    setFilters,
-  } = useCourseStore();
+  const isAdmin = useAuthStore(s => s.user?.role) === 'admin';
+  const deleteCourse = useCourseStore(s => s.deleteCourse);
 
-  const [localSearch, setLocalSearch] = useState("");
-  const [deleteConfirm, setDeleteConfirm] = useState(null);
-  const [showFilters, setShowFilters] = useState(false);
-  const [exportData, setExportData] = useState([]);
-  const [exportSummary, setExportSummary] = useState({
-    totalCourses: 0,
-    activeCourses: 0,
-    totalEnrollment: 0,
-    totalCapacity: 0,
-    utilizationRate: 0,
-    totalExpectedRevenue: 0
-  });
+  const [typed, setTyped] = useState('');
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [deleting, setDeleting] = useState(null);
+  const [isBusy, setIsBusy] = useState(false);
 
-  const navigate = useNavigate();
+  const { rows, answer, pagination, isReady, failed, loading, reload, search, onPage } = useServerList(courseAPI.getCourses, typed, filters);
+  const totals = answer?.totals;
+  const hasFilters = Object.values(filters).some(Boolean);
+  const choose = (name) => (value) => setFilters(previous => ({ ...previous, [name]: value }));
+  const figure = { isReady: Boolean(totals), failed };
 
-  // Fetch courses on component mount
-  useEffect(() => {
-    fetchCourses();
-  }, []);
-
-  // The export covers every course that matches the search, not just this page
-  useEffect(() => {
-    if (courses.length === 0) {
-      prepareExportData([]);
-      return;
-    }
-    if (pagination.results <= courses.length) {
-      prepareExportData(courses);
-      return;
-    }
-
-    let current = true;
-    courseAPI.getCourses({ limit: pagination.results, search: searchTerm, ...filters })
-      .then(response => current && prepareExportData(response.data.data || []))
-      .catch(() => current && toast.error("Could not prepare the course export"));
-    return () => { current = false; };
-  }, [courses]);
-
-  // Prepare data for export
-  const prepareExportData = (courses) => {
-    // Format courses for export - ONLY the columns we want
-    const formattedCourses = courses.map(course => ({
-      courseCode: course.courseCode || 'N/A',
-      courseName: course.name || 'N/A',
-      instructor: getInstructorName(course) || 'Unassigned',
-      enrolledCount: getStudentCount(course),
-      price: course.price || 0,
-      certification: course.certification || 'N/A'
-    }));
-
-    setExportData(formattedCourses);
-
-    // Calculate summary statistics
-    const totalCourses = courses.length;
-    const activeCourses = courses.filter(c => c.status === 'active').length;
-    const totalEnrollment = courses.reduce((sum, course) => {
-      return sum + getStudentCount(course);
-    }, 0);
-    
-    // Calculate total capacity
-    const totalCapacity = courses.reduce((sum, course) => sum + (course.maxStudents || 0), 0);
-    
-    // Calculate utilization rate
-    const utilizationRate = totalCapacity > 0 ? (totalEnrollment / totalCapacity) * 100 : 0;
-    
-    // What the students on these courses agreed to pay
-    const totalExpectedRevenue = courses.reduce((sum, course) => sum + (course.expectedRevenue || 0), 0);
-
-    setExportSummary({
-      totalCourses,
-      activeCourses,
-      totalEnrollment,
-      totalCapacity,
-      utilizationRate: Math.round(utilizationRate),
-      totalExpectedRevenue
-    });
-  };
-
-  // Handle search with debounce
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (localSearch !== searchTerm) {
-        setSearchTerm(localSearch);
-        fetchCourses(1, pagination.limit, localSearch, filters);
+  // Every course that matches, not only the page on screen
+  const loadExport = async () => {
+    const response = await courseAPI.getCourses({ limit: Math.max(1, pagination.results), search, ...filters });
+    const all = response.data.data || [];
+    const totalEnrollment = sumOf(all, getStudentCount);
+    const totalCapacity = sumOf(all, course => course.maxStudents);
+    return {
+      data: all.map(course => ({
+        courseCode: course.courseCode || 'N/A',
+        courseName: course.name || 'N/A',
+        instructor: getInstructorName(course) || 'Unassigned',
+        enrolledCount: getStudentCount(course),
+        price: course.price || 0,
+        certification: course.certification || 'N/A'
+      })),
+      summary: {
+        totalCourses: all.length,
+        activeCourses: all.filter(course => course.status === 'active').length,
+        totalEnrollment,
+        totalCapacity,
+        utilizationRate: totalCapacity > 0 ? Math.round((totalEnrollment / totalCapacity) * 100) : 0,
+        // What the students on these courses agreed to pay
+        totalExpectedRevenue: sumOf(all, course => course.expectedRevenue)
       }
-    }, 500);
-
-    return () => clearTimeout(timer);
-  }, [localSearch, searchTerm, pagination.limit, filters]);
-
-  const handlePageChange = (newPage) => {
-    fetchCourses(newPage, pagination.limit, searchTerm, filters);
-  };
-
-  const handleFilterChange = (newFilters) => {
-    setFilters(newFilters);
-    fetchCourses(1, pagination.limit, searchTerm, newFilters);
-  };
-
-  const clearFilters = () => {
-    const clearedFilters = {
-      courseType: "",
-      intakeMonth: "",
-      status: "",
-      instructor: "",
     };
-    setFilters(clearedFilters);
-    fetchCourses(1, pagination.limit, searchTerm, clearedFilters);
   };
 
-  const handleViewCourse = (course) => {
-    navigate(`/courses/${course._id}`);
+  const handleDelete = async () => {
+    setIsBusy(true);
+    const result = await deleteCourse(deleting._id);
+    setIsBusy(false);
+    if (!result.success) return; // the store has shown why
+    setDeleting(null);
+    reload();
   };
-
-  const handleEditCourse = (course) => {
-    navigate(`/courses/edit/${course._id}`);
-  };
-
-  const handleDeleteCourse = (course) => {
-    setDeleteConfirm(course);
-  };
-
-  const confirmDelete = async () => {
-    if (deleteConfirm) {
-      const result = await deleteCourse(deleteConfirm._id);
-      if (result.success) {
-        setDeleteConfirm(null);
-        fetchCourses(1, pagination.limit, searchTerm, filters);
-      }
-    }
-  };
-
-  const cancelDelete = () => {
-    setDeleteConfirm(null);
-  };
-
-  // Data options for filters
-  const intakeMonths = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-  ];
-
-  const statusOptions = ["active", "inactive", "completed", "cancelled"];
 
   return (
-    <>
-      {/* Header Section */}
-      <div className="mb-8">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-              <BookOpen className="w-8 h-8 mr-3 text-purple-600" />
-              Course Management
-            </h1>
-            <p className="mt-2 text-gray-600">
-              Manage all courses and enrollments
-            </p>
-          </div>
-
-          <div className="mt-4 sm:mt-0 flex space-x-3">
-            {/* Export Button */}
-            <ExportButtons
-              data={exportData}
-              config={courseExportConfig}
-              filename="courses_report"
-              includeDateRange={false}
-              buttonStyle="default"
-              buttonText="Export Courses"
-              customSummaryData={exportSummary}
-            />
-
-            <button className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors shadow-sm">
-              <Upload className="w-4 h-4 mr-2" />
-              Import
-            </button>
-
-            {user?.role === "admin" && (
-              <Link
-                to="/courses/add"
-                className="inline-flex items-center px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-indigo-700 hover:from-purple-700 hover:to-indigo-800 transition-all shadow-sm hover:shadow-md"
-              >
-                <Plus className="w-4 h-4 mr-2" />
-                Add Course
-              </Link>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-          <div className="flex items-center">
-            <div className="p-2 bg-purple-100 rounded-lg">
-              <BookOpen className="w-6 h-6 text-purple-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">Total Courses</p>
-              <p className="text-2xl font-bold text-gray-900">
-                {totals.courses}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-          <div className="flex items-center">
-            <div className="p-2 bg-green-100 rounded-lg">
-              <BadgeCheck className="w-6 h-6 text-green-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">
-                Active Courses
-              </p>
-              <p className="text-2xl font-bold text-gray-900">
-                {totals.active}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-          <div className="flex items-center">
-            <div className="p-2 bg-blue-100 rounded-lg">
-              <Users className="w-6 h-6 text-blue-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">
-                Total Enrollment
-              </p>
-              <p className="text-2xl font-bold text-gray-900">
-                {totals.students ?? totals.enrolled}
-              </p>
-              <p className="text-xs text-gray-500">{totals.enrolled} training now</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-          <div className="flex items-center">
-            <div className="p-2 bg-orange-100 rounded-lg">
-              <Award className="w-6 h-6 text-orange-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">Course Types</p>
-              <p className="text-2xl font-bold text-gray-900">
-                {totals.courseTypes.length}
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Search and Filters */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-        <div className="flex flex-col space-y-4">
-          {/* Search Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-4 sm:space-y-0">
-            <div className="relative flex-1 max-w-md">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Search className="h-4 w-4 text-gray-400" />
-              </div>
-              <input
-                type="text"
-                placeholder="Search courses by code, name, or description..."
-                value={localSearch}
-                onChange={(e) => setLocalSearch(e.target.value)}
-                className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-colors"
-              />
-            </div>
-
-            <div className="flex space-x-3">
-              <button
-                onClick={() => setShowFilters(!showFilters)}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-              >
-                <Filter className="w-4 h-4 mr-2" />
-                Filters
-                {Object.values(filters).some((filter) => filter !== "") && (
-                  <span className="ml-2 inline-flex items-center justify-center w-5 h-5 text-xs font-medium text-white bg-purple-600 rounded-full">
-                    {Object.values(filters).filter((f) => f !== "").length}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Advanced Filters */}
-          {showFilters && (
-            <div className="border-t border-gray-200 pt-4">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Course Type
-                  </label>
-                  <select
-                    value={filters.courseType}
-                    onChange={(e) =>
-                      handleFilterChange({
-                        ...filters,
-                        courseType: e.target.value,
-                      })
-                    }
-                    className="block w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-colors"
-                  >
-                    <option value="">All Course Types</option>
-                    {totals.courseTypes.map((type) => (
-                      <option key={type} value={type}>
-                        {type}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Intake Month
-                  </label>
-                  <select
-                    value={filters.intakeMonth}
-                    onChange={(e) =>
-                      handleFilterChange({
-                        ...filters,
-                        intakeMonth: e.target.value,
-                      })
-                    }
-                    className="block w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-colors"
-                  >
-                    <option value="">All Months</option>
-                    {intakeMonths.map((month) => (
-                      <option key={month} value={month}>
-                        {month}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Status
-                  </label>
-                  <select
-                    value={filters.status}
-                    onChange={(e) =>
-                      handleFilterChange({ ...filters, status: e.target.value })
-                    }
-                    className="block w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-colors"
-                  >
-                    <option value="">All Status</option>
-                    {statusOptions.map((status) => (
-                      <option key={status} value={status}>
-                        {status.charAt(0).toUpperCase() + status.slice(1)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-end">
-                  <button
-                    onClick={clearFilters}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-                  >
-                    Clear Filters
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Courses Table */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-        <CourseTable
-          courses={courses}
-          loading={loading}
-          onView={handleViewCourse}
-          onEdit={handleEditCourse}
-          onDelete={handleDeleteCourse}
-          currentUser={user}
+    <div className={PAGE}>
+      <PageHeader title="Course Management" note="Every intake, with its instructor, schedule and students">
+        <ExportButtons
+          loadData={loadExport} config={courseExportConfig} filename="courses_report" includeDateRange={false}
+          buttonText="Export" disabled={!pagination.results}
         />
-      </div>
+        {isAdmin && <Link to="/courses/add" className={PRIMARY}><Plus className="w-4 h-4 mr-2" />Add course</Link>}
+      </PageHeader>
 
-      {/* Pagination */}
-      {pagination.total > 1 && (
-        <div className="mt-6 flex items-center justify-between">
-          <div className="text-sm text-gray-700">
-            Showing page{" "}
-            <span className="font-medium">{pagination.current}</span> of{" "}
-            <span className="font-medium">{pagination.total}</span> (
-            {pagination.results} total courses)
-          </div>
-          <div className="flex space-x-2">
-            <button
-              onClick={() => handlePageChange(pagination.current - 1)}
-              disabled={pagination.current === 1}
-              className="px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              Previous
-            </button>
-            <button
-              onClick={() => handlePageChange(pagination.current + 1)}
-              disabled={pagination.current === pagination.total}
-              className="px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              Next
-            </button>
-          </div>
-        </div>
-      )}
+      <Figures count={4}>
+        <Figure isMain icon={BookOpen} label="Total courses" value={totals?.courses} note="Every intake" {...figure} />
+        <Figure icon={BadgeCheck} color="bg-emerald-50 text-emerald-700" label="Active courses" value={totals?.active} note="Running now" {...figure} />
+        <Figure icon={Users} color="bg-blue-50 text-blue-700" label="Total enrollment" value={totals?.students ?? totals?.enrolled} note={`${totals?.enrolled} training now`} {...figure} />
+        <Figure icon={Layers} color="bg-violet-50 text-violet-700" label="Course types" value={totals?.courseTypes.length} note="With an intake" {...figure} />
+      </Figures>
 
-      {/* Delete Confirmation Modal */}
-      {deleteConfirm && (
-        <div className="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
-          <div className="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-xl bg-white">
-            <div className="mt-3">
-              <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-100">
-                <Trash2 className="h-6 w-6 text-red-600" />
-              </div>
-              <div className="mt-3 text-center">
-                <h3 className="text-lg leading-6 font-medium text-gray-900">
-                  Delete Course
-                </h3>
-                <div className="mt-2">
-                  <p className="text-sm text-gray-500">
-                    Are you sure you want to delete {deleteConfirm.courseCode} -{" "}
-                    {deleteConfirm.name} ({deleteConfirm.intakeDisplay})? This action cannot be undone.
-                  </p>
-                  {deleteConfirm.enrolledStudents?.length > 0 && (
-                    <p className="text-sm text-red-500 mt-2">
-                      ⚠️ Warning: This course has{" "}
-                      {deleteConfirm.enrolledStudents.length} enrolled students!
-                    </p>
-                  )}
-                </div>
-              </div>
-              <div className="mt-4 flex space-x-3">
-                <button
-                  onClick={cancelDelete}
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={confirmDelete}
-                  className="flex-1 px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-red-600 hover:bg-red-700 transition-colors"
-                >
-                  Delete
-                </button>
-              </div>
+      {failed ? <LoadFailed onRetry={reload}>The courses could not be loaded.</LoadFailed> : (
+        <section className={`${CARD} overflow-hidden`} aria-label="Courses" aria-busy={loading}>
+          <div className="p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <SearchBox value={typed} onChange={setTyped} placeholder="Search course name or code" className="w-full xl:w-80" />
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
+              <Filter label="All course types" value={filters.courseType} onChange={choose('courseType')} options={(totals?.courseTypes || []).map(type => [type, type])} />
+              <Filter label="All months" value={filters.intakeMonth} onChange={choose('intakeMonth')} options={MONTHS.map(month => [month, month])} />
+              <Filter label="All statuses" value={filters.status} onChange={choose('status')} options={STATUSES.map(status => [status, getCourseStatus(status).label])} />
+              {hasFilters && <button type="button" onClick={() => setFilters(NO_FILTERS)} className={SECONDARY}>Clear</button>}
             </div>
           </div>
-        </div>
+          {!isReady ? <RowsOutline /> : rows.length ? (
+            <div className={loading ? 'opacity-60' : ''}>
+              <CourseTable courses={rows} isAdmin={isAdmin} onDelete={setDeleting} />
+              <ServerPager pagination={pagination} onPage={onPage} noun="courses" />
+            </div>
+          ) : (
+            <Empty icon={BookOpen} title={search || hasFilters ? 'No courses match' : 'No courses yet'}>
+              {search || hasFilters ? 'Try another name or filter.' : isAdmin && 'Add the first one to begin.'}
+            </Empty>
+          )}
+        </section>
       )}
-    </>
+
+      {deleting && (
+        <ConfirmDelete title="Delete course" isBusy={isBusy} onCancel={() => setDeleting(null)} onConfirm={handleDelete}>
+          <p>Delete <strong>{deleting.name}</strong>, {deleting.intakeMonth} {deleting.intakeYear}? This cannot be undone.</p>
+        </ConfirmDelete>
+      )}
+    </div>
   );
 };
 

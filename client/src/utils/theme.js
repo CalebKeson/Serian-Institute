@@ -40,6 +40,9 @@ export const useIsDark = () => {
 };
 
 // Pages checked in dark mode so far. The others stay light until they are redesigned.
-const DARK_PAGES = [/^\/dashboard$/, /^\/fees(\/|$)/, /^\/my-fees$/, /^\/instructor\/.+\/fees$/, /^\/settings$/];
+const DARK_PAGES = [
+  /^\/dashboard$/, /^\/fees(\/|$)/, /^\/my-fees$/, /^\/instructor\/.+\/fees$/, /^\/settings$/,
+  /^\/students(\/|$)/, /^\/courses(?!.*\/attendance$)(\/|$)/, /^\/course-list(\/|$)/, /^\/instructors(\/|$)/
+];
 
 export const hasDarkMode = (pathname) => DARK_PAGES.some(page => page.test(pathname.replace(/(.)\/$/, '$1')));

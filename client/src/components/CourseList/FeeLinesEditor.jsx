@@ -3,13 +3,14 @@
 import React from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { formatCurrency } from "../../utils/feeFormatter";
+import { INPUT } from "../../utils/feesStyles";
 
 const MAX_TERMS = 6;
 
 const toNumber = (value) => Number(value) || 0;
 
 const inputClass =
-  "w-full px-2 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500";
+  `${INPUT} !px-2`;
 
 const FeeLinesEditor = ({ terms, feeLines, onChange }) => {
   const setTerm = (index, name) =>
@@ -56,7 +57,7 @@ const FeeLinesEditor = ({ terms, feeLines, onChange }) => {
 
   return (
     <div>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full min-w-[35rem] text-sm">
           <thead>
             <tr className="text-left text-gray-600">
@@ -155,7 +156,7 @@ const FeeLinesEditor = ({ terms, feeLines, onChange }) => {
         <button
           type="button"
           onClick={addLine}
-          className="inline-flex items-center text-sm font-medium text-purple-700 hover:text-purple-900"
+          className="inline-flex items-center text-sm font-medium text-blue-700 hover:text-blue-900"
         >
           <Plus className="w-4 h-4 mr-1" /> Add fee
         </button>
@@ -163,7 +164,7 @@ const FeeLinesEditor = ({ terms, feeLines, onChange }) => {
           <button
             type="button"
             onClick={addTerm}
-            className="inline-flex items-center text-sm font-medium text-purple-700 hover:text-purple-900"
+            className="inline-flex items-center text-sm font-medium text-blue-700 hover:text-blue-900"
           >
             <Plus className="w-4 h-4 mr-1" /> Add term
           </button>

@@ -1,48 +1,27 @@
 // src/components/Courses/EditCourse.jsx
-import React, { useEffect, useState } from "react";
-import { Link, useParams } from "react-router";
-import CourseForm from "./CourseForm";
-import { FormSkeleton } from "../CourseList/LoadingSkeletons";
-import { courseAPI } from "../../services/courseAPI";
-import { getErrorMessage } from "../../services/courseListAPI";
+import React, { useCallback } from 'react';
+import { useNavigate, useParams } from 'react-router';
+import { courseAPI } from '../../services/courseAPI';
+import { PAGE } from '../../utils/feesStyles';
+import { useSection } from '../../utils/useSection';
+import { FormOutline, NotFound } from '../Common/PageKit';
+import { PageHeader } from '../Fees/FeesKit';
+import CourseForm from './CourseForm';
 
 const EditCourse = () => {
   const { id } = useParams();
-  const [course, setCourse] = useState(null);
-  const [error, setError] = useState("");
+  const navigate = useNavigate();
+  const { data: course, failed } = useSection(useCallback(async () => (await courseAPI.getCourse(id)).data.data, [id]));
 
-  useEffect(() => {
-    let cancelled = false;
-    setCourse(null);
-    setError("");
-    courseAPI
-      .getCourse(id)
-      .then(({ data }) => !cancelled && setCourse(data.data))
-      .catch((e) => !cancelled && setError(getErrorMessage(e)));
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
-
-  if (error) {
+  if (failed) return <NotFound title="This course could not be opened" to="/courses" linkText="Back to courses" />;
+  if (course?._id !== id) {
     return (
-      <div className="text-gray-700">
-        <p className="mb-3">{error}</p>
-        <Link to="/courses" className="text-purple-700 font-medium hover:underline">
-          Back to courses
-        </Link>
+      <div className={PAGE}>
+        <PageHeader title="Edit course" onBack={() => navigate(`/courses/${id}`)} />
+        <FormOutline sections={[4]} />
       </div>
     );
   }
-  if (!course) {
-    return (
-      <>
-        <h1 className="text-3xl font-bold text-gray-900 mb-6">Edit Course</h1>
-        <FormSkeleton sections={[4]} />
-      </>
-    );
-  }
-
   return <CourseForm key={course._id} course={course} />;
 };
 

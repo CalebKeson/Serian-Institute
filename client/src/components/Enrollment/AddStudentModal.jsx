@@ -1,25 +1,19 @@
 // src/components/Enrollment/AddStudentModal.jsx
 import React, { useState } from 'react';
-import { X, Search, UserPlus, Hash, Users } from 'lucide-react';
+import { Hash, UserPlus } from 'lucide-react';
 import { getAdmissionNumber } from '../../utils/admissionNumber';
 import { formatCurrency, isAgreedFeeReady } from '../../utils/feeFormatter';
 import { OLD_RECORD_NOTE, OUTCOMES, hasIntakePassed, isPastRecord, today } from '../../utils/pastRecords';
+import { INPUT, LABEL, PRIMARY, SECONDARY } from '../../utils/feesStyles';
+import { Dialog } from '../Common/PageKit';
+import { Person, SearchBox } from '../Fees/FeesKit';
 import AgreedFeeFields from '../Fees/AgreedFeeFields';
 
-const fieldClass = 'w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500';
-
 const StudentLine = ({ student }) => (
-  <div className="flex items-center min-w-0">
-    <div className="h-9 w-9 shrink-0 bg-purple-100 text-purple-700 rounded-full flex items-center justify-center text-sm font-semibold">
-      {student.user?.name?.charAt(0).toUpperCase() || '?'}
-    </div>
-    <div className="ml-3 min-w-0 text-left">
-      <p className="text-sm font-medium text-gray-900 truncate">{student.user?.name}</p>
-      <p className="text-xs text-gray-500 truncate">
-        {[getAdmissionNumber(student), student.phone, student.user?.email].filter(Boolean).join(' • ')}
-      </p>
-    </div>
-  </div>
+  <Person
+    name={student.user?.name}
+    note={[getAdmissionNumber(student), student.phone, student.user?.email].filter(Boolean).join(' · ')}
+  />
 );
 
 const AddStudentModal = ({
@@ -73,42 +67,35 @@ const AddStudentModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-gray-900/50 overflow-y-auto p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-student-title"
-        className="mx-auto my-6 w-full max-w-xl bg-white rounded-xl shadow-xl"
-      >
-        <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-gray-200">
-          <div className="min-w-0">
-            <h2 id="add-student-title" className="text-lg font-semibold text-gray-900">Add student to course</h2>
-            <p className="text-sm text-gray-600 truncate">{course.name}</p>
-            <p className="mt-1 text-xs text-gray-500 flex items-center">
-              <Users className="w-3.5 h-3.5 mr-1" />
-              {course.enrolledCount} of {course.maxStudents} places taken
-            </p>
-          </div>
+    <Dialog
+      title="Add student to course" width="max-w-xl" onClose={onClose}
+      note={`${course.name} · ${course.enrolledCount} of ${course.maxStudents} places taken`}
+      footer={(
+        <>
+          <button type="button" onClick={onClose} className={SECONDARY}>Cancel</button>
           <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="p-2 -mr-2 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100"
+            type="button" onClick={handleEnroll} className={PRIMARY}
+            disabled={
+              !selectedStudent || !isDateValid || !isEndDateValid || isFull || loading ||
+              (hasAgreedFee && !isAgreedFeeReady(agreedFee, feeReason))
+            }
           >
-            <X className="w-5 h-5" />
+            <UserPlus className="w-4 h-4 mr-2" />
+            {loading ? 'Enrolling…' : 'Enroll student'}
           </button>
-        </div>
-
-        <div className="px-6 py-5 space-y-5">
+        </>
+      )}
+    >
+        <div className="space-y-5">
           {selectedStudent ? (
             <div>
               <p className="text-sm font-medium text-gray-700 mb-2">Student</p>
-              <div className="flex items-center justify-between gap-3 border border-purple-200 bg-purple-50 rounded-lg p-3">
+              <div className="flex items-center justify-between gap-3 border border-blue-200 bg-blue-50 rounded-lg p-3">
                 <StudentLine student={selectedStudent} />
                 <button
                   type="button"
                   onClick={handleChangeStudent}
-                  className="shrink-0 text-sm font-medium text-purple-700 hover:text-purple-900"
+                  className="shrink-0 text-sm font-medium text-blue-700 hover:text-blue-900"
                 >
                   Change
                 </button>
@@ -116,22 +103,8 @@ const AddStudentModal = ({
             </div>
           ) : (
             <div>
-              <label htmlFor="studentSearch" className="block text-sm font-medium text-gray-700 mb-2">
-                Search for the student
-              </label>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input
-                  id="studentSearch"
-                  type="text"
-                  autoFocus
-                  autoComplete="off"
-                  placeholder="Name, phone, email or admission number"
-                  value={searchTerm}
-                  onChange={(e) => onSearchChange(e.target.value)}
-                  className="block w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
-                />
-              </div>
+              <p className={LABEL}>Search for the student</p>
+              <SearchBox value={searchTerm} onChange={onSearchChange} placeholder="Name, phone, email or admission number" autoFocus autoComplete="off" />
 
               {hasSearch && (
                 <div className="mt-2 max-h-64 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-100">
@@ -155,7 +128,7 @@ const AddStudentModal = ({
                         key={student._id}
                         type="button"
                         onClick={() => setSelectedStudent(student)}
-                        className="block w-full p-3 hover:bg-purple-50 focus:outline-none focus:bg-purple-50"
+                        className="block w-full p-3 hover:bg-blue-50 text-left focus:outline-none focus:bg-blue-50"
                       >
                         <StudentLine student={student} />
                       </button>
@@ -169,7 +142,7 @@ const AddStudentModal = ({
           {selectedStudent && (
             <>
               <div>
-                <label htmlFor="enrollmentDate" className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="enrollmentDate" className={LABEL}>
                   Enrollment date
                 </label>
                 <input
@@ -178,7 +151,7 @@ const AddStudentModal = ({
                   value={enrollmentDate}
                   max={today()}
                   onChange={(e) => setEnrollmentDate(e.target.value)}
-                  className={fieldClass}
+                  className={INPUT}
                 />
                 <p className="mt-1 text-xs text-gray-500">
                   {isPastRecord(enrollmentDate)
@@ -189,14 +162,14 @@ const AddStudentModal = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="outcome" className="block text-sm font-medium text-gray-700 mb-2">
+                  <label htmlFor="outcome" className={LABEL}>
                     Training
                   </label>
                   <select
                     id="outcome"
                     value={outcome}
                     onChange={(e) => setOutcome(e.target.value)}
-                    className={`${fieldClass} bg-white`}
+                    className={INPUT}
                   >
                     {!isCourseOver && <option value="training">Still training</option>}
                     {Object.entries(OUTCOMES).map(([value, { label }]) => (
@@ -206,7 +179,7 @@ const AddStudentModal = ({
                 </div>
                 {isOver && (
                   <div>
-                    <label htmlFor="endDate" className="block text-sm font-medium text-gray-700 mb-2">
+                    <label htmlFor="endDate" className={LABEL}>
                       {OUTCOMES[outcome].dateLabel}
                     </label>
                     <input
@@ -216,7 +189,7 @@ const AddStudentModal = ({
                       min={enrollmentDate}
                       max={today()}
                       onChange={(e) => setEndDate(e.target.value)}
-                      className={fieldClass}
+                      className={INPUT}
                     />
                   </div>
                 )}
@@ -243,7 +216,7 @@ const AddStudentModal = ({
                       type="checkbox"
                       checked={hasAgreedFee}
                       onChange={(e) => setHasAgreedFee(e.target.checked)}
-                      className="mr-2 h-4 w-4 accent-purple-600"
+                      className="mr-2 h-4 w-4 accent-blue-600"
                     />
                     This student pays a different fee
                   </label>
@@ -262,7 +235,7 @@ const AddStudentModal = ({
               </div>
 
               <div>
-                <label htmlFor="notes" className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="notes" className={LABEL}>
                   Notes (optional)
                 </label>
                 <textarea
@@ -270,12 +243,12 @@ const AddStudentModal = ({
                   rows={2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                  className={`${INPUT} !h-auto py-2`}
                 />
               </div>
 
               <div className="flex items-start bg-gray-50 border border-gray-200 rounded-lg p-3 text-xs text-gray-600">
-                <Hash className="w-4 h-4 text-purple-600 mt-0.5 mr-2 shrink-0" />
+                <Hash className="w-4 h-4 text-blue-600 mt-0.5 mr-2 shrink-0" />
                 <div className="space-y-1">
                   <p className="text-sm font-medium text-gray-900">About admission numbers</p>
                   <p>
@@ -295,29 +268,7 @@ const AddStudentModal = ({
           )}
         </div>
 
-        <div className="flex justify-end gap-3 px-6 py-4 border-t border-gray-200">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleEnroll}
-            disabled={
-              !selectedStudent || !isDateValid || !isEndDateValid || isFull || loading ||
-              (hasAgreedFee && !isAgreedFeeReady(agreedFee, feeReason))
-            }
-            className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <UserPlus className="w-4 h-4 mr-2" />
-            {loading ? 'Enrolling…' : 'Enroll student'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };
 

@@ -11,6 +11,12 @@ export const getStudentCount = (course) => {
   return trainingNow(course) + completed + graduated + dropped;
 };
 
+/** Whether anyone ever enrolled, so there are records to keep */
+export const hasHadStudents = (course) => {
+  const { completed = 0, graduated = 0, dropped = 0 } = course?.enrollmentStats || {};
+  return trainingNow(course) + completed + graduated + dropped > 0;
+};
+
 /** Such as "4 completed, 2 terminated or discontinued" */
 export const describeOutcomes = ({ training = 0, completed = 0, dropped = 0 }) =>
   [
