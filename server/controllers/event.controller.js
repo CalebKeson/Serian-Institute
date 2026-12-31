@@ -4,6 +4,9 @@ import User from '../models/user.model.js';
 import { errorHandler } from '../utils/error.js';
 import NotificationService from '../services/notificationService.js';
 
+// Events are kept by day, so one that ends today is still on
+const startOfToday = () => new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' }));
+
 // Helper function to get user IDs by roles
 const getUserIdsByRoles = async (roles) => {
   const users = await User.find({ 
@@ -71,7 +74,7 @@ export const getEvents = async (req, res, next) => {
     if (start && end) {
       query.startDate = { $gte: new Date(start), $lte: new Date(end) };
     } else if (upcoming === 'true') {
-      query.endDate = { $gte: new Date() };
+      query.endDate = { $gte: startOfToday() };
     }
     
     const events = await Event.find(query)
@@ -260,6 +263,11 @@ export const updateEvent = async (req, res, next) => {
       return next(errorHandler(404, 'Event not found'));
     }
     
+    const { startDate = existingEvent.startDate, endDate = existingEvent.endDate } = req.body;
+    if (new Date(startDate) > new Date(endDate)) {
+      return next(errorHandler(400, 'The last day is before the first'));
+    }
+    
     // Track changes for notification
     const changes = [];
     if (req.body.title && req.body.title !== existingEvent.title) {
@@ -423,7 +431,7 @@ export const deleteEvent = async (req, res, next) => {
 export const getEventStats = async (req, res, next) => {
   try {
     const total = await Event.countDocuments();
-    const upcoming = await Event.countDocuments({ endDate: { $gte: new Date() } });
+    const upcoming = await Event.countDocuments({ endDate: { $gte: startOfToday() } });
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const todayEvents = await Event.countDocuments({

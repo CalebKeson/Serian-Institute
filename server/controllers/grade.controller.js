@@ -87,8 +87,8 @@ export const createGrade = async (req, res, next) => {
       const assessmentType = grade.assessmentType === 'final' ? 'Final Grade' : grade.assessmentType;
       const gradeDisplay = grade.letterGrade || `${grade.percentage}%`;
 
-      // 1. Notify the student
-      if (student.user) {
+      // 1. Notify the student, once they can see it
+      if (student.user && grade.isPublished) {
         await NotificationService.createNotification({
           recipientId: student.user._id,
           title: '📊 New Grade Posted',
@@ -105,7 +105,7 @@ export const createGrade = async (req, res, next) => {
           title: '📊 Grade Posted',
           message: `A grade of ${gradeDisplay} was posted for ${studentName} in ${courseName} by ${req.user.name || 'an instructor'}.`,
           type: 'grade',
-          actionUrl: `/courses/${course._id}/grades`
+          actionUrl: `/courses/${course._id}?tab=grades`
         });
       }
 
@@ -114,7 +114,7 @@ export const createGrade = async (req, res, next) => {
         title: '📊 New Grade Recorded',
         message: `${studentName} received ${gradeDisplay} in ${courseName} for ${assessmentType}.`,
         type: 'grade',
-        actionUrl: `/grades/${grade._id}`
+        actionUrl: `/courses/${course._id}?tab=grades`
       });
 
     } catch (notificationError) {
@@ -217,7 +217,7 @@ export const bulkCreateGrades = async (req, res, next) => {
           title: '📊 Bulk Grades Uploaded',
           message: `${results.successful.length} grade(s) were uploaded for ${courseName} by ${req.user.name || 'an instructor'}. ${results.errors.length} failed.`,
           type: 'grade',
-          actionUrl: `/courses/${grades[0]?.course}/grades`
+          actionUrl: `/courses/${grades[0]?.course}?tab=grades`
         });
 
         // Notify affected students (limit to first 10 to avoid spam)
@@ -403,6 +403,24 @@ export const getStudentGrades = async (req, res, next) => {
   }
 };
 
+// @desc    Get the signed-in student's published grades
+// @route   GET /api/grades/mine
+// @access  Private
+export const getMyGrades = async (req, res, next) => {
+  try {
+    const student = await Student.findOne({ user: req.user._id }).select('_id');
+    const grades = student
+      ? await Grade.find({ student: student._id, isPublished: true })
+        .populate('course', 'courseCode name')
+        .populate('gradedBy', 'name')
+        .sort({ assessmentDate: -1 })
+      : [];
+    res.json({ success: true, data: grades });
+  } catch (error) {
+    next(errorHandler(500, error.message));
+  }
+};
+
 // @desc    Get grades for a specific student in a specific course
 // @route   GET /api/grades/student/:studentId/course/:courseId
 // @access  Private
@@ -482,8 +500,7 @@ export const updateGrade = async (req, res, next) => {
     const updates = req.body;
 
     const grade = await Grade.findById(id)
-      .populate('student', 'admissionNumbers')
-      .populate('student.user', 'name email')
+      .populate({ path: 'student', select: 'admissionNumbers user', populate: { path: 'user', select: 'name email' } })
       .populate('course', 'courseCode name');
     
     if (!grade) {
@@ -519,23 +536,24 @@ export const updateGrade = async (req, res, next) => {
       changes.push(`letter grade changed from ${grade.letterGrade} to ${updates.letterGrade}`);
     }
 
-    const updatedGrade = await Grade.findByIdAndUpdate(
-      id,
-      { ...updates, updatedAt: Date.now() },
-      { new: true, runValidators: true }
-    )
+    // Saving the record itself works out the percentage and letter grade again
+    const record = await Grade.findById(id);
+    record.set(updates);
+    await record.save();
+
+    const updatedGrade = await Grade.findById(id)
       .populate({ path: 'student', select: 'admissionNumbers user', populate: { path: 'user', select: 'name email' } })
       .populate('course', 'courseCode name')
       .populate('gradedBy', 'name email');
 
     // ============= NOTIFICATIONS FOR UPDATE =============
-    if (changes.length > 0 && grade.student?.user) {
+    if (changes.length > 0) {
       try {
         const courseName = grade.course.name;
-        const studentName = grade.student.user?.name || 'Student';
+        const studentName = grade.student?.user?.name || 'Student';
 
-        // Notify the student about grade change
-        await NotificationService.createNotification({
+        // Notify the student about grade change, if they can see it
+        if (updatedGrade.isPublished && grade.student?.user) await NotificationService.createNotification({
           recipientId: grade.student.user._id,
           title: '📝 Grade Updated',
           message: `Your grade for ${courseName} has been updated. Changes: ${changes.join(', ')}. Please review your updated grade.`,
@@ -550,7 +568,7 @@ export const updateGrade = async (req, res, next) => {
             title: '📝 Grade Modified',
             message: `A grade you posted for ${studentName} in ${courseName} was modified by ${req.user.name || 'an admin'}. Changes: ${changes.join(', ')}`,
             type: 'grade',
-            actionUrl: `/courses/${grade.course._id}/grades`
+            actionUrl: `/courses/${grade.course._id}?tab=grades`
           });
         }
 
@@ -559,7 +577,7 @@ export const updateGrade = async (req, res, next) => {
           title: '📝 Grade Modified',
           message: `${studentName}'s grade in ${courseName} was updated by ${req.user.name || 'an instructor'}. Changes: ${changes.join(', ')}`,
           type: 'grade',
-          actionUrl: `/grades/${updatedGrade._id}`
+          actionUrl: `/courses/${grade.course._id}?tab=grades`
         });
       } catch (notificationError) {
         console.error('Failed to send grade update notifications:', notificationError);
@@ -585,8 +603,7 @@ export const deleteGrade = async (req, res, next) => {
     const { id } = req.params;
 
     const grade = await Grade.findById(id)
-      .populate('student', 'admissionNumbers')
-      .populate('student.user', 'name email')
+      .populate({ path: 'student', select: 'admissionNumbers user', populate: { path: 'user', select: 'name email' } })
       .populate('course', 'courseCode name');
     
     if (!grade) {
@@ -606,8 +623,8 @@ export const deleteGrade = async (req, res, next) => {
 
     // ============= NOTIFICATIONS FOR DELETE =============
     try {
-      // Notify the student
-      if (grade.student?.user) {
+      // Notify the student, if they could see it
+      if (grade.isPublished && grade.student?.user) {
         await NotificationService.createNotification({
           recipientId: grade.student.user._id,
           title: '⚠️ Grade Removed',
@@ -624,7 +641,7 @@ export const deleteGrade = async (req, res, next) => {
           title: '🗑️ Grade Deleted',
           message: `The grade you posted for ${studentName} in ${courseName} (${gradeDisplay}) was deleted by ${req.user.name || 'an admin'}.`,
           type: 'alert',
-          actionUrl: `/courses/${grade.course._id}/grades`
+          actionUrl: `/courses/${grade.course._id}?tab=grades`
         });
       }
 
@@ -633,7 +650,7 @@ export const deleteGrade = async (req, res, next) => {
         title: '🗑️ Grade Deleted',
         message: `${studentName}'s grade (${gradeDisplay}) in ${courseName} was deleted by ${req.user.name || 'an instructor'}.`,
         type: 'grade',
-        actionUrl: `/courses/${grade.course._id}/grades`
+        actionUrl: `/courses/${grade.course._id}?tab=grades`
       });
     } catch (notificationError) {
       console.error('Failed to send grade deletion notifications:', notificationError);
@@ -668,8 +685,7 @@ export const publishGrades = async (req, res, next) => {
     }
 
     const gradesToPublish = await Grade.find(query)
-      .populate('student', 'admissionNumbers')
-      .populate('student.user', 'name email')
+      .populate({ path: 'student', select: 'admissionNumbers user', populate: { path: 'user', select: 'name email' } })
       .populate('course', 'courseCode name');
 
     const result = await Grade.updateMany(
@@ -687,7 +703,7 @@ export const publishGrades = async (req, res, next) => {
           title: '📊 Grades Published',
           message: `${result.modifiedCount} grade(s) were published for ${courseName} by ${req.user.name || 'an instructor'}.`,
           type: 'grade',
-          actionUrl: `/courses/${courseId}/grades`
+          actionUrl: `/courses/${courseId}?tab=grades`
         });
 
         // Notify affected students (limit to first 20 to avoid spam)
@@ -713,7 +729,7 @@ export const publishGrades = async (req, res, next) => {
             title: '📊 Bulk Grade Publication',
             message: `${gradesToPublish.length} students have had grades published for ${courseName}. Individual notifications were sent to a sample of students.`,
             type: 'grade',
-            actionUrl: `/courses/${courseId}/grades`
+            actionUrl: `/courses/${courseId}?tab=grades`
           });
         }
       } catch (notificationError) {
@@ -821,7 +837,7 @@ export const calculateFinalGrade = async (req, res, next) => {
         title: '🎓 Final Grade Calculated',
         message: `Final grade of ${letterGrade || finalPercentage.toFixed(1)}% calculated for ${student.user?.name || 'Student'} in ${course.name}.`,
         type: 'grade',
-        actionUrl: `/grades/${finalGrade._id}`
+        actionUrl: `/courses/${courseId}?tab=grades`
       });
     } catch (notificationError) {
       console.error('Failed to send final grade notification:', notificationError);

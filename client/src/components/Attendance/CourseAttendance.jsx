@@ -1,583 +1,227 @@
-// src/pages/Attendance/CourseAttendance.jsx
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router';
-import { 
-  ArrowLeft,
-  Calendar,
-  Clock,
-  Users,
-  CheckCircle,
-  XCircle,
-  Clock as TimeIcon,
-  FileText,
-  BarChart3,
-  RefreshCw,
-  PieChart,
-  TrendingUp
-} from 'lucide-react';
-import { useCourseStore } from '../../stores/courseStore';
-import { useAttendanceStore } from '../../stores/attendanceStore';
-import { useAuthStore } from '../../stores/authStore';
-import AttendanceTable from '../../components/Attendance/AttendanceTable';
-import EditAttendanceModal from '../../components/Attendance/EditAttendanceModal';
-import ExcusedReasonModal from '../../components/Attendance/ExcusedReasonModal';
-import AttendanceCharts from '../../components/Attendance/AttendanceCharts';
-import DateRangePicker from '../../components/Attendance/DateRangePicker';
-import ReportSummary from '../../components/Attendance/ReportSummary';
-import ExportButtons from '../../components/Fees/ExportButtons';
+// src/components/Attendance/CourseAttendance.jsx
+// One course's attendance: marking a day, and a report over a period.
+
+import React, { useCallback, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { CheckCheck, ChevronLeft, ChevronRight, Edit, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { attendanceAPI } from '../../services/attendanceAPI';
+import { courseAPI } from '../../services/courseAPI';
+import { getErrorMessage } from '../../services/courseListAPI';
 import { getAdmissionNumber } from '../../utils/admissionNumber';
-import { getInstructorName } from '../../utils/courseInstructor';
+import { CHOICES, countMarks, getClassStart, getLateness, getRate } from '../../utils/attendance';
+import { LONG_DAY, addDays, getToday, nameDay, nameTime } from '../../utils/days';
+import { ICON_BUTTON, INPUT, PAGE, PRIMARY, SECONDARY } from '../../utils/feesStyles';
+import { usePages } from '../../utils/usePages';
+import { useSection } from '../../utils/useSection';
+import { Badge, Card, Empty, Figures, NotFound, ProfileOutline, Tabs } from '../Common/PageKit';
+import Figure from '../Dashboard/Figure';
+import ExportButtons from '../Fees/ExportButtons';
+import { LoadFailed, PageHeader, Pager, Person, RefreshButton, RowsOutline } from '../Fees/FeesKit';
+import AttendanceDialog from './AttendanceDialog';
+import AttendanceReport from './AttendanceReport';
 
-const CourseAttendance = () => {
-  const navigate = useNavigate();
-  const { id } = useParams();
-  const { user } = useAuthStore();
-  const { 
-    currentCourse, 
-    fetchCourse, 
-    loading: courseLoading 
-  } = useCourseStore();
+// What the days of a class, such as "Monday, Wednesday", say about a date
+const isClassDay = (schedule, day) => !schedule?.days?.length || schedule.days.includes(nameDay(day, { weekday: 'long' }));
 
-  const {
-    courseAttendance,
-    loading: attendanceLoading,
-    selectedDate,
-    fetchCourseAttendance,
-    quickUpdateStatus,
-    bulkMarkAttendance,
-    fetchAttendanceStats,
-    fetchAttendanceReport,
-    setSelectedDate,
-    getCurrentAttendanceSummary,
-    clearCourseAttendance,
-    setCurrentClassSchedule,
-    selectedDateRange,
-    // Edit modal state and methods
-    editModalOpen,
-    currentEditRecord,
-    editModalLoading,
-    openEditModal,
-    closeEditModal,
-    saveAttendanceFromModal,
-    // Excused modal state and methods
-    excusedModalOpen,
-    currentExcusedRecord,
-    excusedModalLoading,
-    closeExcusedModal,
-    saveExcusedReason,
-    markAsExcused
-  } = useAttendanceStore();
+const describe = (record, classStart) => [
+  record.status === 'late' && record.checkInTime && [`Arrived ${nameTime(record.checkInTime)}`, getLateness(record.checkInTime, classStart)].filter(Boolean).join(', '),
+  record.status === 'excused' && record.excusedReason,
+  record.notes
+].filter(Boolean).join(' · ');
 
-  const [bulkAction, setBulkAction] = useState('');
-  const [selectedStudents, setSelectedStudents] = useState([]);
-  const [isSaving, setIsSaving] = useState(false);
-  const [showCharts, setShowCharts] = useState(true);
-  const [activeView, setActiveView] = useState('daily'); // 'daily', 'reports', 'charts'
+const MarkButtons = ({ record, onMark, isBusy }) => (
+  <div role="group" aria-label={`Attendance of ${record.student.user?.name}`} className="grid grid-cols-4 gap-1 w-full sm:w-auto">
+    {CHOICES.map(choice => {
+      const Icon = choice.icon;
+      const isChosen = record.status === choice.key;
+      return (
+        <button
+          key={choice.key} type="button" aria-pressed={isChosen} disabled={isBusy} onClick={() => onMark(record, choice.key)}
+          className={`h-9 px-2 sm:px-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1 disabled:cursor-wait ${
+            isChosen ? `${choice.badge} border-current` : 'bg-white border-gray-200 text-gray-600 hover:border-gray-400'}`}
+        >
+          <Icon className="w-3.5 h-3.5 hidden min-[26rem]:block" />{choice.label}
+        </button>
+      );
+    })}
+  </div>
+);
 
-  // Fetch course and initial data
-  useEffect(() => {
-    if (id) {
-      fetchCourse(id);
-      fetchCourseAttendance(id);
-      fetchAttendanceStats(id);
-      fetchAttendanceReport({ courseId: id });
+const Day = ({ course, attempt }) => {
+  const today = getToday();
+  const [date, setDate] = useState(today);
+  const [dialog, setDialog] = useState(null); // { record, status }
+  const [isBusy, setIsBusy] = useState(false);
+  const classStart = getClassStart(course.schedule);
+
+  const load = useCallback(
+    async () => ({ date, attempt, records: (await attendanceAPI.getCourseDay(course._id, date)).data.data }),
+    [course._id, date, attempt]
+  );
+  const { data, failed, reload } = useSection(load);
+  // Another day's marks must not be shown under this date
+  const isReady = data?.date === date;
+  const records = isReady
+    ? [...data.records].sort((a, b) => (a.student.user?.name || '').localeCompare(b.student.user?.name || ''))
+    : [];
+  const { shown, pager } = usePages(records);
+  const counts = countMarks(records);
+  const unmarked = records.filter(record => !record.status);
+
+  const run = async (request, message) => {
+    setIsBusy(true);
+    try {
+      const { data: answer } = await request();
+      const problem = answer.data?.errors?.[0];
+      if (problem) toast.error(problem);
+      else toast.success(message);
+      reload();
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setIsBusy(false);
     }
-    
-    // Cleanup function
-    return () => {
-      clearCourseAttendance();
-    };
-  }, [id]);
-
-  // Set class schedule when course loads
-  useEffect(() => {
-    if (currentCourse?.schedule) {
-      setCurrentClassSchedule(currentCourse.schedule);
-    }
-  }, [currentCourse, setCurrentClassSchedule]);
-
-  // Fetch daily attendance when date changes
-  useEffect(() => {
-    if (id && selectedDate) {
-      fetchCourseAttendance(id, selectedDate);
-      fetchAttendanceStats(id, null, selectedDate, selectedDate);
-    }
-  }, [selectedDate]);
-
-  const handleBack = () => {
-    navigate('/courses');
   };
 
-  const handleQuickStatusUpdate = async (studentId, status) => {
-    setIsSaving(true);
-    const result = await quickUpdateStatus(studentId, id, status);
-    
-    if (result.success) {
-      toast.success(`Marked as ${status}`);
-      fetchAttendanceStats(id, null, selectedDate, selectedDate);
-      // Refresh report data if we're in reports view
-      if (activeView === 'reports') {
-        fetchAttendanceReport({ courseId: id });
-      }
-    } else {
-      toast.error(result.message || 'Failed to update attendance');
-    }
-    setIsSaving(false);
-  };
-
-  const handleBulkStatusUpdate = async () => {
-    if (!bulkAction || selectedStudents.length === 0) {
-      toast.error('Please select students and an action');
-      return;
-    }
-
-    setIsSaving(true);
-    
-    // Prepare attendance data for bulk update
-    const attendanceData = selectedStudents.map(studentId => ({
-      studentId,
-      status: bulkAction,
-      notes: ''
-    }));
-
-    const result = await bulkMarkAttendance(id, selectedDate, 'full-day', attendanceData);
-    
-    if (result.success) {
-      toast.success(result.message || 'Bulk update successful');
-      setSelectedStudents([]);
-      setBulkAction('');
-      fetchAttendanceStats(id, null, selectedDate, selectedDate);
-      // Refresh report data if we're in reports view
-      if (activeView === 'reports') {
-        fetchAttendanceReport({ courseId: id });
-      }
-    } else {
-      toast.error(result.message || 'Failed to update attendance');
-    }
-    setIsSaving(false);
-  };
-
-  const handleStudentSelect = (studentId) => {
-    setSelectedStudents(prev => 
-      prev.includes(studentId) 
-        ? prev.filter(id => id !== studentId)
-        : [...prev, studentId]
+  // Late needs a time and excused needs a reason
+  const mark = (record, status) => {
+    if (['late', 'excused'].includes(status)) return setDialog({ record, status });
+    if (record.status === status) return undefined;
+    const details = { date, status, notes: record.notes || '' };
+    return run(
+      () => (record._id ? attendanceAPI.updateMark(record._id, details) : attendanceAPI.mark(record.student._id, course._id, details)),
+      `${record.student.user?.name} marked ${status}`
     );
   };
-
-  const handleSelectAll = () => {
-    if (selectedStudents.length === courseAttendance.length) {
-      setSelectedStudents([]);
-    } else {
-      const allStudentIds = courseAttendance
-        .filter(record => record.student?._id)
-        .map(record => record.student._id);
-      setSelectedStudents(allStudentIds);
-    }
-  };
-
-  const handleViewStudent = (studentId) => {
-    navigate(`/students/${studentId}`);
-  };
-
-  const handleEditAttendance = (attendanceRecord) => {
-    openEditModal(attendanceRecord);
-  };
-
-  const exportData = courseAttendance.map(record => ({
-    ...record,
-    admissionNumber: getAdmissionNumber(record.student, record.course)
-  }));
+  const markRest = () => run(
+    () => attendanceAPI.markMany(course._id, date, unmarked.map(({ student }) => ({ studentId: student._id, status: 'present' }))),
+    `${unmarked.length} marked present`
+  );
 
   const exportConfig = {
-    title: `${currentCourse?.name || 'Course'} - Attendance`,
+    title: `${course.name} (${course.courseCode}) - Attendance`,
     columns: [
-      { header: 'Admission Number', accessor: 'admissionNumber' },
-      { header: 'Name', accessor: 'student.user.name' },
-      { header: 'Email', accessor: 'student.user.email' },
-      { header: 'Phone', accessor: 'student.phone' },
-      { header: 'Status', accessor: 'status' },
-      { header: 'Check-in Time', accessor: 'checkInTime' },
-      { header: 'Notes', accessor: 'notes' },
-      { header: 'Excused Reason', accessor: 'excusedReason' }
+      { header: 'Admission Number', accessor: 'admissionNumber', width: 20 },
+      { header: 'Name', accessor: 'name', width: 26 },
+      { header: 'Attendance', accessor: 'mark', width: 14 },
+      { header: 'Arrived', accessor: 'arrived', width: 12 },
+      { header: 'Reason', accessor: 'reason', width: 24 },
+      { header: 'Note', accessor: 'notes', width: 28 }
     ]
   };
-
-  const handleDateRangeChange = (range) => {
-    if (activeView === 'reports') {
-      fetchAttendanceReport({ 
-        courseId: id,
-        startDate: range.startDate,
-        endDate: range.endDate
-      });
-    }
-  };
-
-  const attendanceSummary = getCurrentAttendanceSummary();
-
-  if (courseLoading && !currentCourse) {
-    return (
-      <>
-        <div className="flex items-center justify-center min-h-96">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-600"></div>
-        </div>
-      </>
-    );
-  }
-
-  if (!currentCourse && !courseLoading) {
-    return (
-      <>
-        <div className="text-center py-12">
-          <Calendar className="mx-auto h-12 w-12 text-gray-400" />
-          <h3 className="mt-2 text-sm font-medium text-gray-900">Course not found</h3>
-          <p className="mt-1 text-sm text-gray-500">The course you're looking for doesn't exist.</p>
-          <button
-            onClick={handleBack}
-            className="mt-4 inline-flex items-center px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700"
-          >
-            Back to Courses
-          </button>
-        </div>
-      </>
-    );
-  }
+  const exportRows = records.map(record => ({
+    admissionNumber: getAdmissionNumber(record.student, course._id),
+    name: record.student.user?.name,
+    mark: CHOICES.find(({ key }) => key === record.status)?.label || 'Not marked',
+    arrived: record.status === 'late' ? nameTime(record.checkInTime) : '',
+    reason: record.status === 'excused' ? record.excusedReason : '',
+    notes: record.notes
+  }));
 
   return (
     <>
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-4">
-              <button
-                onClick={handleBack}
-                className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-              <div>
-                <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-                  <Calendar className="w-8 h-8 mr-3 text-purple-600" />
-                  Attendance Management
-                </h1>
-                <p className="mt-2 text-gray-600">
-                  Mark and manage attendance for {currentCourse.courseCode} - {currentCourse.name}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* View Tabs */}
-        <div className="mb-6 border-b border-gray-200">
-          <nav className="flex -mb-px space-x-8">
-            <button
-              onClick={() => setActiveView('daily')}
-              className={`py-4 px-1 text-sm font-medium border-b-2 transition-colors ${
-                activeView === 'daily'
-                  ? 'border-purple-600 text-purple-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              }`}
-            >
-              <Clock className="w-4 h-4 inline mr-2" />
-              Daily Attendance
-            </button>
-            <button
-              onClick={() => setActiveView('reports')}
-              className={`py-4 px-1 text-sm font-medium border-b-2 transition-colors ${
-                activeView === 'reports'
-                  ? 'border-purple-600 text-purple-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              }`}
-            >
-              <PieChart className="w-4 h-4 inline mr-2" />
-              Reports & Analytics
-            </button>
-            <button
-              onClick={() => setActiveView('charts')}
-              className={`py-4 px-1 text-sm font-medium border-b-2 transition-colors ${
-                activeView === 'charts'
-                  ? 'border-purple-600 text-purple-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              }`}
-            >
-              <TrendingUp className="w-4 h-4 inline mr-2" />
-              Charts
-            </button>
-          </nav>
-        </div>
-
-        {/* Daily Attendance View */}
-        {activeView === 'daily' && (
-          <>
-            {/* Stats Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-6 mb-8">
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-                <div className="flex items-center">
-                  <div className="p-2 bg-green-100 rounded-lg">
-                    <CheckCircle className="w-6 h-6 text-green-600" />
-                  </div>
-                  <div className="ml-4">
-                    <p className="text-sm font-medium text-gray-600">Present</p>
-                    <p className="text-2xl font-bold text-gray-900">{attendanceSummary.present}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-                <div className="flex items-center">
-                  <div className="p-2 bg-red-100 rounded-lg">
-                    <XCircle className="w-6 h-6 text-red-600" />
-                  </div>
-                  <div className="ml-4">
-                    <p className="text-sm font-medium text-gray-600">Absent</p>
-                    <p className="text-2xl font-bold text-gray-900">{attendanceSummary.absent}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-                <div className="flex items-center">
-                  <div className="p-2 bg-yellow-100 rounded-lg">
-                    <TimeIcon className="w-6 h-6 text-yellow-600" />
-                  </div>
-                  <div className="ml-4">
-                    <p className="text-sm font-medium text-gray-600">Late</p>
-                    <p className="text-2xl font-bold text-gray-900">{attendanceSummary.late}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-                <div className="flex items-center">
-                  <div className="p-2 bg-blue-100 rounded-lg">
-                    <FileText className="w-6 h-6 text-blue-600" />
-                  </div>
-                  <div className="ml-4">
-                    <p className="text-sm font-medium text-gray-600">Excused</p>
-                    <p className="text-2xl font-bold text-gray-900">{attendanceSummary.excused}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-                <div className="flex items-center">
-                  <div className="p-2 bg-purple-100 rounded-lg">
-                    <BarChart3 className="w-6 h-6 text-purple-600" />
-                  </div>
-                  <div className="ml-4">
-                    <p className="text-sm font-medium text-gray-600">Attendance Rate</p>
-                    <p className="text-2xl font-bold text-gray-900">
-                      {attendanceSummary.attendanceRate.toFixed(1)}%
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Date Selector and Actions */}
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-              <div className="flex flex-wrap items-center gap-4">
-                <div className="flex items-center">
-                  <label className="text-sm font-medium text-gray-700 mr-3 whitespace-nowrap">
-                    <Calendar className="w-4 h-4 inline mr-2" />
-                    Select Date
-                  </label>
-                  <input
-                    type="date"
-                    value={selectedDate}
-                    onChange={(e) => setSelectedDate(e.target.value)}
-                    className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-colors"
-                  />
-                </div>
-
-                <button
-                  onClick={() => fetchCourseAttendance(id, selectedDate)}
-                  disabled={attendanceLoading}
-                  className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 transition-colors"
-                >
-                  <RefreshCw className={`w-4 h-4 mr-2 ${attendanceLoading ? 'animate-spin' : ''}`} />
-                  Refresh
-                </button>
-
-                <div className="ml-auto">
-                  <ExportButtons
-                    data={exportData}
-                    config={exportConfig}
-                    filename={`${currentCourse?.courseCode || 'course'}_attendance_${selectedDate}`}
-                    period={selectedDate}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Bulk Actions */}
-            {selectedStudents.length > 0 && (
-              <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4 mb-6">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-3 sm:space-y-0">
-                  <div className="flex items-center space-x-3">
-                    <span className="text-sm font-medium text-yellow-800">
-                      {selectedStudents.length} students selected
-                    </span>
-                    
-                    <select
-                      value={bulkAction}
-                      onChange={(e) => setBulkAction(e.target.value)}
-                      className="border border-yellow-300 rounded-lg px-3 py-1 text-sm focus:ring-2 focus:ring-yellow-500 focus:border-yellow-500 bg-white"
-                    >
-                      <option value="">Bulk Action</option>
-                      <option value="present">Mark as Present</option>
-                      <option value="absent">Mark as Absent</option>
-                      <option value="late">Mark as Late</option>
-                      <option value="excused">Mark as Excused</option>
-                    </select>
-
-                    <button
-                      onClick={handleBulkStatusUpdate}
-                      disabled={!bulkAction || isSaving}
-                      className="px-3 py-1 bg-yellow-600 text-white text-sm font-medium rounded-lg hover:bg-yellow-700 disabled:opacity-50 transition-colors"
-                    >
-                      Apply
-                    </button>
-                  </div>
-
-                  <button
-                    onClick={() => setSelectedStudents([])}
-                    className="text-sm text-yellow-700 hover:text-yellow-800 transition-colors"
-                  >
-                    Clear Selection
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Course Info */}
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-semibold text-gray-900">
-                    {currentCourse.courseCode} - {currentCourse.name}
-                  </h3>
-                  <p className="text-gray-600">
-                    Instructor: {getInstructorName(currentCourse) || 'Unassigned'} • 
-                    Students: {currentCourse.enrolledCount || currentCourse.enrolledStudents?.length || 0} enrolled
-                  </p>
-                  {currentCourse.schedule && (
-                    <p className="text-sm text-blue-600 mt-2">
-                      <Clock className="w-4 h-4 inline mr-1" />
-                      Schedule: {currentCourse.schedule.time} • {currentCourse.schedule.days?.join(', ')}
-                    </p>
-                  )}
-                </div>
-                <div className="text-right">
-                  <p className="text-sm text-gray-500">Selected Date</p>
-                  <p className="text-lg font-semibold text-gray-900">
-                    {new Date(selectedDate).toLocaleDateString('en-US', { 
-                      weekday: 'long',
-                      year: 'numeric',
-                      month: 'long',
-                      day: 'numeric'
-                    })}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Attendance Table */}
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-              <AttendanceTable
-                attendance={courseAttendance}
-                loading={attendanceLoading}
-                onStatusUpdate={handleQuickStatusUpdate}
-                onViewStudent={handleViewStudent}
-                onEditAttendance={handleEditAttendance}
-                currentUser={user}
-                courseId={id}
-                view="course"
-                markAsExcused={markAsExcused}
-              />
-            </div>
-          </>
-        )}
-
-        {/* Reports View */}
-        {activeView === 'reports' && (
-          <div className="space-y-6">
-            <DateRangePicker 
-              courseId={id}
-              onRangeChange={handleDateRangeChange}
-              showExport={true}
-            />
-            <ReportSummary courseId={id} />
-          </div>
-        )}
-
-        {/* Charts View */}
-        {activeView === 'charts' && (
-          <div className="space-y-6">
-            <div className="flex justify-end">
-              <button
-                onClick={() => setShowCharts(!showCharts)}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-              >
-                <BarChart3 className="w-4 h-4 mr-2" />
-                {showCharts ? 'Hide Charts' : 'Show Charts'}
-              </button>
-            </div>
-            {showCharts && (
-              <AttendanceCharts
-                courseId={id}
-                view="course"
-              />
-            )}
-          </div>
-        )}
-
-        {/* Quick Guide - Show in all views */}
-        <div className="mt-6 bg-blue-50 border border-blue-200 rounded-xl p-6">
-          <h4 className="text-sm font-medium text-blue-800 mb-3">Quick Guide</h4>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-blue-700">
-            <div className="flex items-center space-x-2">
-              <CheckCircle className="w-4 h-4 text-green-600" />
-              <span><strong>Present:</strong> Student attended the session</span>
-            </div>
-            <div className="flex items-center space-x-2">
-              <XCircle className="w-4 h-4 text-red-600" />
-              <span><strong>Absent:</strong> Student did not attend</span>
-            </div>
-            <div className="flex items-center space-x-2">
-              <TimeIcon className="w-4 h-4 text-yellow-600" />
-              <span><strong>Late:</strong> Student arrived after start time</span>
-            </div>
-            <div className="flex items-center space-x-2">
-              <FileText className="w-4 h-4 text-blue-600" />
-              <span><strong>Excused:</strong> Absence with valid reason</span>
-            </div>
-          </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => setDate(addDays(date, -1))} aria-label="Day before" title="Day before" className={ICON_BUTTON}><ChevronLeft className="w-5 h-5" /></button>
+        <input
+          type="date" aria-label="Day" value={date} max={today} onChange={event => event.target.value && setDate(event.target.value)}
+          className={`${INPUT} !w-auto`}
+        />
+        <button type="button" onClick={() => setDate(addDays(date, 1))} disabled={date >= today} aria-label="Day after" title="Day after" className={ICON_BUTTON}><ChevronRight className="w-5 h-5" /></button>
+        {date !== today && <button type="button" onClick={() => setDate(today)} className={SECONDARY}>Today</button>}
+        <div className="sm:ml-auto">
+          <ExportButtons data={exportRows} config={exportConfig} filename={`${course.courseCode}_attendance_${date}`} period={nameDay(date)} disabled={!records.length} />
         </div>
       </div>
 
-      {/* Edit Attendance Modal */}
-      <EditAttendanceModal
-        isOpen={editModalOpen}
-        onClose={closeEditModal}
-        attendanceRecord={currentEditRecord}
-        onSave={saveAttendanceFromModal}
-        loading={editModalLoading}
-      />
+      <Figures count={5}>
+        <Figure
+          isMain icon={Users} label="Marked" value={`${counts.total} of ${records.length}`} isReady={isReady} failed={failed}
+          note={counts.total ? `${getRate(counts)}% present or excused` : 'Nobody marked yet'}
+        />
+        {CHOICES.map(({ key, label, icon, badge }) => (
+          <Figure key={key} icon={icon} color={badge} label={label} value={counts[key]} note={counts[key] === 1 ? 'student' : 'students'} isReady={isReady} failed={failed} />
+        ))}
+      </Figures>
 
-      {/* Excused Reason Modal */}
-      <ExcusedReasonModal
-        isOpen={excusedModalOpen}
-        onClose={closeExcusedModal}
-        onSave={saveExcusedReason}
-        initialReason={currentExcusedRecord?.excusedReason || ''}
-        studentName={currentExcusedRecord?.student?.user?.name}
-        loading={excusedModalLoading}
-      />
+      {failed ? <LoadFailed onRetry={reload}>The attendance could not be loaded.</LoadFailed> : (
+        <Card
+          title={nameDay(date, LONG_DAY)} isFlush
+          note={isClassDay(course.schedule, date)
+            ? [course.schedule?.time, course.schedule?.room].filter(Boolean).join(' · ')
+            : `Not a class day. This class meets on ${course.schedule.days.join(', ')}.`}
+          action={unmarked.length > 0 && (
+            <button type="button" onClick={markRest} disabled={isBusy} className={PRIMARY}>
+              <CheckCheck className="w-4 h-4 mr-2" />{counts.total ? 'Mark the rest present' : 'Mark everyone present'}
+            </button>
+          )}
+        >
+          {!isReady ? <div role="status"><span className="sr-only">Loading</span><RowsOutline /></div> : records.length ? (
+            <>
+              <ul className="border-t border-gray-100 divide-y divide-gray-100">
+                {shown.map(record => {
+                  const details = describe(record, classStart);
+                  return (
+                    <li key={record.student._id} className="px-5 py-3 flex flex-col lg:flex-row lg:items-center gap-x-5 gap-y-3">
+                      <div className="min-w-0 lg:flex-1">
+                        <Link to={`/students/${record.student._id}`} className="block hover:underline">
+                          <Person name={record.student.user?.name} note={getAdmissionNumber(record.student, course._id)} />
+                        </Link>
+                      </div>
+                      <div className="min-w-0 lg:flex-1 text-sm empty:hidden lg:empty:block">
+                        {details && <p className="text-gray-700 break-words">{details}</p>}
+                        {!record.status && <Badge label="Not marked" color="bg-gray-100 text-gray-700" />}
+                        {record.markedBy?.name && <p className="text-xs text-gray-500">Marked by {record.markedBy.name}</p>}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <MarkButtons record={record} onMark={mark} isBusy={isBusy} />
+                        <button
+                          type="button" onClick={() => setDialog({ record })} disabled={isBusy} title="Add a note"
+                          aria-label={`Add a note for ${record.student.user?.name}`} className={`${ICON_BUTTON} flex-shrink-0`}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <Pager {...pager} />
+            </>
+          ) : <Empty icon={Users} title="Nobody to mark">No student is training on this course now, and nobody was marked on this day.</Empty>}
+        </Card>
+      )}
+
+      {dialog && (
+        <AttendanceDialog
+          {...dialog} date={date} courseId={course._id} classStart={classStart} onClose={() => setDialog(null)}
+          onSaved={() => { setDialog(null); reload(); }}
+        />
+      )}
     </>
+  );
+};
+
+const CourseAttendance = () => {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [tab, setTab] = useState('day');
+  const [attempt, setAttempt] = useState(0);
+  const { data: course, failed, loading } = useSection(useCallback(async () => (await courseAPI.getCourse(id)).data.data, [id]));
+  const goBack = () => navigate('/attendance');
+
+  if (failed) return <NotFound title="This course could not be opened" to="/attendance" linkText="Back to attendance" />;
+  if (course?._id !== id) return <ProfileOutline title="Attendance" onBack={goBack} />;
+
+  return (
+    <div className={PAGE}>
+      <PageHeader title="Attendance" note={`${course.name} · ${course.courseCode}`} onBack={goBack}>
+        <RefreshButton onClick={() => setAttempt(count => count + 1)} isLoading={loading} />
+        <Link to={`/courses/${id}`} className={SECONDARY}>See the course</Link>
+      </PageHeader>
+      <Tabs label="Parts of the attendance" tabs={[['day', 'Mark a day'], ['report', 'Report']]} active={tab} onChange={setTab} />
+      {tab === 'day' ? <Day course={course} attempt={attempt} /> : <AttendanceReport key={attempt} course={course} />}
+    </div>
   );
 };
 

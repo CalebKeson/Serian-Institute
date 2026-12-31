@@ -1,14 +1,14 @@
 // src/components/Students/StudentProfile.jsx
 // One student: their details, courses, attendance and grades.
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { BookOpen, CalendarDays, CreditCard, Edit, GraduationCap, Wallet } from 'lucide-react';
 import { enrollmentAPI } from '../../services/enrollmentAPI';
+import { gradeAPI } from '../../services/gradeAPI';
 import { paymentAPI } from '../../services/paymentAPI';
 import { studentAPI } from '../../services/studentAPI';
 import { useAuthStore } from '../../stores/authStore';
-import { useGradeStore } from '../../stores/gradeStore';
 import { getAdmissionNumber, getJoinedOn, getTrainingStatus } from '../../utils/admissionNumber';
 import { formatCurrency } from '../../utils/feeFormatter';
 import { CARD, PAGE, PRIMARY, SECONDARY } from '../../utils/feesStyles';
@@ -19,7 +19,7 @@ import StudentAttendanceSummary from '../Attendance/StudentAttendanceSummary';
 import { Badge, Card, Empty, Facts, Figures, NotFound, ProfileOutline, Tabs } from '../Common/PageKit';
 import Figure from '../Dashboard/Figure';
 import EnrollmentTable from '../Enrollment/EnrollmentTable';
-import { PageHeader, RefreshButton } from '../Fees/FeesKit';
+import { LoadFailed, PageHeader, PageOutline, RefreshButton } from '../Fees/FeesKit';
 import GradeStatistics from '../Grades/GradeStatistics';
 import GradeTable from '../Grades/GradeTable';
 
@@ -102,14 +102,12 @@ const Courses = ({ enrollments, user }) => (
   </Card>
 );
 
-const Grades = ({ studentId, user, attempt }) => {
-  const { studentGrades, loading, fetchStudentGrades, clearGrades } = useGradeStore();
-  useEffect(() => {
-    fetchStudentGrades(studentId);
-    return clearGrades;
-  }, [studentId, attempt, fetchStudentGrades, clearGrades]);
-
-  const grades = studentGrades || [];
+const Grades = ({ studentId, user }) => {
+  const { data: grades, failed, reload } = useSection(useCallback(
+    async () => (await gradeAPI.getStudentGrades(studentId)).data.data, [studentId]
+  ));
+  if (failed) return <LoadFailed onRetry={reload}>The grades could not be loaded.</LoadFailed>;
+  if (!grades) return <PageOutline label="the grades" />;
   return (
     <div className="space-y-5">
       {grades.length > 0 && (
@@ -117,8 +115,8 @@ const Grades = ({ studentId, user, attempt }) => {
           Grade point average <strong className="ml-1 text-lg text-gray-900">{getGPA(grades)}</strong>
         </p>
       )}
-      <GradeTable grades={grades} loading={loading} currentUser={user} showStudentInfo={false} showActions showFilters />
-      {grades.length > 0 && <GradeStatistics studentId={studentId} view="student" />}
+      <GradeTable grades={grades} showDrafts={user?.role !== 'student'} />
+      {grades.length > 0 && <GradeStatistics grades={grades} />}
     </div>
   );
 };
@@ -180,7 +178,7 @@ const StudentProfile = () => {
       {tab === 'overview' && <Overview student={student} joinedOn={joinedOn} />}
       {tab === 'courses' && <Courses enrollments={enrollments} user={user} />}
       {tab === 'attendance' && <StudentAttendanceSummary key={attempt} studentId={id} />}
-      {tab === 'grades' && <Grades studentId={id} user={user} attempt={attempt} />}
+      {tab === 'grades' && <Grades key={attempt} studentId={id} user={user} />}
     </div>
   );
 };

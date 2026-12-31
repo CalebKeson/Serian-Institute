@@ -1,288 +1,126 @@
-// frontend/src/pages/Events/Events.jsx
-import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { Calendar as CalendarIcon, List, Plus, RefreshCw } from 'lucide-react';
-import EventCard from '../../components/Events/EventCard';
-import EventFilters from '../../components/Events/EventFilters';
-import EventCalendar from '../../components/Events/EventCalendar';
-import EventDetailsModal from '../../components/Events/EventDetailsModal';
-import { useEventStore } from '../../stores/eventStore';
+// src/pages/Events/Events.jsx
+// What is happening at the college, as a list or a month.
+
+import React, { useCallback, useState } from 'react';
+import { Link } from 'react-router';
+import { CalendarDays, Plus } from 'lucide-react';
+import MonthGrid from '../../components/Common/MonthGrid';
+import { Card, Empty, ServerPager, Tabs } from '../../components/Common/PageKit';
+import EventRow from '../../components/Events/EventRow';
+import { LoadFailed, PageHeader, RefreshButton, RowsOutline } from '../../components/Fees/FeesKit';
+import { eventAPI } from '../../services/eventAPI';
 import { useAuthStore } from '../../stores/authStore';
+import { LONG_DAY, getToday, nameDay, toDay } from '../../utils/days';
+import { EVENT_TYPES, getEventType, isOnDay } from '../../utils/events';
+import { PAGE, PRIMARY, SELECT } from '../../utils/feesStyles';
+import { useSection } from '../../utils/useSection';
+import { useServerList } from '../../utils/useServerList';
+
+const PER_PAGE = 10;
+const FITS = 2; // events named inside one day of the calendar
+
+const List = ({ eventType, upcoming }) => {
+  const { rows, pagination, isReady, failed, loading, reload, onPage } = useServerList(eventAPI.getEvents, '', { eventType, upcoming, limit: PER_PAGE });
+  if (failed) return <LoadFailed onRetry={reload}>The events could not be loaded.</LoadFailed>;
+  return (
+    <Card title={upcoming ? 'Now and coming up' : 'All events'} isFlush>
+      {!isReady ? <div role="status"><span className="sr-only">Loading the events</span><RowsOutline /></div> : rows.length ? (
+        <div className={`transition-opacity ${loading ? 'opacity-60' : ''}`}>
+          <ul className="border-t border-gray-100 divide-y divide-gray-100">{rows.map(event => <EventRow key={event._id} event={event} />)}</ul>
+          <ServerPager pagination={pagination} onPage={onPage} noun="events" />
+        </div>
+      ) : (
+        <Empty icon={CalendarDays} title={upcoming ? 'Nothing coming up' : 'No events'}>
+          {eventType ? 'Try another type.' : 'Holidays, exams and other events appear here.'}
+        </Empty>
+      )}
+    </Card>
+  );
+};
+
+const Month = ({ eventType }) => {
+  const today = getToday();
+  const [month, setMonth] = useState(`${today.slice(0, 7)}-01`);
+  const [chosen, setChosen] = useState(today);
+  const { data, failed, loading, reload } = useSection(useCallback(async () => {
+    const [year, number] = month.split('-').map(Number);
+    return (await eventAPI.getEventsBetween(month, toDay(year, number + 1, 0))).data.data;
+  }, [month]));
+  if (failed) return <LoadFailed onRetry={reload}>The calendar could not be loaded.</LoadFailed>;
+
+  const eventsOn = (day) => (data || []).filter(event => isOnDay(event, day) && (!eventType || event.eventType === eventType));
+  const changeMonth = (next) => {
+    setMonth(next);
+    setChosen(next.slice(0, 7) === today.slice(0, 7) ? today : next);
+  };
+  const events = eventsOn(chosen);
+
+  return (
+    <div className="grid lg:grid-cols-3 gap-5 items-start">
+      <Card className="lg:col-span-2">
+        <MonthGrid month={month} onMonth={changeMonth} className={`transition-opacity ${loading ? 'opacity-60' : ''}`}>
+          {(day, number) => {
+            const onDay = eventsOn(day);
+            return (
+              <button
+                type="button" onClick={() => setChosen(day)} aria-pressed={chosen === day}
+                aria-label={`${nameDay(day)}${onDay.length ? `: ${onDay.map(event => event.title).join(', ')}` : ''}`}
+                className={`min-w-0 h-14 sm:h-24 p-1 sm:p-1.5 rounded-lg border text-left flex flex-col gap-1 ${
+                  chosen === day ? 'border-blue-600 bg-blue-50' : 'border-gray-200 bg-white hover:border-blue-300'}`}
+              >
+                <span className={`h-6 min-w-6 px-1 rounded-full inline-flex items-center justify-center text-xs font-medium self-start ${
+                  day === today ? 'bg-blue-600 text-white' : 'text-gray-700'}`}>{number}</span>
+                <span className="hidden sm:block w-full space-y-1">
+                  {onDay.slice(0, FITS).map(event => (
+                    <span key={event._id} className={`block px-1.5 py-0.5 rounded text-xs truncate ${getEventType(event.eventType).badge}`}>{event.title}</span>
+                  ))}
+                  {onDay.length > FITS && <span className="block px-1.5 text-xs leading-none text-gray-600">{onDay.length - FITS} more</span>}
+                </span>
+                {onDay.length > 0 && (
+                  <span className={`sm:hidden self-center px-1.5 rounded-full text-xs font-medium ${getEventType(onDay[0].eventType).badge}`}>{onDay.length}</span>
+                )}
+              </button>
+            );
+          }}
+        </MonthGrid>
+      </Card>
+      <Card title={nameDay(chosen, LONG_DAY)} isFlush>
+        {events.length
+          ? <ul className="border-t border-gray-100 divide-y divide-gray-100">{events.map(event => <EventRow key={event._id} event={event} />)}</ul>
+          : <Empty icon={CalendarDays} title="Nothing on this day" />}
+      </Card>
+    </div>
+  );
+};
 
 const Events = () => {
-  const navigate = useNavigate();
-  const { user } = useAuthStore();
-  const { 
-    events, 
-    loading, 
-    filters,
-    pagination,
-    fetchEvents,
-    setFilters,
-    deleteEvent
-  } = useEventStore();
-  
-  const [viewMode, setViewMode] = useState('list');
-  const [selectedEvent, setSelectedEvent] = useState(null);
-  const [showModal, setShowModal] = useState(false);
-  const [isInitialLoad, setIsInitialLoad] = useState(true);
-  
-  // Memoize fetchEvents to prevent infinite loop
-  const loadEvents = useCallback(async () => {
-    if (isInitialLoad || filters) {
-      await fetchEvents(1, filters);
-      setIsInitialLoad(false);
-    }
-  }, [fetchEvents, filters, isInitialLoad]);
-  
-  // Load events on mount only
-  useEffect(() => {
-    loadEvents();
-  }, []); // Empty dependency array - only runs once on mount
-  
-  const handleFilterChange = (newFilters) => {
-    setFilters(newFilters);
-    fetchEvents(1, { ...filters, ...newFilters });
-  };
-  
-  const handleClearFilters = () => {
-    const resetFilters = { eventType: '', upcoming: true };
-    setFilters(resetFilters);
-    fetchEvents(1, resetFilters);
-  };
-  
-  const handleEventClick = (event) => {
-    setSelectedEvent(event);
-    setShowModal(true);
-  };
-  
-  const handleViewDetails = (event) => {
-    navigate(`/events/${event._id}`);
-  };
-  
-  const handleEditEvent = (event) => {
-    navigate(`/events/edit/${event._id}`);
-  };
-  
-  const handleDeleteEvent = async (event) => {
-    if (window.confirm(`Are you sure you want to delete "${event.title}"?`)) {
-      await deleteEvent(event._id);
-      fetchEvents(1, filters);
-    }
-  };
-  
-  const handleDateClick = (date, eventsOnDate) => {
-    // Optional: Show events for the clicked date
-    console.log('Events on', date, eventsOnDate);
-  };
-  
-  const handleRefresh = () => {
-    fetchEvents(1, filters);
-  };
-  
+  const isAdmin = useAuthStore(s => s.user?.role === 'admin');
+  const [view, setView] = useState('list');
+  const [eventType, setEventType] = useState('');
+  const [upcoming, setUpcoming] = useState('true');
+  const [attempt, setAttempt] = useState(0);
+
   return (
-    <>
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900 flex items-center">
-                <CalendarIcon className="w-6 h-6 mr-2 text-blue-600" />
-                Events Calendar
-              </h1>
-              <p className="text-sm text-gray-600 mt-1">
-                Stay updated with college events, holidays, and announcements
-              </p>
-            </div>
-            
-            <div className="mt-4 sm:mt-0 flex space-x-3">
-              <button
-                onClick={handleRefresh}
-                disabled={loading}
-                className="inline-flex items-center px-3 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors disabled:opacity-50"
-              >
-                <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
-              
-              {user?.role === 'admin' && (
-                <Link
-                  to="/events/add"
-                  className="inline-flex items-center px-3 py-2 border border-transparent rounded-md text-sm font-medium text-white bg-gradient-to-r from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 transition-all"
-                >
-                  <Plus className="w-4 h-4 mr-2" />
-                  Add Event
-                </Link>
-              )}
-            </div>
-          </div>
-        </div>
-        
-        {/* View Toggle */}
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center space-x-2 bg-gray-100 rounded-lg p-1">
-            <button
-              onClick={() => setViewMode('list')}
-              className={`flex items-center px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                viewMode === 'list'
-                  ? 'bg-white text-blue-600 shadow-sm'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              <List className="w-4 h-4 mr-1" />
-              List View
-            </button>
-            <button
-              onClick={() => setViewMode('calendar')}
-              className={`flex items-center px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                viewMode === 'calendar'
-                  ? 'bg-white text-blue-600 shadow-sm'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              <CalendarIcon className="w-4 h-4 mr-1" />
-              Calendar View
-            </button>
-          </div>
-          
-          {/* Results count */}
-          {viewMode === 'list' && !loading && (
-            <span className="text-sm text-gray-500">
-              Showing {events.length} of {pagination.results} events
-            </span>
-          )}
-        </div>
-        
-        {/* Filters */}
-        <EventFilters
-          filters={filters}
-          onFilterChange={handleFilterChange}
-          onClearFilters={handleClearFilters}
-        />
-        
-        {/* Loading State */}
-        {loading && (
-          <div className="flex items-center justify-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-          </div>
-        )}
-        
-        {/* Content based on view mode */}
-        {!loading && (
-          <>
-            {viewMode === 'list' ? (
-              // List View - Event Cards Grid
-              events.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {events.map((event) => (
-                    <div key={event._id} className="relative group">
-                      <EventCard
-                        event={event}
-                        onClick={handleEventClick}
-                        isAdmin={user?.role === 'admin'}
-                      />
-                      {/* Admin quick actions */}
-                      {user?.role === 'admin' && (
-                        <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity flex space-x-1">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleEditEvent(event);
-                            }}
-                            className="p-1 bg-white rounded-md shadow-sm text-blue-600 hover:text-blue-700"
-                            title="Edit"
-                          >
-                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                            </svg>
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteEvent(event);
-                            }}
-                            className="p-1 bg-white rounded-md shadow-sm text-red-600 hover:text-red-700"
-                            title="Delete"
-                          >
-                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-12 bg-white rounded-lg border border-gray-200">
-                  <CalendarIcon className="mx-auto h-12 w-12 text-gray-400" />
-                  <h3 className="mt-2 text-sm font-medium text-gray-900">No events found</h3>
-                  <p className="mt-1 text-sm text-gray-500">
-                    {filters.eventType || filters.upcoming 
-                      ? 'Try adjusting your filters' 
-                      : 'Get started by creating a new event'}
-                  </p>
-                  {user?.role === 'admin' && (
-                    <Link
-                      to="/events/add"
-                      className="mt-4 inline-flex items-center px-4 py-2 border border-transparent rounded-md text-sm font-medium text-white bg-blue-600 hover:bg-blue-700"
-                    >
-                      <Plus className="w-4 h-4 mr-2" />
-                      Add Event
-                    </Link>
-                  )}
-                </div>
-              )
-            ) : (
-              // Calendar View
-              <EventCalendar
-                events={events}
-                onDateClick={handleDateClick}
-                onEventClick={handleEventClick}
-              />
-            )}
-          </>
-        )}
-        
-        {/* Pagination (only for list view) */}
-        {viewMode === 'list' && !loading && pagination.total > 1 && (
-          <div className="mt-6 flex items-center justify-between">
-            <div className="text-sm text-gray-700">
-              Page {pagination.current} of {pagination.total}
-            </div>
-            <div className="flex space-x-2">
-              <button
-                onClick={() => fetchEvents(pagination.current - 1, filters)}
-                disabled={pagination.current === 1}
-                className="px-3 py-1 border border-gray-300 rounded-md text-sm text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                Previous
-              </button>
-              <button
-                onClick={() => fetchEvents(pagination.current + 1, filters)}
-                disabled={pagination.current === pagination.total}
-                className="px-3 py-1 border border-gray-300 rounded-md text-sm text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+    <div className={PAGE}>
+      <PageHeader title="Events" note="Holidays, exams and other days to know about">
+        <RefreshButton onClick={() => setAttempt(count => count + 1)} />
+        {isAdmin && <Link to="/events/add" className={PRIMARY}><Plus className="w-4 h-4 mr-2" />Add event</Link>}
+      </PageHeader>
+      <div className="flex flex-wrap items-center gap-3">
+        <Tabs label="Ways to see the events" tabs={[['list', 'List'], ['month', 'Calendar']]} active={view} onChange={setView} />
+        <select value={eventType} onChange={event => setEventType(event.target.value)} aria-label="Type" className={SELECT}>
+          <option value="">All types</option>
+          {EVENT_TYPES.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        {view === 'list' && (
+          <select value={upcoming} onChange={event => setUpcoming(event.target.value)} aria-label="Which events" className={SELECT}>
+            <option value="true">Coming up</option>
+            <option value="">All, with past ones</option>
+          </select>
         )}
       </div>
-      
-      {/* Event Details Modal */}
-      {showModal && selectedEvent && (
-        <EventDetailsModal
-          event={selectedEvent}
-          onClose={() => {
-            setShowModal(false);
-            setSelectedEvent(null);
-          }}
-          onViewDetails={handleViewDetails}
-        />
-      )}
-    </>
+      {view === 'list' ? <List key={attempt} eventType={eventType} upcoming={upcoming} /> : <Month key={attempt} eventType={eventType} />}
+    </div>
   );
 };
 

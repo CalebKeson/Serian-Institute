@@ -64,7 +64,7 @@ const InstructorDashboard = () => {
       const today = new Date();
       const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
       const endOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-      await fetchAttendanceStats(null, null, startOfMonth.toISOString().split('T')[0], endOfMonth.toISOString().split('T')[0]);
+      await fetchAttendanceStats(startOfMonth.toISOString().split('T')[0], endOfMonth.toISOString().split('T')[0]);
       
     } catch (error) {
       console.error('Error loading dashboard data:', error);
@@ -129,7 +129,7 @@ const InstructorDashboard = () => {
         message: `Overall attendance rate: ${attendanceRate.toFixed(1)}%`,
         timeAgo: 'Current month',
         icon: '✅',
-        actionUrl: '/attendance/reports'
+        actionUrl: '/attendance'
       });
     }
     
@@ -409,13 +409,13 @@ const InstructorDashboard = () => {
               </div>
               <div className="flex gap-2">
                 <button 
-                  onClick={(e) => { e.stopPropagation(); navigate(`/grades/course/${course._id}`); }}
+                  onClick={(e) => { e.stopPropagation(); navigate(`/courses/${course._id}?tab=grades`); }}
                   className="flex-1 px-2 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700"
                 >
                   Grades
                 </button>
                 <button 
-                  onClick={(e) => { e.stopPropagation(); navigate(`/attendance/course/${course._id}`); }}
+                  onClick={(e) => { e.stopPropagation(); navigate(`/courses/${course._id}/attendance`); }}
                   className="flex-1 px-2 py-1 text-xs border border-gray-300 rounded hover:bg-gray-50"
                 >
                   Attendance
