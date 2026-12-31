@@ -213,7 +213,7 @@ export const comparisonExportConfig = {
     { header: 'Expected (KSh)', accessor: 'expected', width: 15, type: 'currency' },
     { header: 'Collected (KSh)', accessor: 'collected', width: 15, type: 'currency' },
     { header: 'Still Owed (KSh)', accessor: 'owed', width: 15, type: 'currency' },
-    { header: 'Unpaid by Those Who Left (KSh)', accessor: 'lost', width: 20, type: 'currency' }
+    { header: 'Owed When Terminated/Discontinued (KSh)', accessor: 'lost', width: 20, type: 'currency' }
   ],
 
   summaryFields: [

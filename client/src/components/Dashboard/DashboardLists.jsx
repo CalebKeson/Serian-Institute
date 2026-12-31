@@ -7,7 +7,7 @@ import { BookOpen, CalendarDays, CheckCircle, ChevronRight, ClipboardList, Messa
 import { formatCurrency, formatDate, getPaymentMethodInfo } from '../../utils/feeFormatter';
 import { Empty } from './Panel';
 
-const getInitials = (name) => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+const getInitials = (name) => (name || '?').trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
 
 const some = (count, one, many) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
 
@@ -78,7 +78,7 @@ export const AttentionList = ({ data }) => {
   );
 };
 
-const Initials = ({ name, className }) => (
+export const Initials = ({ name, className }) => (
   <span className={`h-9 w-9 rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0 ${className}`} aria-hidden="true">
     {getInitials(name)}
   </span>

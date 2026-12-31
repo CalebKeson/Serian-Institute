@@ -7,6 +7,8 @@ import { CreditCard, FileText, GraduationCap, MessageSquare, Receipt, RefreshCw,
 import { useAuthStore } from '../../stores/authStore';
 import { dashboardAPI } from '../../services/dashboardAPI';
 import { formatCurrency } from '../../utils/feeFormatter';
+import { useSection } from '../../utils/useSection';
+import Figure from '../../components/Dashboard/Figure';
 import Panel from '../../components/Dashboard/Panel';
 import {
   CourseBars, EnquiryLine, IntakeColumns, MethodRing, MoneyChart, OutcomeSplit
@@ -28,53 +30,6 @@ const getGreeting = () => {
   return hour < 17 ? 'Good afternoon' : 'Good evening';
 };
 
-// Keeps the last data while newer data loads, so the page does not blink
-const useSection = (load) => {
-  const [state, setState] = useState({ data: null, failed: false, loading: true });
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let isCurrent = true;
-    setState(previous => ({ ...previous, failed: false, loading: true }));
-    load()
-      .then(response => isCurrent && setState({ data: response.data.data, failed: false, loading: false }))
-      .catch(() => isCurrent && setState({ data: null, failed: true, loading: false }));
-    return () => { isCurrent = false; };
-  }, [load, attempt]);
-
-  return { ...state, reload: () => setAttempt(count => count + 1) };
-};
-
-const Figure = ({ label, value, note, icon, color, to, isMain, isReady, failed }) => {
-  const Icon = icon;
-  const grey = isMain ? 'bg-white/30' : 'bg-gray-200';
-  return (
-    <Link
-      to={to}
-      className={`block rounded-2xl p-5 border shadow-sm hover:shadow-md min-w-0 ${
-        isMain ? 'bg-gradient-to-br from-blue-600 to-indigo-700 border-transparent text-white' : 'bg-white border-gray-200 text-gray-900'}`}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <span className={`text-sm font-medium ${isMain ? 'text-blue-50' : 'text-gray-600'}`}>{label}</span>
-        <span className={`h-9 w-9 rounded-xl flex items-center justify-center flex-shrink-0 ${isMain ? 'bg-white/20' : color}`}>
-          <Icon className="w-5 h-5" />
-        </span>
-      </div>
-      {isReady ? (
-        <>
-          <p className="mt-2 text-2xl font-bold">{value}</p>
-          <p className={`mt-1 text-sm ${isMain ? 'text-blue-50' : 'text-gray-500'}`}>{note}</p>
-        </>
-      ) : failed ? <p className="mt-4 text-sm">Could not be loaded</p> : (
-        <div className="animate-pulse" aria-hidden="true">
-          <div className={`mt-3 h-6 w-32 rounded ${grey}`} />
-          <div className={`mt-3 h-3 w-24 rounded ${grey}`} />
-        </div>
-      )}
-    </Link>
-  );
-};
-
 const BigFigure = ({ value, note }) => (
   <div className="mb-auto">
     <p className="text-2xl font-bold text-gray-900">{value}</p>
@@ -88,9 +43,9 @@ const AdminDashboard = () => {
   const [year, setYear] = useState('');
   const [course, setCourse] = useState('');
 
-  const loadToday = useCallback(() => dashboardAPI.getToday(), []);
+  const loadToday = useCallback(() => dashboardAPI.getToday().then(response => response.data.data), []);
   const loadOverview = useCallback(
-    () => dashboardAPI.getOverview({ year: year || undefined, listing: course || undefined }),
+    () => dashboardAPI.getOverview({ year: year || undefined, listing: course || undefined }).then(response => response.data.data),
     [year, course]
   );
   const today = useSection(loadToday);

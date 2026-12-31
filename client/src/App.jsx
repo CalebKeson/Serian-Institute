@@ -59,8 +59,6 @@ import EditInstructor from "./components/Instructors/EditInstructor";
 import InstructorProfile from "./components/Instructors/InstructorProfile";
 
 // Instructor Fee Views (Read-only)
-import CourseFeeDetails from "./pages/Instructor/CourseFeeDetails";
-import StudentFeeDetails from "./pages/Instructor/StudentFeeDetails";
 import MyFees from "./pages/Student/MyFees";
 
 // Event Components
@@ -482,7 +480,7 @@ const router = createBrowserRouter(
           element={
             <ProtectedRoute>
               <RoleRoute allowedRoles={["instructor"]}>
-                <CourseFeeDetails />
+                <CourseFees readOnly />
               </RoleRoute>
             </ProtectedRoute>
           }
@@ -493,7 +491,7 @@ const router = createBrowserRouter(
           element={
             <ProtectedRoute>
               <RoleRoute allowedRoles={["instructor"]}>
-                <StudentFeeDetails />
+                <StudentFees readOnly />
               </RoleRoute>
             </ProtectedRoute>
           }

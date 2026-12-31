@@ -146,6 +146,15 @@ export const recordPayment = async (req, res, next) => {
         throw errorHandler(400, `${student.user?.name || 'Student'} is not enrolled in ${course.name}`);
       }
 
+      // Nothing more is recorded for a graduate once the course is paid for
+      if (student.status === 'graduated') {
+        const fees = await StudentFee.findOne({ student: share.studentId }).session(session);
+        const entry = fees?.courses.find(c => c.course.toString() === share.courseId.toString());
+        if (entry && entry.remainingBalance <= 0) {
+          throw errorHandler(400, `${student.user?.name || 'This student'} has graduated and owes nothing for ${course.name}, so no more payments can be recorded`);
+        }
+      }
+
       splitPart += 1;
       const [payment] = await Payment.create([{
         student: share.studentId,
@@ -274,7 +283,7 @@ export const getPayments = async (req, res, next) => {
       payerName
     } = req.query;
 
-    const query = { status };
+    const query = status === 'all' ? {} : { status };
 
     // Apply filters
     if (studentId) query.student = studentId;
