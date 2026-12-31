@@ -31,11 +31,11 @@ const HeroSection = ({ onEnquire, onLearnMore }) => {
       <div className="absolute inset-0 w-full h-full">
         <img
           src="/images/hero.png"
-          alt="Serian Institute - Campus Life"
+          alt="Serian College - Campus Life"
           className="w-full h-full object-cover object-[75%_center]"
           onError={(e) => {
             e.target.src =
-              'https://via.placeholder.com/1920x1080/7c3aed/ffffff?text=Serian+Institute';
+              'https://via.placeholder.com/1920x1080/7c3aed/ffffff?text=Serian+College';
           }}
         />
         <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/60 to-black/40" />

@@ -337,7 +337,7 @@ const InstructorDashboard = () => {
               upcomingEvents.map((event) => (
                 <div key={event._id} className="p-3 hover:bg-gray-50 transition-colors cursor-pointer" onClick={() => navigate(`/events/${event._id}`)}>
                   <div className="flex items-start gap-3">
-                    <div className="flex-shrink-0 text-center min-w-[50px]">
+                    <div className="flex-shrink-0 text-center min-w-[3.125rem]">
                       <div className="text-lg font-bold text-blue-600">
                         {new Date(event.startDate).getDate()}
                       </div>

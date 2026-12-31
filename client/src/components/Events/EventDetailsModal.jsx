@@ -71,7 +71,7 @@ const EventDetailsModal = ({ event, onClose, onViewDetails }) => {
           {/* Location */}
           <div className="flex items-start space-x-3">
             <MapPin className="w-5 h-5 text-gray-400 mt-0.5" />
-            <p className="text-sm text-gray-900">{event.location || 'Serian Institute Campus'}</p>
+            <p className="text-sm text-gray-900">{event.location || 'Serian College Campus'}</p>
           </div>
           
           {/* Target Audience */}

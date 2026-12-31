@@ -33,7 +33,7 @@ const Navbar = ({ scrolled = false }) => {
             : 'bg-purple-50/95 backdrop-blur-sm border-b border-purple-100/50'
         }`}
       >
-        <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="w-full max-w-[90rem] mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-20 md:h-24 gap-4">
 
             {/* ============ LEFT: Logo + Institution Name ============ */}
@@ -59,7 +59,7 @@ const Navbar = ({ scrolled = false }) => {
                 style={{ display: 'none' }}
                 className="h-12 w-12 sm:h-14 sm:w-14 md:h-16 md:w-16 rounded-xl bg-gradient-to-r from-purple-700 to-blue-800 items-center justify-center text-white font-bold text-lg flex-shrink-0"
               >
-                SI
+                SC
               </span>
 
               {/* Institution Text — hidden on mobile, shown from md up */}

@@ -118,7 +118,7 @@ export const MethodRing = ({ data }) => {
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie
-              data={data.byMethod} dataKey="total" nameKey="method" isAnimationActive={false} innerRadius={58} outerRadius={84}
+              data={data.byMethod} dataKey="total" nameKey="method" isAnimationActive={false} innerRadius="70%" outerRadius="100%"
               startAngle={90} endAngle={-270} stroke="#fff" strokeWidth={data.byMethod.length > 1 ? 2 : 0}
             >
               {data.byMethod.map(row => <Cell key={row.method} fill={getMethod(row)[1]} />)}

@@ -173,7 +173,7 @@ const AddDirector = () => {
                   Add New Director
                 </h1>
                 <p className="mt-2 text-gray-600">
-                  Add a new director to the board of Serian Institute
+                  Add a new director to the board of Serian College
                 </p>
               </div>
             </div>

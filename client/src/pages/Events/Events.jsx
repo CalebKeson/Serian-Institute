@@ -92,7 +92,7 @@ const Events = () => {
                 Events Calendar
               </h1>
               <p className="text-sm text-gray-600 mt-1">
-                Stay updated with institute events, holidays, and announcements
+                Stay updated with college events, holidays, and announcements
               </p>
             </div>
             

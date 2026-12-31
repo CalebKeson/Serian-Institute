@@ -24,7 +24,7 @@ const EnquirySuccess = ({ enquiryData = null, onReset = null }) => {
         </div>
         <h2 className="mt-4 text-2xl font-bold text-gray-900">Enquiry Submitted!</h2>
         <p className="mt-2 text-gray-600">
-          Thank you for reaching out to Serian Institute.
+          Thank you for reaching out to Serian College.
         </p>
       </div>
 

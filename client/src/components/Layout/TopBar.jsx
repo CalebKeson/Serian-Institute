@@ -17,7 +17,7 @@ const TopBar = ({ scrolled = false }) => {
       transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
       className="fixed top-0 left-0 right-0 z-50 h-11 md:h-12 bg-gradient-to-r from-purple-800 via-purple-700 to-blue-900 text-white"
     >
-      <div className="w-full max-w-[1440px] mx-auto h-full px-4 sm:px-6 lg:px-8">
+      <div className="w-full max-w-[90rem] mx-auto h-full px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-full gap-2">
 
           {/* ============ LEFT — Contact Info ============ */}

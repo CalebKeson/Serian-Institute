@@ -275,7 +275,7 @@ export const createStudent = async (req, res, next) => {
       
       await NotificationService.createNotification({
         recipientId: user._id,
-        title: '🎉 Welcome to Serian Institute!',
+        title: '🎉 Welcome to Serian College!',
         message: `Hello ${name}! Your student account has been successfully created on ${currentDate}. You are currently not enrolled in any course. You will receive an admission number when you are enrolled in a course. Welcome to our learning community! 🚀`,
         type: 'student',
         actionUrl: '/dashboard'
@@ -789,7 +789,7 @@ export const markAsGraduated = async (req, res, next) => {
       await NotificationService.createNotification({
         recipientId: student.user,
         title: '🎓 Congratulations on Your Graduation!',
-        message: `Dear ${student.user?.name}, congratulations on your graduation from Serian Institute! Your admission numbers (${allAdmissionNumbers.map(a => a.admissionNumber).join(', ')}) will remain valid for verification. Wishing you success in all your future endeavors! 🎓`,
+        message: `Dear ${student.user?.name}, congratulations on your graduation from Serian College! Your admission numbers (${allAdmissionNumbers.map(a => a.admissionNumber).join(', ')}) will remain valid for verification. Wishing you success in all your future endeavors! 🎓`,
         type: 'student',
         actionUrl: `/students/${student._id}`
       });

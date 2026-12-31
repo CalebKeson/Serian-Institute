@@ -53,7 +53,7 @@ const Requests = () => {
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Visitor Requests</h1>
             <p className="text-gray-600 mt-1">
-              Manage and track visitor requests at Serian Institute
+              Manage and track visitor requests at Serian College
             </p>
           </div>
           

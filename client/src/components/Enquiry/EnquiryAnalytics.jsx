@@ -463,8 +463,8 @@ const EnquiryAnalytics = () => {
                           data={pieChartData}
                           cx="50%"
                           cy="45%"
-                          innerRadius={60}
-                          outerRadius={90}
+                          innerRadius="43%"
+                          outerRadius="65%"
                           dataKey="value"
                           label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
                         >

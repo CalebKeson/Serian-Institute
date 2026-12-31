@@ -8,7 +8,7 @@ import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 
-const INSTITUTE = 'Serian Institute';
+const COLLEGE = 'Serian College';
 const today = () => new Date().toISOString().split('T')[0];
 
 const getValue = (row, path) => path.split('.').reduce((value, key) => value?.[key], row);
@@ -191,7 +191,7 @@ export const buildPDF = ({ columns, rows, title, summary = {}, period }) => {
   let y = 18 + (titleLines.length - 1) * 7.5 + 7;
 
   doc.setFontSize(10).setTextColor(100, 100, 100);
-  doc.text(INSTITUTE, MARGIN, y);
+  doc.text(COLLEGE, MARGIN, y);
   y += 5;
   doc.setFontSize(9).setTextColor(128, 128, 128);
   doc.text([period && `Period: ${period}`, `Generated: ${new Date().toLocaleString('en-GB')}`].filter(Boolean).join('   |   '), MARGIN, y);
@@ -301,7 +301,7 @@ export const buildPrintPage = ({ columns, rows, title, summary = {}, period }) =
   </head>
   <body>
     <h1>${escapeHtml(title)}</h1>
-    <p class="about">${INSTITUTE}${period ? ` &nbsp;|&nbsp; Period: ${escapeHtml(period)}` : ''} &nbsp;|&nbsp; Generated: ${escapeHtml(new Date().toLocaleString('en-GB'))}</p>
+    <p class="about">${COLLEGE}${period ? ` &nbsp;|&nbsp; Period: ${escapeHtml(period)}` : ''} &nbsp;|&nbsp; Generated: ${escapeHtml(new Date().toLocaleString('en-GB'))}</p>
     ${figures && `<div class="figures">${figures}</div>`}
     <table>
       <colgroup>${widths.map(w => `<col style="width:${((w / PAGE_WIDTH) * 100).toFixed(3)}%">`).join('')}</colgroup>

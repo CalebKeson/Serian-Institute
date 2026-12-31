@@ -323,7 +323,7 @@ const AddInstructor = () => {
                   Add New Instructor
                 </h1>
                 <p className="mt-2 text-gray-600">
-                  Create a new instructor account for Serian Institute
+                  Create a new instructor account for Serian College
                 </p>
               </div>
             </div>

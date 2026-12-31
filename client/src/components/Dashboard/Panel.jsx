@@ -32,7 +32,7 @@ const Rows = () => (
 
 const Ring = () => (
   <div className="h-56 flex items-center justify-center">
-    <div className="h-44 w-44 rounded-full border-[28px] border-gray-200" />
+    <div className="h-44 w-44 rounded-full border-[1.75rem] border-gray-200" />
   </div>
 );
 

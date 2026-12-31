@@ -188,7 +188,7 @@ const CertificateVerification = () => {
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45 }}
-          className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]"
+          className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22.5rem]"
         >
           {/* Left Column */}
           <div className="space-y-6">

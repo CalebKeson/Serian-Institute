@@ -161,7 +161,7 @@ const RequestList = ({ requests, loading, onFilterChange, currentFilter = 'all' 
                       <p className="text-sm font-medium text-gray-900">{request.visitorName}</p>
                       <p className="text-sm text-gray-500">{request.visitorPhone}</p>
                       {request.visitorEmail && (
-                        <p className="text-sm text-gray-500 truncate max-w-[150px]">{request.visitorEmail}</p>
+                        <p className="text-sm text-gray-500 truncate max-w-[9.375rem]">{request.visitorEmail}</p>
                       )}
                     </div>
                   </td>

@@ -221,7 +221,7 @@ export const createEvent = async (req, res, next) => {
       if (event.noClasses || event.officesClosed) {
         await NotificationService.createForRole('admin', {
           title: '⚠️ Important Schedule Change',
-          message: `Event "${event.title}" will affect institute operations.${event.noClasses ? ' No classes.' : ''}${event.officesClosed ? ' Offices closed.' : ''}`,
+          message: `Event "${event.title}" will affect college operations.${event.noClasses ? ' No classes.' : ''}${event.officesClosed ? ' Offices closed.' : ''}`,
           type: 'alert',
           actionUrl: `/events/${event._id}`
         });

@@ -248,8 +248,8 @@ const StudentAttendanceChart = ({ studentId, courseId, attendanceData }) => {
                 data={processedData.distributionData}
                 cx="50%"
                 cy="50%"
-                innerRadius={60}
-                outerRadius={100}
+                innerRadius="39%"
+                outerRadius="65%"
                 paddingAngle={2}
                 dataKey="value"
                 label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}

@@ -289,15 +289,15 @@ const Sidebar = ({ iconsOnly, onToggleIcons, isOpen, onClose }) => {
       aria-label="Main menu"
       className={`no-print fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] h-dvh flex flex-col bg-gradient-to-b from-gray-900 via-gray-800 to-gray-900 shadow-2xl shadow-black/20 transition-[translate,width,visibility] duration-200
         ${isOpen ? 'translate-x-0' : '-translate-x-full invisible'}
-        lg:visible lg:translate-x-0 lg:sticky lg:top-0 lg:bottom-auto lg:z-30 lg:h-screen lg:flex-shrink-0 ${iconsOnly ? 'lg:w-[72px]' : 'lg:w-64'}`}
+        lg:visible lg:translate-x-0 lg:sticky lg:top-0 lg:bottom-auto lg:z-30 lg:h-screen lg:flex-shrink-0 ${iconsOnly ? 'lg:w-[4.5rem]' : 'lg:w-64'}`}
     >
       <div className={`flex items-center border-b border-white/10 flex-shrink-0 ${iconsOnly ? 'flex-col gap-2 py-3' : 'p-4'}`}>
         <div className="h-10 w-10 bg-gradient-to-r from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center flex-shrink-0">
-          <span className="text-white font-bold text-sm">SI</span>
+          <span className="text-white font-bold text-sm">SC</span>
         </div>
         {!iconsOnly && (
           <div className="ml-3 flex-1 min-w-0">
-            <p className="text-lg font-bold text-white truncate">Serian Institute</p>
+            <p className="text-lg font-bold text-white truncate">Serian College</p>
             <p className="text-xs text-gray-400 capitalize truncate">{role}</p>
           </div>
         )}

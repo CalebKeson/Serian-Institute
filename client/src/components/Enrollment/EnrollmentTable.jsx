@@ -159,7 +159,7 @@ const EnrollmentTable = ({
         <p className="text-sm text-gray-900">{formatCurrency(paid)} of {formatCurrency(price)}</p>
         {note && <p className={`text-xs ${balance > 0 ? 'text-orange-600' : 'text-gray-500'}`}>{note}</p>}
         {normalPrice !== undefined && (
-          <p className="text-xs text-purple-700 max-w-[180px] truncate" title={`Normal fee ${formatCurrency(normalPrice)}. ${feeReason}`}>
+          <p className="text-xs text-purple-700 max-w-[11.25rem] truncate" title={`Normal fee ${formatCurrency(normalPrice)}. ${feeReason}`}>
             Agreed fee: {feeReason}
           </p>
         )}
@@ -317,7 +317,7 @@ const EnrollmentTable = ({
                           <div className="text-sm font-medium text-gray-900">
                             {studentName}
                           </div>
-                          <div className="text-xs text-gray-500 max-w-[180px] truncate" title={studentEmail}>
+                          <div className="text-xs text-gray-500 max-w-[11.25rem] truncate" title={studentEmail}>
                             {studentEmail}
                           </div>
                         </div>
@@ -414,7 +414,7 @@ const EnrollmentTable = ({
       {showActionsMenu && (
         <div 
           ref={menuRef}
-          className="fixed z-[9999] bg-white rounded-lg shadow-2xl border border-gray-200 py-1 min-w-[220px] max-w-[280px] animate-in fade-in duration-200"
+          className="fixed z-[9999] bg-white rounded-lg shadow-2xl border border-gray-200 py-1 min-w-[13.75rem] max-w-[17.5rem] animate-in fade-in duration-200"
           style={{
             top: `${dropdownPosition.top}px`,
             left: `${dropdownPosition.left}px`,

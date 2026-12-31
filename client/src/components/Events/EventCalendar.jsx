@@ -161,7 +161,7 @@ const EventCalendar = ({ events, onDateClick, onEventClick }) => {
               key={index}
               onClick={() => handleDateClick(day)}
               className={`
-                min-h-[100px] p-2 border-b border-r border-gray-100
+                min-h-[6.25rem] p-2 border-b border-r border-gray-100
                 ${!isCurrentMonth ? 'bg-gray-50' : 'bg-white'}
                 ${isSelectedDate ? 'ring-2 ring-blue-500 ring-inset' : ''}
                 hover:bg-blue-50 transition-colors cursor-pointer

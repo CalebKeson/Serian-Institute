@@ -8,7 +8,7 @@ const PrintableReport = forwardRef(({
   headers, 
   summary, 
   dateRange, 
-  institutionName = 'Serian Institute' 
+  institutionName = 'Serian College' 
 }, ref) => {
   // If no data, show message
   if (!data || data.length === 0) {
@@ -125,7 +125,7 @@ const PrintableReport = forwardRef(({
         paddingTop: '10px' 
       }}>
         <p style={{ margin: '5px 0' }}>This is a computer-generated report. No signature required.</p>
-        <p style={{ margin: '5px 0' }}>Serian Institute - Building Excellence</p>
+        <p style={{ margin: '5px 0' }}>Serian College - Building Excellence</p>
       </div>
     </div>
   );

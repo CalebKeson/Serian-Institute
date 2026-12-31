@@ -150,7 +150,7 @@ const Students = () => {
               Student Management
             </h1>
             <p className="mt-2 text-gray-600">
-              Manage all students at Serian Institute
+              Manage all students at Serian College
             </p>
           </div>
 

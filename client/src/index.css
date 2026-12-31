@@ -1,5 +1,38 @@
 @import "tailwindcss";
 
+/*
+ * How big everything is. Sizes follow the root font size, so this one setting
+ * scales every page. Phones keep the browser's own size, which is easier to
+ * read and tap; laptops are more compact, and very wide screens a little less so.
+ */
+@media screen and (min-width: 768px) {
+  html {
+    font-size: 90%;
+  }
+}
+
+@media screen and (min-width: 1024px) and (pointer: fine) {
+  html {
+    font-size: 80%;
+  }
+}
+
+@media screen and (min-width: 1920px) and (pointer: fine) {
+  html {
+    font-size: 90%;
+  }
+}
+
+@theme {
+  /* Small text stays readable on the compact sizes */
+  --text-xs: max(0.75rem, 11px);
+  --text-sm: max(0.875rem, 12px);
+
+  /* More fits on a laptop at the compact size */
+  --breakpoint-xl: 72rem;
+  --breakpoint-2xl: 80rem;
+}
+
 /* Global responsive adjustments */
 @media (max-width: 640px) {
   /* Reduce base spacing on mobile */
