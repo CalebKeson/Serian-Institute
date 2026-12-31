@@ -5,6 +5,7 @@ import {
   bulkCreateGrades,
   getCourseGrades,
   getStudentGrades,
+  getMyGrades,
   getStudentCourseGrades,
   updateGrade,
   deleteGrade,
@@ -44,6 +45,13 @@ router.post('/bulk', instructorAuth, bulkCreateGrades);
  * @access  Instructor/Admin/Student (with restrictions)
  */
 router.get('/course/:courseId', getCourseGrades);
+
+/**
+ * @route   GET /api/grades/mine
+ * @desc    Get the signed-in student's published grades
+ * @access  Private
+ */
+router.get('/mine', getMyGrades);
 
 /**
  * @route   GET /api/grades/student/:studentId

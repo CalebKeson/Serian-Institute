@@ -1,314 +1,107 @@
 // src/pages/Attendance/AttendanceCourseSelection.jsx
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
-import { 
-  Calendar,
-  Search,
-  Filter,
-  BookOpen,
-  Users,
-  User,
-  Clock,
-  ChevronRight,
-  Loader
-} from 'lucide-react';
-import { useCourseStore } from '../../stores/courseStore';
+// The running courses, to choose the one to mark. Instructors see their own.
+
+import React, { useState } from 'react';
+import { Link } from 'react-router';
+import { BookOpen, ChevronRight, Clock, User, Users } from 'lucide-react';
+import { Card, Empty, ServerPager } from '../../components/Common/PageKit';
+import { LoadFailed, PageHeader, RefreshButton, SearchBox } from '../../components/Fees/FeesKit';
+import { courseAPI } from '../../services/courseAPI';
 import { useAuthStore } from '../../stores/authStore';
-import { getCourseTypeStyle } from '../../utils/courseTypes';
 import { getInstructorName } from '../../utils/courseInstructor';
-import toast from 'react-hot-toast';
+import { getStudentCount } from '../../utils/courseStudents';
+import { getCourseTypeStyle } from '../../utils/courseTypes';
+import { LONG_DAY, getToday, nameDay } from '../../utils/days';
+import { CARD, PAGE, SELECT } from '../../utils/feesStyles';
+import { useServerList } from '../../utils/useServerList';
 
-const AttendanceCourseSelection = () => {
-  const navigate = useNavigate();
-  const { user } = useAuthStore();
-  const { 
-    courses, 
-    totals,
-    loading, 
-    fetchCourses,
-    pagination 
-  } = useCourseStore();
+const GRID = 'grid sm:grid-cols-2 xl:grid-cols-3 gap-5';
+const PER_PAGE = 9;
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedType, setSelectedType] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
+const Grey = ({ className }) => <div className={`bg-gray-200 rounded ${className}`} />;
 
-  // Fetch courses on component mount
-  useEffect(() => {
-    fetchCourses(1, 20, '', { 
-      status: 'active', // Only show active courses by default
-      ...(user?.role === 'instructor' && { instructor: user._id }) // Show only instructor's courses for teachers
-    });
-  }, []);
+const Outline = () => (
+  <div role="status">
+    <span className="sr-only">Loading the courses</span>
+    <div aria-hidden="true" className={`animate-pulse ${GRID}`}>
+      {[0, 1, 2, 3, 4, 5].map(card => (
+        <div key={card} className={`${CARD} p-5`}>
+          <div className="flex gap-3">
+            <Grey className="h-10 w-10 !rounded-xl flex-shrink-0" />
+            <div className="flex-1 space-y-2"><Grey className="h-4 w-40 max-w-full" /><Grey className="h-3 w-28" /></div>
+          </div>
+          <Grey className="mt-5 h-3 w-24" />
+          <Grey className="mt-3 h-3 w-36" />
+          <Grey className="mt-3 h-3 w-32" />
+        </div>
+      ))}
+    </div>
+  </div>
+);
 
-  // Handle search with debounce
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchCourses(1, 20, searchTerm, { 
-        courseType: selectedType,
-        status: 'active',
-        ...(user?.role === 'instructor' && { instructor: user._id })
-      });
-    }, 500);
+const Detail = ({ icon, children }) => {
+  const Icon = icon;
+  return <li className="flex items-start gap-2 min-w-0"><Icon className="w-4 h-4 mt-0.5 text-gray-400 flex-shrink-0" /><span className="min-w-0 break-words">{children}</span></li>;
+};
 
-    return () => clearTimeout(timer);
-  }, [searchTerm, selectedType, user]);
-
-  const handleSelectCourse = (courseId) => {
-    navigate(`/courses/${courseId}/attendance`);
-  };
-
+const CourseCard = ({ course }) => {
+  const { icon, badge } = getCourseTypeStyle(course.courseType);
+  const Icon = icon;
+  const count = getStudentCount(course);
+  const { days = [], time } = course.schedule || {};
   return (
-    <>
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-            <Calendar className="w-8 h-8 mr-3 text-purple-600" />
-            Mark Attendance
-          </h1>
-          <p className="mt-2 text-gray-600">
-            Select a course to mark attendance for today's session
-          </p>
-        </div>
-
-        {/* Search and Filters */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-          <div className="flex flex-col space-y-4">
-            {/* Search Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-4 sm:space-y-0">
-              <div className="relative flex-1 max-w-md">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Search className="h-4 w-4 text-gray-400" />
-                </div>
-                <input
-                  type="text"
-                  placeholder="Search courses by code or name..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-colors"
-                />
-              </div>
-
-              <button
-                onClick={() => setShowFilters(!showFilters)}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-              >
-                <Filter className="w-4 h-4 mr-2" />
-                Filter by Type
-                {selectedType && (
-                  <span className="ml-2 inline-flex items-center justify-center w-5 h-5 text-xs font-medium text-white bg-purple-600 rounded-full">
-                    1
-                  </span>
-                )}
-              </button>
-            </div>
-
-            {/* Type Filter */}
-            {showFilters && (
-              <div className="border-t border-gray-200 pt-4">
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Course Type
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    onClick={() => setSelectedType('')}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                      selectedType === ''
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                    }`}
-                  >
-                    All Types
-                  </button>
-                  {totals.courseTypes.map((type) => {
-                    const { icon: Icon } = getCourseTypeStyle(type);
-                    return (
-                      <button
-                        key={type}
-                        onClick={() => setSelectedType(type)}
-                        className={`inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                          selectedType === type
-                            ? 'bg-purple-600 text-white'
-                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 mr-2" />
-                        {type}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Course List */}
-        {loading ? (
-          <div className="flex justify-center py-12">
-            <Loader className="w-8 h-8 animate-spin text-purple-600" />
-          </div>
-        ) : courses.length === 0 ? (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12 text-center">
-            <BookOpen className="mx-auto h-12 w-12 text-gray-400" />
-            <h3 className="mt-4 text-lg font-medium text-gray-900">No courses found</h3>
-            <p className="mt-2 text-gray-500">
-              {searchTerm || selectedType 
-                ? 'Try adjusting your search or filters' 
-                : user?.role === 'instructor'
-                ? 'You have no active courses assigned to you'
-                : 'No active courses available for attendance'}
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {courses.map((course) => {
-              const { icon: CourseIcon, badge: typeColorClass } = getCourseTypeStyle(course.courseType);
-              const enrolledCount = course.enrolledCount || course.enrolledStudents?.length || 0;
-              
-              return (
-                <div
-                  key={course._id}
-                  onClick={() => handleSelectCourse(course._id)}
-                  className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition-all cursor-pointer group"
-                >
-                  <div className="p-6">
-                    {/* Header with Icon */}
-                    <div className="flex items-start justify-between mb-4">
-                      <div className={`p-3 rounded-lg ${typeColorClass}`}>
-                        <CourseIcon className="w-6 h-6" />
-                      </div>
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                        course.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
-                      }`}>
-                        {course.status}
-                      </span>
-                    </div>
-
-                    {/* Course Info */}
-                    <div className="mb-4">
-                      <h3 className="text-lg font-semibold text-gray-900 mb-1">
-                        {course.courseCode}
-                      </h3>
-                      <p className="text-gray-600 text-sm line-clamp-2">
-                        {course.name}
-                      </p>
-                    </div>
-
-                    {/* Details Grid */}
-                    <div className="grid grid-cols-2 gap-3 mb-4">
-                      <div className="flex items-center text-sm text-gray-600">
-                        <Users className="w-4 h-4 mr-2 text-gray-400" />
-                        {enrolledCount} Students
-                      </div>
-                      <div className="flex items-center text-sm text-gray-600">
-                        <User className="w-4 h-4 mr-2 text-gray-400" />
-                        {getInstructorName(course).split(' ')[0] || 'Unassigned'}
-                      </div>
-                      <div className="flex items-center text-sm text-gray-600">
-                        <Clock className="w-4 h-4 mr-2 text-gray-400" />
-                        {course.schedule?.time || 'TBD'}
-                      </div>
-                      <div className="flex items-center text-sm text-gray-600">
-                        <Calendar className="w-4 h-4 mr-2 text-gray-400" />
-                        {course.intakeDisplay}
-                      </div>
-                    </div>
-
-                    {/* Progress Bar */}
-                    <div className="space-y-2">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-gray-500">Enrollment</span>
-                        <span className="font-medium">
-                          {enrolledCount}/{course.maxStudents}
-                        </span>
-                      </div>
-                      <div className="w-full bg-gray-200 rounded-full h-1.5">
-                        <div
-                          className={`h-1.5 rounded-full transition-all duration-300 ${
-                            enrolledCount >= course.maxStudents
-                              ? 'bg-red-500'
-                              : enrolledCount >= course.maxStudents * 0.8
-                              ? 'bg-orange-500'
-                              : 'bg-green-500'
-                          }`}
-                          style={{
-                            width: `${(enrolledCount / course.maxStudents) * 100}%`
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Footer */}
-                  <div className="px-6 py-3 bg-gray-50 border-t border-gray-200 flex items-center justify-between group-hover:bg-purple-50 transition-colors">
-                    <span className="text-sm font-medium text-purple-600">
-                      Mark Attendance
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-purple-600 group-hover:translate-x-1 transition-transform" />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Pagination */}
-        {pagination.total > 1 && (
-          <div className="mt-6 flex items-center justify-between">
-            <div className="text-sm text-gray-700">
-              Showing page {pagination.current} of {pagination.total}
-            </div>
-            <div className="flex space-x-2">
-              <button
-                onClick={() => fetchCourses(pagination.current - 1, pagination.limit, searchTerm, { 
-                  courseType: selectedType,
-                  status: 'active',
-                  ...(user?.role === 'instructor' && { instructor: user._id })
-                })}
-                disabled={pagination.current === 1}
-                className="px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                Previous
-              </button>
-              <button
-                onClick={() => fetchCourses(pagination.current + 1, pagination.limit, searchTerm, { 
-                  courseType: selectedType,
-                  status: 'active',
-                  ...(user?.role === 'instructor' && { instructor: user._id })
-                })}
-                disabled={pagination.current === pagination.total}
-                className="px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Quick Info */}
-        <div className="mt-8 bg-blue-50 border border-blue-200 rounded-xl p-4">
-          <div className="flex items-start">
-            <Calendar className="w-5 h-5 text-blue-600 mt-0.5 mr-3" />
-            <div>
-              <h4 className="text-sm font-medium text-blue-800">Today's Date</h4>
-              <p className="text-sm text-blue-700 mt-1">
-                {new Date().toLocaleDateString('en-US', { 
-                  weekday: 'long',
-                  year: 'numeric',
-                  month: 'long',
-                  day: 'numeric'
-                })}
-              </p>
-              <p className="text-xs text-blue-600 mt-2">
-                Select a course to mark attendance for today's session. You can also change the date on the attendance page.
-              </p>
-            </div>
-          </div>
+    <Link to={`/courses/${course._id}/attendance`} className={`${CARD} p-5 flex flex-col hover:shadow-md hover:border-blue-300`}>
+      <div className="flex items-start gap-3">
+        <span className={`h-10 w-10 rounded-xl flex items-center justify-center flex-shrink-0 ${badge}`}><Icon className="w-5 h-5" /></span>
+        <div className="min-w-0">
+          <h2 className="font-semibold text-gray-900 break-words">{course.name}</h2>
+          <p className="text-sm text-gray-500">{course.courseCode} · {course.intakeMonth} {course.intakeYear}</p>
         </div>
       </div>
-    </>
+      <ul className="mt-4 mb-4 space-y-1.5 text-sm text-gray-600">
+        <Detail icon={Users}>{count} {count === 1 ? 'student' : 'students'}</Detail>
+        <Detail icon={User}>{getInstructorName(course) || 'No instructor yet'}</Detail>
+        <Detail icon={Clock}>{[days.map(day => day.slice(0, 3)).join(', '), time].filter(Boolean).join(' · ') || 'No class times yet'}</Detail>
+      </ul>
+      <p className="mt-auto flex items-center justify-between text-sm font-medium text-blue-700">Mark attendance<ChevronRight className="w-4 h-4" /></p>
+    </Link>
+  );
+};
+
+const AttendanceCourseSelection = () => {
+  const isInstructor = useAuthStore(s => s.user?.role === 'instructor');
+  const [typed, setTyped] = useState('');
+  const [courseType, setCourseType] = useState('');
+  const { rows, answer, pagination, isReady, failed, loading, reload, search, onPage } = useServerList(
+    courseAPI.getCourses, typed, { courseType, status: 'active', limit: PER_PAGE, ...(isInstructor && { instructor: 'true' }) }
+  );
+  const isFiltered = Boolean(search || courseType);
+
+  return (
+    <div className={PAGE}>
+      <PageHeader title="Attendance" note={`${nameDay(getToday(), LONG_DAY)}. Choose a course to mark.`}>
+        <RefreshButton onClick={reload} isLoading={loading} />
+      </PageHeader>
+      <div className="flex flex-col sm:flex-row gap-3">
+        <SearchBox value={typed} onChange={setTyped} placeholder="Search by course name or code" className="w-full sm:w-80" />
+        <select value={courseType} onChange={event => setCourseType(event.target.value)} aria-label="Course type" className={SELECT}>
+          <option value="">All types</option>
+          {(answer?.totals?.courseTypes || []).map(type => <option key={type} value={type}>{type}</option>)}
+        </select>
+      </div>
+      {failed ? <LoadFailed onRetry={reload}>The courses could not be loaded.</LoadFailed> : !isReady ? <Outline /> : rows.length ? (
+        <div className={`space-y-5 transition-opacity ${loading ? 'opacity-60' : ''}`}>
+          <div className={GRID}>{rows.map(course => <CourseCard key={course._id} course={course} />)}</div>
+          {pagination.total > 1 && <div className={`${CARD} [&>div]:border-0`}><ServerPager pagination={pagination} onPage={onPage} noun="courses" /></div>}
+        </div>
+      ) : (
+        <Card isFlush>
+          <Empty icon={BookOpen} title={isFiltered ? 'No courses match' : 'No running courses'}>
+            {isFiltered ? 'Try another name, code or type.' : isInstructor ? 'You have no running course. The admin assigns them.' : 'Courses marked active appear here.'}
+          </Empty>
+        </Card>
+      )}
+    </div>
   );
 };
 

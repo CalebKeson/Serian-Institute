@@ -1,55 +1,18 @@
-import api from "./api";
+// src/services/eventAPI.js
+import api from './api';
 
 export const eventAPI = {
-  // Get all events with filters
-  getEvents: (params = {}) => {
-    const { page = 1, limit = 20, eventType, upcoming, start, end } = params;
-    const queryParams = new URLSearchParams();
-    
-    queryParams.append('page', page);
-    queryParams.append('limit', limit);
-    if (eventType) queryParams.append('eventType', eventType);
-    if (upcoming) queryParams.append('upcoming', upcoming);
-    if (start) queryParams.append('start', start);
-    if (end) queryParams.append('end', end);
-    
-    return api.get(`/events?${queryParams.toString()}`);
-  },
+  /** params: { page, limit, eventType, upcoming } */
+  getEvents: (params) => api.get('/events', { params }),
 
-  // Get single event by ID
-  getEvent: (id) => {
-    return api.get(`/events/${id}`);
-  },
+  /** Every event touching these days, such as "2026-11-01" and "2026-11-30" */
+  getEventsBetween: (start, end) => api.get(`/events/range/${start}/${end}`),
 
-  // Get upcoming events
-  getUpcomingEvents: (limit = 10) => {
-    return api.get(`/events/upcoming?limit=${limit}`);
-  },
+  getEvent: (id) => api.get(`/events/${id}`),
 
-  // Get events by date range
-  getEventsByDateRange: (startDate, endDate) => {
-    return api.get(`/events/range/${startDate}/${endDate}`);
-  },
+  createEvent: (event) => api.post('/events', event),
 
-  // Get event statistics
-  getEventStats: () => {
-    return api.get('/events/stats');
-  },
+  updateEvent: (id, event) => api.put(`/events/${id}`, event),
 
-  // Create new event (admin only)
-  createEvent: (eventData) => {
-    return api.post('/events', eventData);
-  },
-
-  // Update event (admin only)
-  updateEvent: (id, eventData) => {
-    return api.put(`/events/${id}`, eventData);
-  },
-
-  // Delete event (admin only)
-  deleteEvent: (id) => {
-    return api.delete(`/events/${id}`);
-  }
+  deleteEvent: (id) => api.delete(`/events/${id}`)
 };
-
-export default eventAPI;

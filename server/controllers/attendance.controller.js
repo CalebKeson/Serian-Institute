@@ -173,7 +173,7 @@ export const markAttendance = async (req, res, next) => {
             title: '⚠️ Consecutive Absences Alert',
             message: `${studentName} has been absent ${recentAbsences.length} times in the past 14 days for ${courseName}.`,
             type: 'alert',
-            actionUrl: `/students/${studentId}/attendance`
+            actionUrl: `/students/${studentId}`
           });
         }
       }
@@ -217,6 +217,11 @@ export const bulkMarkAttendance = async (req, res, next) => {
       return next(errorHandler(400, 'Invalid date format'));
     }
 
+    const dayStart = new Date(attendanceDate);
+    dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(attendanceDate);
+    dayEnd.setHours(23, 59, 59, 999);
+
     const results = { successful: [], errors: [] };
     const notifiedStudents = new Set();
 
@@ -254,7 +259,7 @@ export const bulkMarkAttendance = async (req, res, next) => {
             {
               student: studentId,
               course: courseId,
-              date: { $gte: new Date(attendanceDate.setHours(0, 0, 0, 0)), $lt: new Date(attendanceDate.setHours(23, 59, 59, 999)) },
+              date: { $gte: dayStart, $lte: dayEnd },
               session: session
             },
             { status, checkInTime: status === 'late' ? checkInTime : undefined, notes, excusedReason: status === 'excused' ? excusedReason : undefined, markedBy, markedAt: new Date() },
@@ -354,40 +359,22 @@ export const getCourseAttendance = async (req, res, next) => {
 
     const attendance = await Attendance.getCourseAttendance(courseId, attendanceDate, session);
 
-    if (attendance.length === 0) {
-      const enrolledStudents = await Enrollment.find({
-        course: courseId,
-        status: 'enrolled'
-      }).populate({
+    // Students still training who have not been marked come after, with no status
+    const marked = new Set(attendance.map(record => record.student?._id.toString()));
+    const enrollments = await Enrollment.find({ course: courseId, status: 'enrolled' })
+      .select('student')
+      .populate({
         path: 'student',
+        select: 'admissionNumbers phone user',
         populate: { path: 'user', select: 'name email' }
       });
-
-      const studentsWithDefaultAttendance = enrolledStudents.map(enrollment => ({
-        _id: null,
-        student: enrollment.student,
-        course: courseId,
-        date: attendanceDate,
-        session: session || 'full-day',
-        status: 'absent',
-        checkInTime: null,
-        notes: '',
-        isExcused: false,
-        markedBy: null,
-        markedAt: null
-      }));
-
-      return res.json({
-        success: true,
-        data: studentsWithDefaultAttendance,
-        message: 'No attendance records found. Showing enrolled students with default status.'
-      });
-    }
+    const unmarked = enrollments
+      .filter(({ student }) => student && !marked.has(student._id.toString()))
+      .map(({ student }) => ({ _id: null, student, course: courseId, status: null }));
 
     res.json({
       success: true,
-      data: attendance,
-      count: attendance.length
+      data: [...attendance.filter(record => record.student), ...unmarked]
     });
 
   } catch (error) {
@@ -792,11 +779,12 @@ export const getStudentCourseBreakdown = async (req, res, next) => {
     const { studentId } = req.params;
     const { startDate, endDate } = req.query;
 
-    const enrollments = await Enrollment.find({ student: studentId, status: 'enrolled' }).populate('course');
+    const enrollments = await Enrollment.find({ student: studentId }).populate('course');
     const courseData = [];
 
     for (const enrollment of enrollments) {
       const course = enrollment.course;
+      if (!course) continue;
       const dateFilter = {};
       if (startDate && endDate) {
         dateFilter.date = { $gte: new Date(startDate), $lte: new Date(endDate) };
@@ -805,6 +793,8 @@ export const getStudentCourseBreakdown = async (req, res, next) => {
       const records = await Attendance.find({ student: studentId, course: course._id, ...dateFilter }).sort({ date: -1 });
 
       const totalClasses = records.length;
+      // A course they have left is shown only if they were marked on it
+      if (enrollment.status !== 'enrolled' && !totalClasses) continue;
       const present = records.filter(r => r.status === 'present').length;
       const absent = records.filter(r => r.status === 'absent').length;
       const late = records.filter(r => r.status === 'late').length;

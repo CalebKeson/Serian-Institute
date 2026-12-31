@@ -33,10 +33,10 @@ const METHODS = {
 const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
 const share = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : '0%');
 
-const Swatch = ({ color }) => <span className="w-2.5 h-2.5 rounded-sm mr-2 flex-shrink-0" style={{ background: color }} />;
+export const Swatch = ({ color }) => <span className="w-2.5 h-2.5 rounded-sm mr-2 flex-shrink-0" style={{ background: color }} />;
 
 // `getLines` gives [label, value, colour] for the bar, point or slice under the pointer
-const Tip = ({ active, payload, title, getLines }) => {
+export const Tip = ({ active, payload, title, getLines }) => {
   if (!active || !payload?.length) return null;
   const row = payload[0].payload;
   return (
