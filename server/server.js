@@ -33,6 +33,7 @@ import referralRoutes from './routes/referral.route.js';
 
 // analytics routes
 import analyticsRoutes from './routes/analytics.route.js';
+import publicRoutes from './routes/public.route.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -142,7 +143,8 @@ app.use('/api/expense-categories', expenseCategoryRoutes);
 app.use('/api/expenses', expenseRoutes);
 app.use('/api/financial', financialReportRoutes);
 app.use('/api/referrals', referralRoutes); 
-app.use('/api/analytics', analyticsRoutes); 
+app.use('/api/analytics', analyticsRoutes);
+app.use('/api/public', publicRoutes); 
 
 // ==================== ERROR HANDLING MIDDLEWARE ==================== 
 app.use((error, req, res, next) => {  

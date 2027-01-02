@@ -14,7 +14,7 @@ export const enquiryAPI = {
       return await response.json();
     } catch (error) {
       console.error('Submit enquiry error:', error);
-      return { success: false, message: error.message || 'Failed to submit enquiry' };
+      return { success: false, message: 'We could not send your message. Check your connection and try again.' };
     }
   }
 };
