@@ -12,7 +12,7 @@ const MONTHS = [
 export const TIMEZONE = 'Africa/Nairobi';
 
 // The calendar day in Kenya, such as 2025-03-14
-const dayOf = (date) =>
+export const dayOf = (date) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: TIMEZONE }).format(date);
 
 export const isPastRecord = (date) =>

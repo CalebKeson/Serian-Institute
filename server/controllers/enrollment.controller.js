@@ -554,7 +554,7 @@ export const completeCourse = async (req, res, next) => {
         title: '📚 Course Completed',
         message: `${studentName} has completed ${courseName}. ${allCompleted ? 'This student has now graduated! 🎓' : ''}`,
         type: 'course',
-        actionUrl: `/enrollments/${enrollment._id}`
+        actionUrl: `/courses/${enrollment.course._id}/enrollments`
       });
     } catch (notificationError) {
       console.error('Failed to send completion notifications:', notificationError);

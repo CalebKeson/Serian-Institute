@@ -1,465 +1,115 @@
-// controllers/analytics.controller.js - COMPLETE NEW FILE
+// controllers/analytics.controller.js
+// Visits to the website, and the enquiries that came from them.
 
 import Analytics from '../models/analytics.model.js';
 import Request from '../models/request.model.js';
 import { errorHandler } from '../utils/error.js';
+import { handle } from '../utils/handle.js';
+import { between, getMonth, isDay, listMonths } from '../utils/money.js';
+import { dayOf, TIMEZONE } from '../utils/pastRecords.js';
+import { readSource } from '../utils/sources.js';
 
-// ============ PUBLIC ROUTES (No Authentication) ============
+const DAY = 24 * 60 * 60 * 1000;
+const MOST_DAYS = 62; // a longer period is shown by month
+const DEVICES = ['desktop', 'tablet', 'mobile'];
 
-// @desc    Track page view (public)
 // @route   POST /api/analytics/track
 // @access  Public
-export const trackPageView = async (req, res, next) => {
-  try {
-    const {
-      visitorId,
-      sessionId,
-      source,
-      sourceUrl,
-      referrer,
-      utmSource,
-      utmMedium,
-      utmCampaign,
-      utmTerm,
-      utmContent,
-      page,
-      pageTitle,
-      path,
-      device,
-      browser,
-      os,
-      screenWidth,
-      screenHeight,
-      country,
-      city,
-      ipAddress
-    } = req.body;
+export const trackPageView = handle(async (req, res) => {
+  const {
+    visitorId, sessionId, sourceUrl, referrer, utmSource, utmMedium, utmCampaign, utmTerm, utmContent,
+    page, pageTitle, path, device, browser, os, screenWidth, screenHeight
+  } = req.body;
+  if (!visitorId) throw errorHandler(400, 'visitorId is required');
 
-    // Validate required fields
-    if (!visitorId) {
-      return next(errorHandler(400, 'visitorId is required'));
-    }
+  const view = await Analytics.create({
+    visitorId, sessionId: sessionId || visitorId, source: readSource(req.body.source).source,
+    sourceUrl, referrer: referrer || req.headers.referer, utmSource, utmMedium, utmCampaign, utmTerm, utmContent,
+    page, pageTitle, path: path || '/', device: DEVICES.includes(device) ? device : 'other', browser, os, screenWidth, screenHeight,
+    ipAddress: req.ip
+  });
+  res.status(201).json({ success: true, message: 'Page view tracked successfully', data: { id: view._id } });
+});
 
-    // Create analytics record
-    const analytics = await Analytics.create({
-      visitorId,
-      sessionId: sessionId || visitorId,
-      source: source || 'direct',
-      sourceUrl,
-      referrer: referrer || req.headers.referer || null,
-      utmSource,
-      utmMedium,
-      utmCampaign,
-      utmTerm,
-      utmContent,
-      page,
-      pageTitle,
-      path: path || req.path || '/',
-      device: device || 'other',
-      browser,
-      os,
-      screenWidth,
-      screenHeight,
-      country,
-      city,
-      ipAddress: ipAddress || req.ip || req.headers['x-forwarded-for'] || null,
-      visitedAt: new Date()
-    });
-
-    res.status(201).json({
-      success: true,
-      message: 'Page view tracked successfully',
-      data: { id: analytics._id }
-    });
-
-  } catch (error) {
-    console.error('Track page view error:', error);
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Track conversion (public)
 // @route   POST /api/analytics/convert
 // @access  Public
-export const trackConversion = async (req, res, next) => {
-  try {
-    const { visitorId, requestId } = req.body;
+export const trackConversion = handle(async (req, res) => {
+  const { visitorId, requestId } = req.body;
+  if (!visitorId) throw errorHandler(400, 'visitorId is required');
+  const result = await Analytics.updateMany(
+    { visitorId: String(visitorId) },
+    { $set: { converted: true, convertedAt: new Date(), requestId: requestId || null } }
+  );
+  res.json({ success: true, message: 'Conversion tracked successfully', data: { updated: result.modifiedCount } });
+});
 
-    if (!visitorId) {
-      return next(errorHandler(400, 'visitorId is required'));
-    }
+/** One row for each visitor in each group, then the groups with their visitors counted */
+const countVisitors = (range, group) => Analytics.aggregate([
+  { $match: { visitedAt: range } },
+  { $group: { _id: { group, visitor: '$visitorId' }, views: { $sum: 1 }, enquired: { $max: '$converted' } } },
+  { $group: { _id: '$_id.group', visitors: { $sum: 1 }, views: { $sum: '$views' }, enquired: { $sum: { $cond: ['$enquired', 1, 0] } } } }
+]);
 
-    // Update all analytics records for this visitor
-    const result = await Analytics.updateMany(
-      { visitorId: visitorId },
-      { 
-        $set: { 
-          converted: true, 
-          convertedAt: new Date(),
-          requestId: requestId || null
-        } 
-      }
-    );
+const countEnquiries = (range, group) => Request.aggregate([
+  { $match: { isOnlineEnquiry: true, createdAt: range } },
+  { $group: { _id: group, enquiries: { $sum: 1 }, came: { $sum: { $cond: ['$convertedToVisit', 1, 0] } } } },
+  { $sort: { enquiries: -1, _id: 1 } }
+]);
 
-    res.json({
-      success: true,
-      message: 'Conversion tracked successfully',
-      data: { updated: result.modifiedCount }
-    });
-
-  } catch (error) {
-    console.error('Track conversion error:', error);
-    next(errorHandler(500, error.message));
-  }
+const getFigures = async (range) => {
+  const [[visits], [asked]] = await Promise.all([countVisitors(range, null), countEnquiries(range, null)]);
+  const { visitors = 0, views = 0, enquired = 0 } = visits || {};
+  const { enquiries = 0, came = 0 } = asked || {};
+  return { visitors, views, enquired, enquiries, came };
 };
 
-// ============ ADMIN ROUTES (Authentication Required) ============
+/** Puts the rows for visits and for enquiries together, by what they are grouped by */
+const join = (visits, enquiries, keys) => keys.map(key => {
+  const { visitors = 0, views = 0, enquired = 0 } = visits.find(row => row._id === key) || {};
+  const { enquiries: asked = 0, came = 0 } = enquiries.find(row => row._id === key) || {};
+  return { key, visitors, views, enquired, enquiries: asked, came };
+});
 
-// @desc    Get analytics summary
-// @route   GET /api/analytics/summary
-// @access  Private (Admin only)
-export const getAnalyticsSummary = async (req, res, next) => {
-  try {
-    if (req.user.role !== 'admin') {
-      return next(errorHandler(403, 'Admin access required'));
-    }
-
-    const { startDate, endDate } = req.query;
-    
-    // Set default date range (last 30 days)
-    const start = startDate ? new Date(startDate) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const end = endDate ? new Date(endDate) : new Date();
-    end.setHours(23, 59, 59, 999);
-
-    // Get total page views
-    const totalViews = await Analytics.countDocuments({
-      visitedAt: { $gte: start, $lte: end }
-    });
-
-    // Get unique visitors
-    const uniqueVisitors = await Analytics.distinct('visitorId', {
-      visitedAt: { $gte: start, $lte: end }
-    });
-
-    // Get total enquiries (online)
-    const totalEnquiries = await Request.countDocuments({
-      isOnlineEnquiry: true,
-      submittedAt: { $gte: start, $lte: end }
-    });
-
-    // Get conversion rate
-    const conversionRate = uniqueVisitors.length > 0 
-      ? Math.round((totalEnquiries / uniqueVisitors.length) * 100) 
-      : 0;
-
-    // Get page views by source
-    const pageViewsBySource = await Analytics.getPageViewsBySource(start, end);
-
-    // Get unique visitors by source
-    const uniqueVisitorsBySource = await Analytics.getUniqueVisitorsBySource(start, end);
-
-    // Get daily trends
-    const dailyTrends = await Analytics.getDailyTrends(start, end);
-
-    // Get conversion funnel
-    const conversionFunnel = await Analytics.getConversionFunnel(start, end);
-
-    // Get source breakdown from enquiries
-    const sourceBreakdown = await Request.getSourceBreakdown(start, end);
-
-    // Get enquiry trends
-    const enquiryTrends = await Request.getEnquiryTrends(start, end, 'day');
-
-    res.json({
-      success: true,
-      data: {
-        period: {
-          startDate: start,
-          endDate: end
-        },
-        summary: {
-          totalPageViews: totalViews,
-          uniqueVisitors: uniqueVisitors.length,
-          totalEnquiries: totalEnquiries,
-          conversionRate: conversionRate,
-          bounceRate: 0 // Could be calculated with more data
-        },
-        pageViewsBySource,
-        uniqueVisitorsBySource,
-        sourceBreakdown,
-        dailyTrends,
-        enquiryTrends,
-        conversionFunnel
-      }
-    });
-
-  } catch (error) {
-    console.error('Get analytics summary error:', error);
-    next(errorHandler(500, error.message));
-  }
+const listDays = (first, last) => {
+  const days = [];
+  for (let time = Date.parse(first); time <= Date.parse(last); time += DAY) days.push(new Date(time).toISOString().slice(0, 10));
+  return days;
 };
 
-// @desc    Get source breakdown chart data
-// @route   GET /api/analytics/sources
-// @access  Private (Admin only)
-export const getSourceBreakdown = async (req, res, next) => {
-  try {
-    if (req.user.role !== 'admin') {
-      return next(errorHandler(403, 'Admin access required'));
+// @desc    Visits and enquiries in a period, with the same number of days before it to compare with
+// @route   GET /api/analytics/report?startDate&endDate
+// @access  Admin
+export const getReport = handle(async (req, res) => {
+  const endDate = isDay(req.query.endDate) ? req.query.endDate : dayOf(new Date());
+  const startDate = isDay(req.query.startDate) ? req.query.startDate : dayOf(new Date(Date.parse(endDate) - 29 * DAY));
+  if (startDate > endDate) throw errorHandler(400, 'The first date is after the last');
+
+  const range = between(startDate, endDate);
+  const days = Math.round((Date.parse(endDate) - Date.parse(startDate)) / DAY) + 1;
+  const before = { $gte: new Date(range.$gte.getTime() - days * DAY), $lt: range.$gte };
+
+  const isDaily = days <= MOST_DAYS;
+  const periodOf = (field) => ({ $dateToString: { format: isDaily ? '%Y-%m-%d' : '%Y-%m', date: field, timezone: TIMEZONE } });
+
+  const [figures, previous, visitsByPeriod, askedByPeriod, visitsBySource, askedBySource, askedByType] = await Promise.all([
+    getFigures(range),
+    getFigures(before),
+    countVisitors(range, periodOf('$visitedAt')),
+    countEnquiries(range, periodOf('$createdAt')),
+    countVisitors(range, '$source'),
+    countEnquiries(range, '$source'),
+    countEnquiries(range, '$enquiryType')
+  ]);
+
+  const periods = isDaily ? listDays(startDate, endDate) : listMonths(getMonth(range.$gte), getMonth(range.$lte));
+  const sources = [...new Set([...visitsBySource, ...askedBySource].map(row => row._id))];
+  res.json({
+    success: true,
+    data: {
+      days, isDaily, figures, previous,
+      periods: join(visitsByPeriod, askedByPeriod, periods).map(({ key, ...row }) => ({ period: key, ...row })),
+      sources: join(visitsBySource, askedBySource, sources).sort((a, b) => b.enquiries - a.enquiries || b.visitors - a.visitors),
+      types: askedByType.map(row => ({ key: row._id, enquiries: row.enquiries }))
     }
-
-    const { startDate, endDate } = req.query;
-    
-    const start = startDate ? new Date(startDate) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const end = endDate ? new Date(endDate) : new Date();
-    end.setHours(23, 59, 59, 999);
-
-    // Get page views by source
-    const pageViews = await Analytics.getPageViewsBySource(start, end);
-    
-    // Get enquiries by source
-    const enquiries = await Request.getSourceBreakdown(start, end);
-
-    // Combine data
-    const combined = {};
-    
-    // Add page views
-    pageViews.forEach(item => {
-      combined[item._id] = {
-        source: item._id,
-        pageViews: item.count,
-        enquiries: 0
-      };
-    });
-    
-    // Add enquiries
-    enquiries.forEach(item => {
-      if (combined[item._id]) {
-        combined[item._id].enquiries = item.count;
-      } else {
-        combined[item._id] = {
-          source: item._id,
-          pageViews: 0,
-          enquiries: item.count
-        };
-      }
-    });
-
-    const result = Object.values(combined);
-
-    // Add source display names
-    const sourceMap = {
-      google: 'Google Search',
-      facebook: 'Facebook',
-      instagram: 'Instagram',
-      linkedin: 'LinkedIn',
-      tiktok: 'TikTok',
-      twitter: 'Twitter/X',
-      referral: 'Referral',
-      direct: 'Direct Visit',
-      advertisement: 'Advertisement',
-      other: 'Other'
-    };
-
-    const formattedResult = result.map(item => ({
-      ...item,
-      sourceDisplay: sourceMap[item.source] || item.source
-    }));
-
-    // Calculate totals
-    const totalPageViews = formattedResult.reduce((sum, item) => sum + item.pageViews, 0);
-    const totalEnquiries = formattedResult.reduce((sum, item) => sum + item.enquiries, 0);
-
-    // Add percentages
-    const finalResult = formattedResult.map(item => ({
-      ...item,
-      pageViewPercentage: totalPageViews > 0 ? Math.round((item.pageViews / totalPageViews) * 100) : 0,
-      enquiryPercentage: totalEnquiries > 0 ? Math.round((item.enquiries / totalEnquiries) * 100) : 0
-    }));
-
-    res.json({
-      success: true,
-      data: {
-        sources: finalResult,
-        totals: {
-          totalPageViews,
-          totalEnquiries
-        }
-      }
-    });
-
-  } catch (error) {
-    console.error('Get source breakdown error:', error);
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Get conversion report
-// @route   GET /api/analytics/conversions
-// @access  Private (Admin only)
-export const getConversionReport = async (req, res, next) => {
-  try {
-    if (req.user.role !== 'admin') {
-      return next(errorHandler(403, 'Admin access required'));
-    }
-
-    const { startDate, endDate } = req.query;
-    
-    const start = startDate ? new Date(startDate) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const end = endDate ? new Date(endDate) : new Date();
-    end.setHours(23, 59, 59, 999);
-
-    // Get conversion funnel
-    const conversionFunnel = await Analytics.getConversionFunnel(start, end);
-
-    // Get enquiry conversion rates by source
-    const conversionRates = await Request.getConversionRates(start, end);
-
-    // Get daily conversion trend
-    const dailyTrend = await Analytics.aggregate([
-      {
-        $match: {
-          visitedAt: { $gte: start, $lte: end },
-          converted: true
-        }
-      },
-      {
-        $group: {
-          _id: { $dateToString: { format: '%Y-%m-%d', date: '$convertedAt' } },
-          conversions: { $sum: 1 }
-        }
-      },
-      { $sort: { _id: 1 } }
-    ]);
-
-    res.json({
-      success: true,
-      data: {
-        period: {
-          startDate: start,
-          endDate: end
-        },
-        overall: {
-          totalUniqueVisitors: conversionFunnel.totalUniqueVisitors,
-          totalConvertedVisitors: conversionFunnel.totalConvertedVisitors,
-          overallConversionRate: conversionFunnel.overallConversionRate
-        },
-        bySource: conversionFunnel.bySource,
-        conversionRates,
-        dailyTrend
-      }
-    });
-
-  } catch (error) {
-    console.error('Get conversion report error:', error);
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Get top performing sources
-// @route   GET /api/analytics/top-sources
-// @access  Private (Admin only)
-export const getTopSources = async (req, res, next) => {
-  try {
-    if (req.user.role !== 'admin') {
-      return next(errorHandler(403, 'Admin access required'));
-    }
-
-    const { limit = 5 } = req.query;
-    const startDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const endDate = new Date();
-
-    // Get top sources by page views
-    const topPageViews = await Analytics.aggregate([
-      {
-        $match: {
-          visitedAt: { $gte: startDate, $lte: endDate }
-        }
-      },
-      {
-        $group: {
-          _id: '$source',
-          count: { $sum: 1 }
-        }
-      },
-      { $sort: { count: -1 } },
-      { $limit: parseInt(limit) }
-    ]);
-
-    // Get top sources by enquiries
-    const topEnquiries = await Request.aggregate([
-      {
-        $match: {
-          isOnlineEnquiry: true,
-          submittedAt: { $gte: startDate, $lte: endDate }
-        }
-      },
-      {
-        $group: {
-          _id: '$source',
-          count: { $sum: 1 }
-        }
-      },
-      { $sort: { count: -1 } },
-      { $limit: parseInt(limit) }
-    ]);
-
-    // Get top sources by conversion
-    const topConversions = await Analytics.aggregate([
-      {
-        $match: {
-          visitedAt: { $gte: startDate, $lte: endDate },
-          converted: true
-        }
-      },
-      {
-        $group: {
-          _id: '$source',
-          count: { $sum: 1 }
-        }
-      },
-      { $sort: { count: -1 } },
-      { $limit: parseInt(limit) }
-    ]);
-
-    // Map source names
-    const sourceMap = {
-      google: 'Google Search',
-      facebook: 'Facebook',
-      instagram: 'Instagram',
-      linkedin: 'LinkedIn',
-      tiktok: 'TikTok',
-      twitter: 'Twitter/X',
-      referral: 'Referral',
-      direct: 'Direct Visit',
-      advertisement: 'Advertisement',
-      other: 'Other'
-    };
-
-    res.json({
-      success: true,
-      data: {
-        period: {
-          startDate,
-          endDate
-        },
-        topPageViews: topPageViews.map(item => ({
-          ...item,
-          sourceDisplay: sourceMap[item._id] || item._id
-        })),
-        topEnquiries: topEnquiries.map(item => ({
-          ...item,
-          sourceDisplay: sourceMap[item._id] || item._id
-        })),
-        topConversions: topConversions.map(item => ({
-          ...item,
-          sourceDisplay: sourceMap[item._id] || item._id
-        }))
-      }
-    });
-
-  } catch (error) {
-    console.error('Get top sources error:', error);
-    next(errorHandler(500, error.message));
-  }
-};
+  });
+});

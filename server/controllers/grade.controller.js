@@ -1087,7 +1087,7 @@ export const createGradingScale = async (req, res, next) => {
         title: '📏 New Grading Scale Created',
         message: `${req.user.name || 'An admin'} created a new grading scale: ${scale.name}`,
         type: 'system',
-        actionUrl: `/grades/scales`
+        actionUrl: '/grades'
       });
     } catch (notificationError) {
       console.error('Failed to send grading scale notification:', notificationError);

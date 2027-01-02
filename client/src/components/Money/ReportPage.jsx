@@ -15,7 +15,7 @@ import { PrintButton } from './MoneyKit';
  * `children` and `renderActions` are functions given { data, panel, figure, range }:
  * `panel` and `figure` are what a Panel or a Figure needs to show loading or failure.
  */
-const ReportPage = ({ title, note, load, hasGroups = true, renderActions, children }) => {
+const ReportPage = ({ title, note, load, hasGroups = true, ranges = RANGES, start = '12months', renderActions, children }) => {
   const [dates, setDates] = useState(null);
   const [groupBy, setGroupBy] = useState('month');
   const request = useCallback(async () => (dates ? (await load({ ...dates, groupBy })).data.data : null), [load, dates, groupBy]);
@@ -34,7 +34,7 @@ const ReportPage = ({ title, note, load, hasGroups = true, renderActions, childr
         <PrintButton />
       </PageHeader>
       <div className="flex flex-wrap items-center gap-2 no-print">
-        <RangePicker onChange={setDates} start="12months" ranges={RANGES} />
+        <RangePicker onChange={setDates} start={start} ranges={ranges} />
         {hasGroups && (
           <select aria-label="Show by" value={groupBy} onChange={event => setGroupBy(event.target.value)} className={SELECT}>
             <option value="month">By month</option>

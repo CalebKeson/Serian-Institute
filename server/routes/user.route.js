@@ -9,8 +9,7 @@ import {
   deleteUser,
   getUserStats,
   getProfile,
-  updateProfile,
-  updateAvatar
+  updateProfile
 } from '../controllers/user.controller.js';
 import { auth, adminAuth } from '../middleware/auth.js';
 
@@ -25,9 +24,6 @@ router.get('/profile', getProfile);
 
 // Update current user profile
 router.put('/profile', updateProfile);
-
-// Update avatar (stores in localStorage for now)
-router.post('/profile/avatar', updateAvatar);
 
 // ============= ADMIN ROUTES =============
 router.use(adminAuth);

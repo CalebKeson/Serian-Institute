@@ -6,7 +6,16 @@ import Course from '../models/course.model.js';
 import Enrollment from '../models/enrollment.model.js';
 import { errorHandler } from '../utils/error.js';
 import { getAdmissionNumber } from '../utils/admissionNumbers.js';
-import mongoose from 'mongoose';
+import Referral from '../models/referral.model.js';
+import { between, contains, getMonth, getPage } from '../utils/money.js';
+import { dayOf } from '../utils/pastRecords.js';
+
+const HIDDEN = '-password -resetPasswordToken -resetPasswordExpire';
+const SORTS = ['name', 'role', 'createdAt'];
+
+const isTaken = (email, id) => User.exists({ email: String(email).trim().toLowerCase(), _id: { $ne: id } });
+
+const MOST_PICTURE = 60000; // letters, about 45 KB
 
 // ==================== ADMIN METHODS ====================
 
@@ -15,71 +24,27 @@ import mongoose from 'mongoose';
 // @access  Private (Admin only)
 export const getUsers = async (req, res, next) => {
   try {
-    const { 
-      page = 1, 
-      limit = 10, 
-      search = '', 
-      role = '', 
-      isActive = '',
-      sortBy = 'createdAt',
-      sortOrder = 'desc'
-    } = req.query;
-    
-    const query = {};
-    
-    if (role) query.role = role;
-    if (isActive !== '') query.isActive = isActive === 'true';
-    
-    if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
-      ];
-    }
-    
-    const sortOptions = {};
-    sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
-    
-    const users = await User.find(query)
-      .select('-password')
-      .sort(sortOptions)
-      .limit(parseInt(limit))
-      .skip((parseInt(page) - 1) * parseInt(limit));
-    
-    const total = await User.countDocuments(query);
-    
-    // Get additional info for each user
-    const usersWithStats = await Promise.all(
-      users.map(async (user) => {
-        let studentInfo = null;
-        
-        if (user.role === 'student') {
-          const student = await Student.findOne({ user: user._id });
-          if (student) {
-            studentInfo = {
-              admissionNumber: getAdmissionNumber(student),
-              studentStatus: student.status,
-            };
-          }
-        }
-        
-        return {
-          ...user.toObject(),
-          studentInfo
-        };
-      })
-    );
-    
-    res.json({
-      success: true,
-      data: usersWithStats,
-      pagination: {
-        current: parseInt(page),
-        total: Math.ceil(total / parseInt(limit)),
-        results: total,
-        limit: parseInt(limit)
-      }
+    const { page, limit, search, role, isActive, sortBy, sortOrder } = req.query;
+    const match = {
+      ...(role && { role: String(role) }),
+      ...(isActive && { isActive: isActive === 'true' }),
+      ...(search && { $or: [{ name: contains(search) }, { email: contains(search) }] })
+    };
+    const sort = { [SORTS.includes(sortBy) ? sortBy : 'createdAt']: sortOrder === 'asc' ? 1 : -1, _id: 1 };
+    const { rows, pagination } = await getPage(User, match, { page, limit, sort }, query => query.select(`${HIDDEN} -avatarUrl`).lean());
+
+    const students = await Student.find({ user: { $in: rows.map(user => user._id) } });
+    const profiles = new Map(students.map(student => [String(student.user), student]));
+    const data = rows.map(user => {
+      const student = profiles.get(String(user._id));
+      return {
+        ...user,
+        studentInfo: user.role === 'student' && student
+          ? { _id: student._id, admissionNumber: getAdmissionNumber(student), studentStatus: student.status }
+          : null
+      };
     });
+    res.json({ success: true, data, pagination });
   } catch (error) {
     next(errorHandler(500, error.message));
   }
@@ -90,7 +55,7 @@ export const getUsers = async (req, res, next) => {
 // @access  Private (Admin only)
 export const getUser = async (req, res, next) => {
   try {
-    const user = await User.findById(req.params.id).select('-password');
+    const user = await User.findById(req.params.id).select(HIDDEN);
     
     if (!user) {
       return next(errorHandler(404, 'User not found'));
@@ -100,7 +65,7 @@ export const getUser = async (req, res, next) => {
     if (user.role === 'student') {
       const student = await Student.findOne({ user: user._id });
       if (student) {
-        studentInfo = student;
+        studentInfo = { _id: student._id, phone: student.phone, admissionNumber: getAdmissionNumber(student) };
       }
     }
     
@@ -146,8 +111,7 @@ export const createUser = async (req, res, next) => {
       return next(errorHandler(400, 'Please choose a valid role'));
     }
     
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
+    if (await isTaken(email)) {
       return next(errorHandler(400, 'User with this email already exists'));
     }
     
@@ -189,11 +153,13 @@ export const updateUser = async (req, res, next) => {
       return next(errorHandler(404, 'User not found'));
     }
     
-    if (email && email !== user.email) {
-      const existingUser = await User.findOne({ email });
-      if (existingUser) {
-        return next(errorHandler(400, 'Email already in use'));
-      }
+    if (email && await isTaken(email, user._id)) {
+      return next(errorHandler(400, 'Email already in use'));
+    }
+
+    // Otherwise the last admin could lock everyone out
+    if (String(user._id) === String(req.user._id) && ((role && role !== user.role) || isActive === false)) {
+      return next(errorHandler(400, 'You cannot change your own role or switch off your own account'));
     }
     
     // Students and instructors need a profile as well as a login
@@ -249,9 +215,14 @@ export const deleteUser = async (req, res, next) => {
     if (user.role === 'student') {
       const student = await Student.findOne({ user: user._id });
       if (student) {
-        const enrollments = await mongoose.model('Enrollment').countDocuments({ student: student._id });
+        const enrollments = await Enrollment.countDocuments({ student: student._id });
         if (enrollments > 0) {
           return next(errorHandler(400, `Cannot delete user with ${enrollments} enrollment(s). Remove from all courses first.`));
+        }
+        const referrer = student.referredBy && await Referral.findById(student.referredBy);
+        if (referrer) {
+          referrer.studentsReferred.pull(student._id);
+          await referrer.save();
         }
         await Student.findByIdAndDelete(student._id);
       }
@@ -281,52 +252,18 @@ export const deleteUser = async (req, res, next) => {
 // @access  Private (Admin only)
 export const getUserStats = async (req, res, next) => {
   try {
-    const totalUsers = await User.countDocuments();
-    const activeUsers = await User.countDocuments({ isActive: true });
-    const inactiveUsers = await User.countDocuments({ isActive: false });
-    
-    const byRole = await User.aggregate([
-      { $group: { _id: '$role', count: { $sum: 1 } } }
+    const today = dayOf(new Date());
+    const [roles, activeUsers, newThisMonth] = await Promise.all([
+      User.aggregate([{ $group: { _id: '$role', count: { $sum: 1 } } }]),
+      User.countDocuments({ isActive: true }),
+      User.countDocuments({ createdAt: between(`${getMonth(new Date())}-01`, today) })
     ]);
-    
-    const byRoleObject = {};
-    byRole.forEach(item => {
-      byRoleObject[item._id] = item.count;
-    });
-    
-    const adminCount = await User.countDocuments({ role: 'admin' });
-    const instructorCount = await User.countDocuments({ role: 'instructor' });
-    const studentCount = await User.countDocuments({ role: 'student' });
-    const parentCount = await User.countDocuments({ role: 'parent' });
-    const receptionistCount = await User.countDocuments({ role: 'receptionist' });
-    
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const newToday = await User.countDocuments({
-      createdAt: { $gte: today }
-    });
-    
-    const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-    const newThisMonth = await User.countDocuments({
-      createdAt: { $gte: startOfMonth }
-    });
-    
+    const totalUsers = roles.reduce((sum, { count }) => sum + count, 0);
     res.json({
       success: true,
       data: {
-        totalUsers,
-        activeUsers,
-        inactiveUsers,
-        newToday,
-        newThisMonth,
-        byRole: {
-          admin: adminCount,
-          instructor: instructorCount,
-          student: studentCount,
-          parent: parentCount,
-          receptionist: receptionistCount
-        },
-        byRoleDetails: byRoleObject
+        totalUsers, activeUsers, inactiveUsers: totalUsers - activeUsers, newThisMonth,
+        byRole: Object.fromEntries(roles.map(({ _id, count }) => [_id, count]))
       }
     });
   } catch (error) {
@@ -342,7 +279,7 @@ export const getUserStats = async (req, res, next) => {
 export const getProfile = async (req, res, next) => {
   try {
     const userId = req.user._id;
-    const user = await User.findById(userId).select('-password');
+    const user = await User.findById(userId).select(HIDDEN);
     
     if (!user) {
       return next(errorHandler(404, 'User not found'));
@@ -433,7 +370,7 @@ export const getProfile = async (req, res, next) => {
 export const updateProfile = async (req, res, next) => {
   try {
     const userId = req.user._id;
-    const { name, email, phone, address, dateOfBirth, gender, bio } = req.body;
+    const { name, email, phone, address, dateOfBirth, gender, bio, avatarUrl } = req.body;
 
     const user = await User.findById(userId);
     if (!user) {
@@ -441,11 +378,12 @@ export const updateProfile = async (req, res, next) => {
     }
 
     // Check if email is being changed and if it already exists
-    if (email && email !== user.email) {
-      const existingUser = await User.findOne({ email });
-      if (existingUser) {
-        return next(errorHandler(400, 'Email already in use'));
-      }
+    if (email && await isTaken(email, user._id)) {
+      return next(errorHandler(400, 'Email already in use'));
+    }
+    // The page makes the picture small before sending it
+    if (avatarUrl && (avatarUrl.length > MOST_PICTURE || !/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(avatarUrl))) {
+      return next(errorHandler(400, 'This picture cannot be used. Try another one.'));
     }
 
     // Update user fields
@@ -456,6 +394,7 @@ export const updateProfile = async (req, res, next) => {
     if (dateOfBirth) user.dateOfBirth = new Date(dateOfBirth);
     if (gender) user.gender = gender;
     if (bio !== undefined) user.bio = bio;
+    if (avatarUrl !== undefined) user.avatarUrl = avatarUrl;
 
     await user.save();
 
@@ -478,41 +417,6 @@ export const updateProfile = async (req, res, next) => {
       const messages = Object.values(error.errors).map(err => err.message);
       return next(errorHandler(400, messages.join(', ')));
     }
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Update avatar (stores in localStorage for now)
-// @route   POST /api/users/profile/avatar
-// @access  Private
-export const updateAvatar = async (req, res, next) => {
-  try {
-    const userId = req.user._id;
-    const { avatarData } = req.body; // Base64 image data from frontend
-
-    if (!avatarData) {
-      return next(errorHandler(400, 'Avatar data is required'));
-    }
-
-    // For now, we'll just validate the data and return success
-    // The frontend stores the avatar in localStorage
-    // Later, we'll save to cloud storage (Cloudinary, S3, etc.)
-    
-    // Optionally, you could save the avatar URL to the user record
-    // For now, we'll just acknowledge receipt
-    // const user = await User.findById(userId);
-    // if (user) {
-    //   user.avatarUrl = avatarData; // Or a URL
-    //   await user.save();
-    // }
-
-    res.json({
-      success: true,
-      message: 'Avatar updated successfully (stored locally)',
-      data: { avatarData }
-    });
-  } catch (error) {
-    console.error('Update avatar error:', error);
     next(errorHandler(500, error.message));
   }
 };

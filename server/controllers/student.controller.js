@@ -467,10 +467,12 @@ export const deleteStudent = async (req, res, next) => {
     const studentEmail = student.user?.email || 'no login';
 
     if (student.referredBy) {
-      await Referral.updateOne(
-        { _id: student.referredBy },
-        { $pull: { studentsReferred: student._id } }
-      );
+      // Found and saved, rather than changed in place, so that what they earned is worked out again
+      const referrer = await Referral.findById(student.referredBy);
+      if (referrer) {
+        referrer.studentsReferred.pull(student._id);
+        await referrer.save();
+      }
     }
 
     await User.findByIdAndDelete(userId);

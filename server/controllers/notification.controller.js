@@ -2,49 +2,23 @@
 import Notification from '../models/notification.model.js';
 import User from '../models/user.model.js';
 import { errorHandler } from '../utils/error.js';
+import { getPage } from '../utils/money.js';
 
 // @desc    Get user notifications
 // @route   GET /api/notifications
 // @access  Private
 export const getNotifications = async (req, res, next) => {
   try {
-    const { 
-      limit = 20, 
-      page = 1, 
-      type, 
-      status,
-      sort = '-createdAt' 
-    } = req.query;
-    
-    const query = { recipient: req.user._id };
-    
-    // Apply filters if provided
-    if (type) query.type = type;
-    if (status) query.status = status;
-    
-    // Calculate pagination
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    
-    // Get notifications
-    const notifications = await Notification.find(query)
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit))
-      .lean();
-    
-    // Get total count for pagination info
-    const total = await Notification.countDocuments(query);
-    
-    res.json({
-      success: true,
-      data: notifications,
-      pagination: {
-        total,
-        page: parseInt(page),
-        limit: parseInt(limit),
-        pages: Math.ceil(total / parseInt(limit))
-      }
-    });
+    const { page, limit = 20, type, status } = req.query;
+    const match = {
+      recipient: req.user._id,
+      ...(type && { type: String(type) }),
+      ...(status && { status: String(status) })
+    };
+    const { rows, pagination } = await getPage(
+      Notification, match, { page, limit, sort: { createdAt: -1, _id: -1 } }, query => query.lean()
+    );
+    res.json({ success: true, data: rows, pagination });
   } catch (error) {
     next(errorHandler(500, error.message));
   }

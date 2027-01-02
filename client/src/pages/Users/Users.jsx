@@ -1,424 +1,147 @@
-// src/pages/Users/Users.jsx - COMPLETE FIXED VERSION
+// src/pages/Users/Users.jsx
+// Everyone who has a login, and what each may do.
 
-import React, { useState, useEffect } from 'react';
-import Layout from '../../components/Layout/Layout';
-import { useUserStore } from '../../stores/userStore';
-import { useAuthStore } from '../../stores/authStore';
-import UserStats from '../../components/Users/UserStats';
-import UserTable from '../../components/Users/UserTable';
-import AddUserModal from '../../components/Users/AddUserModal';
-import EditUserModal from '../../components/Users/EditUserModal';
-import ViewUserModal from '../../components/Users/ViewUserModal';
-import DeleteUserModal from '../../components/Users/DeleteUserModal';
-import { Search, Filter, Plus, RefreshCw, X, Users as UsersIcon, ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useState } from 'react';
 import toast from 'react-hot-toast';
+import { Edit, Eye, Plus, Trash2, UserCheck, UserPlus, UserX, Users as UsersIcon } from 'lucide-react';
+import { Badge, ConfirmDelete, Empty, Figures, ServerPager, Tabs } from '../../components/Common/PageKit';
+import Figure from '../../components/Dashboard/Figure';
+import { LoadFailed, PageHeader, Person, RowsOutline, SearchBox, SortHeading } from '../../components/Fees/FeesKit';
+import { Filter } from '../../components/Money/MoneyKit';
+import UserDetails from '../../components/Users/UserDetails';
+import UserForm from '../../components/Users/UserForm';
+import { getErrorMessage } from '../../services/courseListAPI';
+import { userAPI } from '../../services/userAPI';
+import { useAuthStore } from '../../stores/authStore';
+import { CARD, ICON_BUTTON, PAGE, PRIMARY, TABLE, TD, TH } from '../../utils/feesStyles';
+import { formatDay } from '../../utils/formatDay';
+import { getActive } from '../../utils/money';
+import { useSection } from '../../utils/useSection';
+import { useServerList } from '../../utils/useServerList';
+import { getRoleBadge, ROLES } from '../../utils/users';
+
+const ACTIVE = [['true', 'Active'], ['false', 'Inactive']];
+const PROFILE_NOTES = { student: 'Their student record goes too.', instructor: 'Their instructor profile and salary records go too.' };
+const loadStats = async () => (await userAPI.getStats()).data.data;
+
+const Row = ({ user, isMe, onOpen }) => (
+  <tr className="hover:bg-gray-50">
+    <td className={`${TD} pl-5 min-w-56`}>
+      <button type="button" onClick={() => onOpen('details', user)} className="max-w-full text-left hover:underline">
+        <Person name={user.name} note={user.email || 'No email'} badge={isMe && <span className="font-normal text-gray-500"> (you)</span>} />
+      </button>
+    </td>
+    <td className={TD}>
+      <Badge {...getRoleBadge(user.role)} />
+      {user.studentInfo && <span className="mt-1 block text-xs text-gray-500">{user.studentInfo.admissionNumber}</span>}
+    </td>
+    <td className={TD}><Badge {...getActive(user.isActive)} /></td>
+    <td className={`${TD} whitespace-nowrap`}>{formatDay(user.createdAt)}</td>
+    <td className={`${TD} text-right whitespace-nowrap`}>
+      <button type="button" onClick={() => onOpen('details', user)} aria-label={`Open ${user.name}`} title="Open" className={ICON_BUTTON}><Eye className="w-4 h-4" /></button>
+      <button type="button" onClick={() => onOpen('edit', user)} aria-label={`Change ${user.name}`} title="Change" className={ICON_BUTTON}><Edit className="w-4 h-4" /></button>
+      <button
+        type="button" onClick={() => onOpen('delete', user)} disabled={isMe} aria-label={`Delete ${user.name}`}
+        title={isMe ? 'You cannot delete your own account' : 'Delete'} className={ICON_BUTTON}
+      >
+        <Trash2 className="w-4 h-4" />
+      </button>
+    </td>
+  </tr>
+);
 
 const Users = () => {
-  const { user: currentUser } = useAuthStore();
-  const {
-    users,
-    userStats,
-    loading,
-    pagination,
-    filters,
-    fetchUsers,
-    fetchUserStats,
-    createUser,
-    updateUser,
-    deleteUser,
-    setFilters,
-    resetFilters,
-    setPage
-  } = useUserStore();
+  const myId = useAuthStore(state => state.user?._id);
+  const [typed, setTyped] = useState('');
+  const [role, setRole] = useState('');
+  const [isActive, setIsActive] = useState('');
+  const [sort, setSort] = useState({ key: 'createdAt', isDown: true });
+  const [open, setOpen] = useState(null); // { kind, user }
+  const [isBusy, setIsBusy] = useState(false);
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [viewUserId, setViewUserId] = useState(null);
-  const [editUser, setEditUser] = useState(null);
-  const [deleteUserData, setDeleteUserData] = useState(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const stats = useSection(loadStats);
+  const { rows, pagination, isReady, failed, loading, reload, search, onPage } =
+    useServerList(userAPI.getUsers, typed, { role, isActive, sortBy: sort.key, sortOrder: sort.isDown ? 'desc' : 'asc' });
+  const totals = stats.data;
+  const figure = { isReady: Boolean(totals), failed: stats.failed };
+  const countOf = (key) => (totals ? ` (${totals.byRole[key] || 0})` : '');
 
-  // Load data on mount
-  useEffect(() => {
-    loadData();
-  }, []);
+  const close = () => setOpen(null);
+  const finish = () => { close(); reload(); stats.reload(); };
+  const show = (kind, user) => setOpen({ kind, user });
 
-  const loadData = async () => {
+  const remove = async () => {
+    setIsBusy(true);
     try {
-      await Promise.all([
-        fetchUsers(1, filters),
-        fetchUserStats()
-      ]);
+      await userAPI.remove(open.user._id);
+      toast.success('User deleted');
+      finish();
     } catch (error) {
-      console.error('Error loading users:', error);
-      toast.error('Failed to load users');
+      toast.error(getErrorMessage(error));
     }
+    setIsBusy(false);
   };
-
-  const handleSearch = () => {
-    const newFilters = { ...filters, search: searchTerm };
-    setFilters(newFilters);
-    fetchUsers(1, newFilters);
-  };
-
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter') {
-      handleSearch();
-    }
-  };
-
-  const handleFilterChange = (key, value) => {
-    const newFilters = { ...filters, [key]: value };
-    setFilters(newFilters);
-    fetchUsers(1, newFilters);
-  };
-
-  const handleClearFilters = () => {
-    setSearchTerm('');
-    resetFilters();
-  };
-
-  const handlePageChange = (newPage) => {
-    if (newPage < 1 || newPage > pagination.total) return;
-    setPage(newPage);
-  };
-
-  const handleCreateUser = async (userData) => {
-    setIsSubmitting(true);
-    try {
-      const result = await createUser(userData);
-      if (result.success) {
-        await loadData();
-        toast.success('User created successfully');
-        return result;
-      }
-      return result;
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleUpdateUser = async (id, userData) => {
-    setIsSubmitting(true);
-    try {
-      const result = await updateUser(id, userData);
-      if (result.success) {
-        await loadData();
-        toast.success('User updated successfully');
-        return result;
-      }
-      return result;
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleDeleteUser = async (id) => {
-    setIsSubmitting(true);
-    try {
-      const result = await deleteUser(id);
-      if (result.success) {
-        setDeleteUserData(null);
-        await loadData();
-        toast.success('User deleted successfully');
-        return result;
-      }
-      return result;
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const activeFilterCount = Object.values(filters).filter(v => v && v !== '').length;
-
-  const roleOptions = [
-    { value: '', label: 'All Roles' },
-    { value: 'admin', label: 'Admin' },
-    { value: 'instructor', label: 'Instructor' },
-    { value: 'student', label: 'Student' },
-    { value: 'parent', label: 'Parent' },
-    { value: 'receptionist', label: 'Receptionist' }
-  ];
-
-  const statusOptions = [
-    { value: '', label: 'All Status' },
-    { value: 'true', label: 'Active' },
-    { value: 'false', label: 'Inactive' }
-  ];
-
-  // Generate page numbers for pagination
-  const getPageNumbers = () => {
-    const total = pagination.total || 1;
-    const current = pagination.current || 1;
-    const pages = [];
-    
-    if (total <= 7) {
-      for (let i = 1; i <= total; i++) {
-        pages.push(i);
-      }
-    } else {
-      pages.push(1);
-      if (current > 3) pages.push('...');
-      for (let i = Math.max(2, current - 1); i <= Math.min(total - 1, current + 1); i++) {
-        pages.push(i);
-      }
-      if (current < total - 2) pages.push('...');
-      pages.push(total);
-    }
-    return pages;
-  };
-
-  // Debug logging
-  console.log('📊 Users Page State:', {
-    usersCount: users.length,
-    pagination,
-    filters,
-    loading
-  });
-
-  // Show loading state
-  if (loading && !users.length) {
-    return (
-      <>
-        <div className="flex items-center justify-center min-h-96">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-600"></div>
-        </div>
-      </>
-    );
-  }
 
   return (
-    <>
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-                <UsersIcon className="w-8 h-8 mr-3 text-purple-600" />
-                User Management
-              </h1>
-              <p className="mt-2 text-gray-600">
-                Manage all system users and their roles
-              </p>
-            </div>
+    <div className={PAGE}>
+      <PageHeader title="Users" note="Everyone with a login, and what each may do">
+        <button type="button" onClick={() => show('add')} className={PRIMARY}><Plus className="w-4 h-4 mr-2" />Add user</button>
+      </PageHeader>
 
-            <div className="mt-4 sm:mt-0 flex space-x-3">
-              <button
-                onClick={loadData}
-                disabled={loading}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 transition-colors"
-              >
-                <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
+      <Figures count={4}>
+        <Figure isMain icon={UsersIcon} label="All users" value={totals?.totalUsers.toLocaleString()} note="Of every role" {...figure} />
+        <Figure icon={UserCheck} color="bg-emerald-50 text-emerald-700" label="Active" value={totals?.activeUsers.toLocaleString()} note="Not switched off" {...figure} />
+        <Figure icon={UserX} color="bg-orange-50 text-orange-700" label="Switched off" value={totals?.inactiveUsers.toLocaleString()} note="Cannot sign in" {...figure} />
+        <Figure icon={UserPlus} color="bg-violet-50 text-violet-700" label="New" value={totals?.newThisMonth.toLocaleString()} note="Added this month" {...figure} />
+      </Figures>
 
-              <button
-                onClick={() => setShowAddModal(true)}
-                className="inline-flex items-center px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-indigo-700 hover:from-purple-700 hover:to-indigo-800 transition-all shadow-sm hover:shadow-md"
-              >
-                <Plus className="w-4 h-4 mr-2" />
-                Add User
-              </button>
-            </div>
+      <Tabs
+        label="Roles" active={role} onChange={setRole}
+        tabs={[['', 'Everyone'], ...ROLES.map(([key, label]) => [key, `${label}s${countOf(key)}`])]}
+      />
+
+      {failed ? <LoadFailed onRetry={reload}>The users could not be loaded.</LoadFailed> : (
+        <section className={`${CARD} overflow-hidden`} aria-label="Users" aria-busy={loading}>
+          <div className="p-5 grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2">
+            <SearchBox value={typed} onChange={setTyped} placeholder="Search name or email" className="w-full sm:w-80" />
+            <Filter label="Active or not" value={isActive} onChange={setIsActive} options={ACTIVE} />
           </div>
-        </div>
-
-        {/* Stats */}
-        <UserStats stats={userStats} loading={loading} />
-
-        {/* Search and Filters */}
-        <div className="mt-6 bg-white rounded-xl shadow-sm border border-gray-200 p-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-3 sm:space-y-0">
-            <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Search users by name or email..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                onKeyPress={handleKeyPress}
-                className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
-              />
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={handleSearch}
-                className="px-4 py-2 bg-purple-600 text-white text-sm font-medium rounded-lg hover:bg-purple-700 transition-colors"
-              >
-                Search
-              </button>
-
-              <button
-                onClick={() => setShowFilters(!showFilters)}
-                className={`inline-flex items-center px-4 py-2 border rounded-lg text-sm font-medium transition-colors ${
-                  activeFilterCount > 0
-                    ? 'bg-purple-100 border-purple-300 text-purple-700'
-                    : 'border-gray-300 text-gray-700 bg-white hover:bg-gray-50'
-                }`}
-              >
-                <Filter className="w-4 h-4 mr-2" />
-                Filters
-                {activeFilterCount > 0 && (
-                  <span className="ml-2 bg-purple-600 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {showFilters && (
-            <div className="mt-4 pt-4 border-t border-gray-200">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Role
-                  </label>
-                  <select
-                    value={filters.role || ''}
-                    onChange={(e) => handleFilterChange('role', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
-                  >
-                    {roleOptions.map(option => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Status
-                  </label>
-                  <select
-                    value={filters.isActive || ''}
-                    onChange={(e) => handleFilterChange('isActive', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
-                  >
-                    {statusOptions.map(option => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-end">
-                  <button
-                    onClick={handleClearFilters}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-                  >
-                    Clear Filters
-                  </button>
-                </div>
+          {!isReady ? <RowsOutline /> : rows.length ? (
+            <div className={loading ? 'opacity-60' : ''}>
+              <div className="relative overflow-x-auto">
+                <table className={TABLE}>
+                  <thead className="border-y border-gray-100 bg-gray-50">
+                    <tr>
+                      <SortHeading label="Name" field="name" sort={sort} onSort={setSort} className="pl-5" />
+                      <th scope="col" className={TH}>Role</th>
+                      <th scope="col" className={TH}>Status</th>
+                      <SortHeading label="Added" field="createdAt" sort={sort} onSort={setSort} />
+                      <th scope="col" className={TH}><span className="sr-only">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 text-gray-700">
+                    {rows.map(user => <Row key={user._id} user={user} isMe={user._id === myId} onOpen={show} />)}
+                  </tbody>
+                </table>
               </div>
+              <ServerPager pagination={pagination} onPage={onPage} noun="users" />
             </div>
+          ) : (
+            <Empty icon={UsersIcon} title="No users match">{search ? 'Try another name or email.' : 'Try another role or status.'}</Empty>
           )}
-        </div>
-
-        {/* Users Table with container for scrolling */}
-        <div className="users-table-container mt-6 bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          <UserTable
-            users={users}
-            loading={loading}
-            onView={(user) => setViewUserId(user._id)}
-            onEdit={setEditUser}
-            onDelete={setDeleteUserData}
-            currentUser={currentUser}
-          />
-        </div>
-
-        {/* Pagination - Fixed */}
-        {pagination.total > 1 && (
-          <div className="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="text-sm text-gray-700">
-              Showing <span className="font-medium">{(pagination.current - 1) * pagination.limit + 1}</span> to{' '}
-              <span className="font-medium">
-                {Math.min(pagination.current * pagination.limit, pagination.results)}
-              </span>{' '}
-              of <span className="font-medium">{pagination.results}</span> users
-            </div>
-            
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={() => handlePageChange(pagination.current - 1)}
-                disabled={pagination.current === 1}
-                className="px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-1"
-              >
-                <ChevronLeft className="w-4 h-4" />
-                Previous
-              </button>
-              
-              <div className="flex space-x-1">
-                {getPageNumbers().map((page, index) => (
-                  <button
-                    key={index}
-                    onClick={() => typeof page === 'number' && handlePageChange(page)}
-                    disabled={typeof page !== 'number'}
-                    className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                      page === pagination.current
-                        ? 'bg-purple-600 text-white'
-                        : typeof page === 'number'
-                          ? 'border border-gray-300 text-gray-700 hover:bg-gray-50'
-                          : 'text-gray-400 cursor-default'
-                    }`}
-                  >
-                    {page}
-                  </button>
-                ))}
-              </div>
-              
-              <button
-                onClick={() => handlePageChange(pagination.current + 1)}
-                disabled={pagination.current === pagination.total}
-                className="px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-1"
-              >
-                Next
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Modals */}
-      {showAddModal && (
-        <AddUserModal
-          onClose={() => setShowAddModal(false)}
-          onSuccess={handleCreateUser}
-          loading={isSubmitting}
-        />
+        </section>
       )}
 
-      {viewUserId && (
-        <ViewUserModal
-          userId={viewUserId}
-          onClose={() => setViewUserId(null)}
-          onEdit={(user) => {
-            setViewUserId(null);
-            setEditUser(user);
-          }}
-        />
+      {open?.kind === 'add' && <UserForm onClose={close} onSaved={finish} />}
+      {open?.kind === 'edit' && <UserForm user={open.user} isMe={open.user._id === myId} onClose={close} onSaved={finish} />}
+      {open?.kind === 'details' && <UserDetails user={open.user} onClose={close} onEdit={() => show('edit', open.user)} />}
+      {open?.kind === 'delete' && (
+        <ConfirmDelete title="Delete user" isBusy={isBusy} onCancel={close} onConfirm={remove}>
+          <p>Delete the login of <strong>{open.user.name}</strong>? {PROFILE_NOTES[open.user.role]} This cannot be undone.</p>
+          <p>To only stop them from signing in, switch the account off instead.</p>
+        </ConfirmDelete>
       )}
-
-      {editUser && (
-        <EditUserModal
-          user={editUser}
-          onClose={() => setEditUser(null)}
-          onSuccess={handleUpdateUser}
-          loading={isSubmitting}
-        />
-      )}
-
-      {deleteUserData && (
-        <DeleteUserModal
-          user={deleteUserData}
-          onClose={() => setDeleteUserData(null)}
-          onConfirm={handleDeleteUser}
-          loading={isSubmitting}
-        />
-      )}
-    </>
+    </div>
   );
 };
 

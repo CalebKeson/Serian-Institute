@@ -1,65 +1,15 @@
-// routes/analytics.route.js - COMPLETE NEW FILE
+// routes/analytics.route.js
 
 import express from 'express';
-import {
-  trackPageView,
-  trackConversion,
-  getAnalyticsSummary,
-  getSourceBreakdown,
-  getConversionReport,
-  getTopSources
-} from '../controllers/analytics.controller.js';
-import { auth } from '../middleware/auth.js';
+import { trackPageView, trackConversion, getReport } from '../controllers/analytics.controller.js';
+import { auth, adminAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// ============ PUBLIC ROUTES (No Authentication) ============
-// These are called from the frontend to track visits
+// Sent from the website without signing in
 router.post('/track', trackPageView);
 router.post('/convert', trackConversion);
 
-// ============ ADMIN ROUTES (Authentication Required) ============
-// All routes below require authentication and admin role
-router.use(auth);
-
-router.get('/summary', (req, res, next) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({
-      success: false,
-      message: 'Admin access required'
-    });
-  }
-  next();
-}, getAnalyticsSummary);
-
-router.get('/sources', (req, res, next) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({
-      success: false,
-      message: 'Admin access required'
-    });
-  }
-  next();
-}, getSourceBreakdown);
-
-router.get('/conversions', (req, res, next) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({
-      success: false,
-      message: 'Admin access required'
-    });
-  }
-  next();
-}, getConversionReport);
-
-router.get('/top-sources', (req, res, next) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({
-      success: false,
-      message: 'Admin access required'
-    });
-  }
-  next();
-}, getTopSources);
+router.get('/report', auth, adminAuth, getReport);
 
 export default router;

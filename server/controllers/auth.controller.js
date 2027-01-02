@@ -32,7 +32,7 @@ export const login = async (req, res, next) => {
     // Without this, a blank email would match a student who has none
     if (!email || !password) return next(errorHandler(400, 'Enter your email and password'));
 
-    const user = await User.findOne({ email }).select('+password');
+    const user = await User.findOne({ email: String(email).trim().toLowerCase() }).select('+password');
     
     if (!user) {
       return next(errorHandler(401, 'Invalid email or password'));
@@ -41,6 +41,10 @@ export const login = async (req, res, next) => {
     const isPasswordValid = await user.comparePassword(password);
     if (!isPasswordValid) {
       return next(errorHandler(401, 'Invalid email or password'));
+    }
+
+    if (!user.isActive) {
+      return next(errorHandler(403, 'This account has been switched off. Ask the college office for help.'));
     }
 
     res.json({
@@ -64,7 +68,7 @@ export const forgotPassword = async (req, res, next) => {
     const { email } = req.body;
     if (!email) return next(errorHandler(400, 'Enter your email'));
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: String(email).trim().toLowerCase() });
     if (!user) {
       return res.json({
         success: true,
@@ -240,7 +244,7 @@ export const changePassword = async (req, res, next) => {
 
     const isPasswordValid = await user.comparePassword(currentPassword);
     if (!isPasswordValid) {
-      return next(errorHandler(401, 'Current password is incorrect'));
+      return next(errorHandler(400, 'The current password is not right'));
     }
 
     // Update password
@@ -251,8 +255,7 @@ export const changePassword = async (req, res, next) => {
     const newToken = generateToken(user._id);
 
     // Get user without password
-    const userData = user.toObject();
-    delete userData.password;
+    const { _id, name, email, role } = user;
 
     // Send back new token AND user data
     res.json({
@@ -260,7 +263,7 @@ export const changePassword = async (req, res, next) => {
       message: 'Password changed successfully',
       data: {
         token: newToken,
-        user: userData
+        user: { _id, name, email, role }
       }
     });
   } catch (error) {

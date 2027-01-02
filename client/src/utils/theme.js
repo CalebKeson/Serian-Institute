@@ -44,7 +44,9 @@ const DARK_PAGES = [
   /^\/dashboard$/, /^\/fees(\/|$)/, /^\/my-fees$/, /^\/instructor\/.+\/fees$/, /^\/settings$/,
   /^\/students(\/|$)/, /^\/courses(\/|$)/, /^\/course-list(\/|$)/, /^\/instructors(\/|$)/,
   /^\/attendance$/, /^\/grades$/, /^\/events(\/|$)/,
-  /^\/income(\/|$)/, /^\/expenses(\/|$)/, /^\/directors(\/|$)/, /^\/financial(-dashboard$|\/)/
+  /^\/income(\/|$)/, /^\/expenses(\/|$)/, /^\/directors(\/|$)/, /^\/financial(-dashboard$|\/)/,
+  /^\/enquiries$/, /^\/enquiry-analytics$/, /^\/requests(\/|$)/, /^\/referrers$/, /^\/referral-report$/,
+  /^\/users$/, /^\/profile$/, /^\/notifications$/
 ];
 
 export const hasDarkMode = (pathname) => DARK_PAGES.some(page => page.test(pathname.replace(/(.)\/$/, '$1')));

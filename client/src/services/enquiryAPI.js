@@ -1,100 +1,20 @@
-// services/enquiryAPI.js - COMPLETE NEW FILE
+// src/services/enquiryAPI.js
+// Sent from the website by people who are not signed in. requestAPI has the rest.
 
-import api from './api';
-
-// Public endpoint (no authentication required)
-const PUBLIC_API_URL = import.meta.env.VITE_REACT_APP_BACKEND_BASE_URL + '/api';
+const API_URL = `${import.meta.env.VITE_REACT_APP_BACKEND_BASE_URL}/api`;
 
 export const enquiryAPI = {
-  // ============ PUBLIC ENDPOINTS ============
-  
-  // Submit online enquiry (public - no auth)
-  submitEnquiry: async (enquiryData) => {
+  submitEnquiry: async (enquiry) => {
     try {
-      const response = await fetch(`${PUBLIC_API_URL}/requests/enquiry`, {
+      const response = await fetch(`${API_URL}/requests/enquiry`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(enquiryData),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(enquiry)
       });
-      
-      const data = await response.json();
-      return data;
+      return await response.json();
     } catch (error) {
       console.error('Submit enquiry error:', error);
-      return {
-        success: false,
-        message: error.message || 'Failed to submit enquiry'
-      };
+      return { success: false, message: error.message || 'Failed to submit enquiry' };
     }
-  },
-  
-  // ============ ADMIN ENDPOINTS (requires authentication) ============
-  
-  // Get all online enquiries
-  getEnquiries: async (params = {}) => {
-    const { status, source, startDate, endDate, search } = params;
-    return api.get('/requests', {
-      params: {
-        type: 'online',
-        status,
-        source,
-        startDate,
-        endDate,
-        search
-      }
-    });
-  },
-  
-  // Get single enquiry
-  getEnquiry: async (id) => {
-    return api.get(`/requests/${id}`);
-  },
-  
-  // Update enquiry
-  updateEnquiry: async (id, data) => {
-    return api.put(`/requests/${id}`, data);
-  },
-  
-  // Convert enquiry to visit
-  convertToVisit: async (id) => {
-    return api.post(`/requests/${id}/convert-to-visit`);
-  },
-  
-  // Delete enquiry
-  deleteEnquiry: async (id) => {
-    return api.delete(`/requests/${id}`);
-  },
-  
-  // Add note to enquiry
-  addNote: async (id, note) => {
-    return api.post(`/requests/${id}/notes`, note);
-  },
-  
-  // Get enquiry statistics
-  getEnquiryStats: async (params = {}) => {
-    const { startDate, endDate } = params;
-    return api.get('/requests/stats', {
-      params: { startDate, endDate }
-    });
-  },
-  
-  // Get source breakdown for enquiries
-  getSourceBreakdown: async (params = {}) => {
-    const { startDate, endDate } = params;
-    return api.get('/analytics/sources', {
-      params: { startDate, endDate }
-    });
-  },
-  
-  // Get conversion report
-  getConversionReport: async (params = {}) => {
-    const { startDate, endDate } = params;
-    return api.get('/analytics/conversions', {
-      params: { startDate, endDate }
-    });
   }
 };
-
-export default enquiryAPI;
