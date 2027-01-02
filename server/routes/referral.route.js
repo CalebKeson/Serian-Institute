@@ -1,39 +1,26 @@
-// backend/routes/referrals.js - COMPLETE VERSION
+// routes/referral.route.js
 
 import express from 'express';
-import { 
+import {
   getReferrers,
   getReferrer,
   createReferrer,
   updateReferrer,
   deleteReferrer,
-  getReferralLeaderboard,
   recordBonusPayment,
-  getReferralStats,
-  getReferrerByCode,
-  generateReferralCode
+  removeBonusPayment,
+  getReferralStats
 } from '../controllers/referral.controller.js';
 import { auth, adminAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// All routes require authentication
-router.use(auth);
+router.use(auth, adminAuth);
 
-// Public routes (require auth but not admin)
-router.get('/leaderboard', getReferralLeaderboard);
-router.get('/stats', adminAuth, getReferralStats);
-router.get('/code/:code', getReferrerByCode);
-
-// CRUD operations (admin only)
-router.get('/', adminAuth, getReferrers);
-router.get('/:id', adminAuth, getReferrer);
-router.post('/', adminAuth, createReferrer);
-router.put('/:id', adminAuth, updateReferrer);
-router.delete('/:id', adminAuth, deleteReferrer);
-
-// Bonus and code generation (admin only)
-router.post('/:id/bonus', adminAuth, recordBonusPayment);
-router.post('/:id/generate-code', adminAuth, generateReferralCode);
+router.get('/stats', getReferralStats);
+router.route('/').get(getReferrers).post(createReferrer);
+router.route('/:id').get(getReferrer).put(updateReferrer).delete(deleteReferrer);
+router.post('/:id/bonus', recordBonusPayment);
+router.delete('/:id/bonus/:paymentId', removeBonusPayment);
 
 export default router;

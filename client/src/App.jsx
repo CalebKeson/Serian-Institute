@@ -111,7 +111,7 @@ import ReferrerManagement from "./pages/Referrals/ReferrerManagement";
 
 // Request Pages
 import Requests from "./pages/Requests/Requests";
-import RequestDetails from "./components/Requests/RequestDetails";
+import RequestDetails from "./pages/Requests/RequestDetails";
 
 // User Management
 import Users from "./pages/Users/Users";
@@ -871,6 +871,9 @@ const router = createBrowserRouter(
           }
         />
 
+        {/* Older notifications still link here */}
+        <Route path="/referrals/*" element={<Navigate to="/referrers" replace />} />
+
         {/* ============= ENQUIRY ROUTES ============= */}
 
         <Route
@@ -901,7 +904,9 @@ const router = createBrowserRouter(
           path="/requests"
           element={
             <ProtectedRoute>
-              <Requests />
+              <RoleRoute allowedRoles={["admin", "receptionist", "instructor"]}>
+                <Requests />
+              </RoleRoute>
             </ProtectedRoute>
           }
         />
@@ -910,7 +915,9 @@ const router = createBrowserRouter(
           path="/requests/:id"
           element={
             <ProtectedRoute>
-              <RequestDetails />
+              <RoleRoute allowedRoles={["admin", "receptionist", "instructor"]}>
+                <RequestDetails />
+              </RoleRoute>
             </ProtectedRoute>
           }
         />

@@ -6,13 +6,13 @@ import { Eye, EyeOff } from 'lucide-react';
 import { ICON_BUTTON } from '../../utils/feesStyles';
 import { TextField } from './PageKit';
 
-const PasswordField = (props) => {
+export const PasswordField = (props) => {
   const [isShown, setIsShown] = useState(false);
   const Icon = isShown ? EyeOff : Eye;
   const label = isShown ? 'Hide password' : 'Show password';
   return (
     <TextField
-      {...props} type={isShown ? 'text' : 'password'} autoComplete="new-password"
+      autoComplete="new-password" {...props} type={isShown ? 'text' : 'password'}
       end={<button type="button" onClick={() => setIsShown(!isShown)} aria-label={label} title={label} className={ICON_BUTTON}><Icon className="w-4 h-4" /></button>}
     />
   );

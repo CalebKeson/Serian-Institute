@@ -5,6 +5,7 @@ import React from 'react';
 import { Link } from 'react-router';
 import { BookOpen, CalendarDays, CheckCircle, ChevronRight, ClipboardList, MessageSquare, Phone, Receipt, Wallet } from 'lucide-react';
 import { formatCurrency, formatDate, getPaymentMethodInfo } from '../../utils/feeFormatter';
+import { getEnquiryType, getRequestStatus } from '../../utils/requests';
 import { Empty } from './Panel';
 
 const getInitials = (name) => (name || '?').trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
@@ -107,40 +108,23 @@ export const RecentPayments = ({ data }) => {
   );
 };
 
-const ENQUIRY_TYPES = {
-  course_inquiry: 'Course',
-  admission_inquiry: 'Admission',
-  fee_inquiry: 'Fees',
-  general_inquiry: 'General',
-  complaint: 'Complaint',
-  feedback: 'Feedback',
-  other: 'Other'
-};
-
-const ENQUIRY_STATUSES = {
-  pending: ['Waiting', 'bg-yellow-100 text-yellow-800'],
-  'in-progress': ['In progress', 'bg-blue-100 text-blue-800'],
-  completed: ['Done', 'bg-green-100 text-green-800'],
-  cancelled: ['Cancelled', 'bg-gray-100 text-gray-700']
-};
-
 export const RecentEnquiries = ({ data }) => {
   if (!data.recentEnquiries.length) return <Empty>No online enquiries yet</Empty>;
   return (
     <ul className="divide-y divide-gray-100 mb-auto">
       {data.recentEnquiries.map(enquiry => {
-        const [status, color] = ENQUIRY_STATUSES[enquiry.status] || ENQUIRY_STATUSES.pending;
+        const { label, color } = getRequestStatus(enquiry.status);
         return (
           <li key={enquiry.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
             <Initials name={enquiry.name} className="bg-violet-50 text-violet-700" />
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-gray-900 truncate">{enquiry.name}</p>
+              <Link to={`/requests/${enquiry.id}`} className="block text-sm font-medium text-gray-900 truncate hover:text-blue-700 hover:underline">{enquiry.name}</Link>
               <p className="text-xs text-gray-500 truncate" title={enquiry.message}>
-                {ENQUIRY_TYPES[enquiry.type] || 'General'} · {enquiry.message}
+                {getEnquiryType(enquiry.type)} · {enquiry.message}
               </p>
             </div>
             <div className="text-right flex-shrink-0">
-              <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${color}`}>{status}</span>
+              <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${color}`}>{label}</span>
               <p className="text-xs text-gray-500 mt-0.5">{formatDate(enquiry.date)}</p>
             </div>
           </li>

@@ -27,7 +27,7 @@ const notificationSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Notification type is required'],
       enum: {
-        values: ['request', 'course', 'student', 'attendance', 'payment', 'system', 'alert'],
+        values: ['request', 'course', 'student', 'attendance', 'grade', 'event', 'payment', 'system', 'alert'],
         message: 'Invalid notification type'
       },
       default: 'system'

@@ -74,7 +74,7 @@ const AddStudent = () => {
 
         <FormSection title="Who referred them">
           <ReferralSelector
-            value={referrer} onChange={setReferrer} label="Referred by (optional)" placeholder="Search by name or code" allowCreate
+            value={referrer} onChange={setReferrer} label="Referred by (optional)" placeholder="Search by name or code"
           />
         </FormSection>
 

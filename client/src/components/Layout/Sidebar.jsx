@@ -185,7 +185,7 @@ const UserPanel = ({ iconsOnly, onLinkClick }) => {
         <span className="relative">
           <Bell className={iconsOnly ? 'w-5 h-5' : 'w-4 h-4'} />
           {unread > 0 && (
-            <span className="absolute -top-2 -right-2 h-4 min-w-4 px-0.5 bg-red-500 rounded-full flex items-center justify-center text-white text-[10px] font-bold">
+            <span className="absolute -top-2 -right-2 h-4 min-w-4 px-0.5 bg-red-600 rounded-full flex items-center justify-center text-white text-[10px] font-bold">
               {unread > 9 ? '9+' : unread}
             </span>
           )}

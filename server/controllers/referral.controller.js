@@ -1,618 +1,171 @@
-// backend/controllers/referral.controller.js - COMPLETE VERSION
+// controllers/referral.controller.js
+// The people who send students to the college, and the bonus each has earned.
 
 import Referral from '../models/referral.model.js';
-import Student from '../models/student.model.js';
-import User from '../models/user.model.js';
-import { errorHandler } from '../utils/error.js';
-import { getAdmissionNumber } from '../utils/admissionNumbers.js';
-import mongoose from 'mongoose';
 import NotificationService from '../services/notificationService.js';
+import { errorHandler } from '../utils/error.js';
+import { handle } from '../utils/handle.js';
+import { getAdmissionNumber } from '../utils/admissionNumbers.js';
+import { contains, getPage } from '../utils/money.js';
 
-// @desc    Get all referrers with pagination and filters
+const FIELDS = ['referrerName', 'referrerType', 'referrerContact', 'referrerEmail', 'referrerDepartment', 'bonusPerStudent', 'notes', 'isActive'];
+const SORTS = ['referrerName', 'totalReferrals', 'bonusEarned', 'createdAt'];
+
+const pick = (body) => Object.fromEntries(FIELDS.filter(field => body[field] !== undefined).map(field => [field, body[field]]));
+
+const money = (amount) => `KSh ${amount.toLocaleString('en-US')}`;
+
+const withPeople = (query) => query
+  .populate({ path: 'studentsReferred', select: 'admissionNumbers status user', populate: { path: 'user', select: 'name' } })
+  .populate('createdBy', 'name')
+  .populate('bonusPayments.paidBy', 'name');
+
+/** What the pages show, with each student as a name and a number */
+const present = (referrer) => ({
+  ...referrer.toObject(),
+  studentsReferred: referrer.studentsReferred.map(student => ({
+    _id: student._id,
+    name: student.user?.name || 'No name',
+    admissionNumber: getAdmissionNumber(student),
+    status: student.status
+  }))
+});
+
+const find = async (id) => {
+  const referrer = await Referral.findById(id);
+  if (!referrer) throw errorHandler(404, 'Referrer not found');
+  return referrer;
+};
+
+const refuseDouble = async ({ _id, referrerName, referrerType }) => {
+  const { $regex } = contains(referrerName);
+  const double = await Referral.exists({
+    _id: { $ne: _id }, referrerType, referrerName: { $regex: `^${$regex}$`, $options: 'i' }
+  });
+  if (double) throw errorHandler(400, 'There is already a referrer with this name and type');
+};
+
+/** Such as EMP0007: one more than the highest so far, so a deleted one is not used again */
+const nextCode = async (referrerType) => {
+  const codes = await Referral.distinct('referrerCode');
+  const highest = Math.max(0, ...codes.map(code => Number(/\d+$/.exec(code || '')?.[0]) || 0));
+  return `${referrerType.slice(0, 3).toUpperCase()}${String(highest + 1).padStart(4, '0')}`;
+};
+
+const tellAdmins = (title, message, actionUrl = '/referrers') =>
+  NotificationService.createForRole('admin', { title, message, type: 'system', actionUrl });
+
 // @route   GET /api/referrals
-export const getReferrers = async (req, res, next) => {
-  try {
-    const { page = 1, limit = 10, search = '', type = '', sortBy = 'totalReferrals', sortOrder = 'desc' } = req.query;
-    
-    const query = {};
-    
-    if (search) {
-      query.$or = [
-        { referrerName: { $regex: search, $options: 'i' } },
-        { referrerCode: { $regex: search, $options: 'i' } },
-        { referrerContact: { $regex: search, $options: 'i' } },
-        { referrerEmail: { $regex: search, $options: 'i' } }
-      ];
-    }
-    
-    if (type) query.referrerType = type;
-    if (req.query.isActive !== undefined) query.isActive = req.query.isActive === 'true';
-    
-    const sortOptions = {};
-    sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
-    
-    const referrers = await Referral.find(query)
-      .populate('studentsReferred', 'admissionNumbers user')
-      .populate('createdBy', 'name email')
-      .populate('bonusPaidBy', 'name email')
-      .sort(sortOptions)
-      .limit(limit * 1)
-      .skip((page - 1) * limit);
+export const getReferrers = handle(async (req, res) => {
+  const { page, limit, search, type, isActive, sortBy, sortOrder } = req.query;
+  const match = {
+    ...(search && { $or: ['referrerName', 'referrerCode', 'referrerContact', 'referrerEmail'].map(field => ({ [field]: contains(search) })) }),
+    ...(type && { referrerType: String(type) }),
+    ...(isActive && { isActive: isActive === 'true' })
+  };
+  const down = sortOrder === 'asc' ? 1 : -1;
+  const sort = { [SORTS.includes(sortBy) ? sortBy : 'totalReferrals']: down, referrerName: 1 };
+  if (sortBy === 'referrerName') sort.referrerName = down;
 
-    const total = await Referral.countDocuments(query);
-    
-    // Populate student names for each referrer
-    const referrersWithDetails = await Promise.all(
-      referrers.map(async (referrer) => {
-        const studentsWithDetails = await Promise.all(
-          referrer.studentsReferred.map(async (student) => {
-            const populatedStudent = await Student.findById(student._id)
-              .populate('user', 'name email');
-            return {
-              _id: student._id,
-              admissionNumber: getAdmissionNumber(populatedStudent),
-              name: populatedStudent?.user?.name,
-              email: populatedStudent?.user?.email,
-              enrolledAt: student.enrolledAt || populatedStudent?.createdAt
-            };
-          })
-        );
-        
-        return {
-          ...referrer.toObject(),
-          studentsReferred: studentsWithDetails,
-          studentCount: studentsWithDetails.length
-        };
-      })
-    );
+  const [{ rows, pagination }, summary] = await Promise.all([
+    getPage(Referral, match, { page, limit, sort }, withPeople),
+    Referral.getSummary()
+  ]);
+  res.json({ success: true, data: rows.map(present), pagination, summary });
+});
 
-    // Calculate summary statistics
-    const summary = await Referral.aggregate([
-      { $match: { isActive: true } },
-      {
-        $group: {
-          _id: null,
-          totalReferrers: { $sum: 1 },
-          totalReferrals: { $sum: '$totalReferrals' },
-          totalBonusEarned: { $sum: '$bonusEarned' },
-          totalBonusPaid: { $sum: { $cond: ['$bonusPaid', '$bonusEarned', 0] } }
-        }
-      }
-    ]);
-
-    res.json({
-      success: true,
-      data: referrersWithDetails,
-      pagination: {
-        current: parseInt(page),
-        total: Math.ceil(total / limit),
-        results: total,
-        limit: parseInt(limit)
-      },
-      summary: summary[0] || {
-        totalReferrers: 0,
-        totalReferrals: 0,
-        totalBonusEarned: 0,
-        totalBonusPaid: 0
-      }
-    });
-  } catch (error) {
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Get single referrer by ID
-// @route   GET /api/referrals/:id
-export const getReferrer = async (req, res, next) => {
-  try {
-    const referrer = await Referral.findById(req.params.id)
-      .populate('studentsReferred', 'admissionNumbers user')
-      .populate('createdBy', 'name email')
-      .populate('bonusPaidBy', 'name email');
-
-    if (!referrer) {
-      return next(errorHandler(404, 'Referrer not found'));
-    }
-
-    const studentsWithDetails = await Promise.all(
-      referrer.studentsReferred.map(async (student) => {
-        const populatedStudent = await Student.findById(student._id)
-          .populate('user', 'name email');
-        return {
-          _id: student._id,
-          admissionNumber: getAdmissionNumber(populatedStudent),
-          name: populatedStudent?.user?.name,
-          email: populatedStudent?.user?.email,
-          enrolledAt: student.enrolledAt || populatedStudent?.createdAt
-        };
-      })
-    );
-
-    const referrerWithDetails = {
-      ...referrer.toObject(),
-      studentsReferred: studentsWithDetails,
-      studentCount: studentsWithDetails.length
-    };
-
-    res.json({
-      success: true,
-      data: referrerWithDetails
-    });
-  } catch (error) {
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Create new referrer
-// @route   POST /api/referrals
-export const createReferrer = async (req, res, next) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
-  try {
-    const {
-      referrerName,
-      referrerType,
-      referrerContact,
-      referrerEmail,
-      referrerDepartment,
-      bonusPerStudent,
-      notes
-    } = req.body;
-
-    if (!referrerName || !referrerType) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Referrer name and type are required'));
-    }
-
-    // Check if referrer already exists
-    const existingReferrer = await Referral.findOne({ 
-      referrerName: { $regex: new RegExp(`^${referrerName}$`, 'i') },
-      referrerType
-    }).session(session);
-
-    if (existingReferrer) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Referrer with this name and type already exists'));
-    }
-
-    // Generate unique referrer code
-    const codePrefix = referrerType.substring(0, 3).toUpperCase();
-    const count = await Referral.countDocuments();
-    const sequence = String(count + 1).padStart(4, '0');
-    const referrerCode = `${codePrefix}${sequence}`;
-
-    const [referrer] = await Referral.create([{
-      referrerName,
-      referrerType,
-      referrerContact,
-      referrerEmail,
-      referrerDepartment,
-      referrerCode,
-      bonusPerStudent: bonusPerStudent || 0,
-      notes,
-      createdBy: req.user._id,
-      isActive: true
-    }], { session });
-
-    await session.commitTransaction();
-    session.endSession();
-
-    // Send notification
-    try {
-      await NotificationService.createForRole('admin', {
-        title: '👥 New Referrer Added',
-        message: `${referrerName} (${referrerType}) has been added as a referrer. Code: ${referrerCode}`,
-        type: 'system',
-        actionUrl: `/referrals/${referrer._id}`
-      });
-    } catch (notificationError) {
-      console.error('Failed to send notification:', notificationError);
-    }
-
-    res.status(201).json({
-      success: true,
-      message: 'Referrer created successfully',
-      data: referrer
-    });
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    
-    if (error.name === 'ValidationError') {
-      const errors = Object.values(error.errors).map(err => err.message);
-      return next(errorHandler(400, errors.join(', ')));
-    }
-    
-    console.error('Referrer creation error:', error);
-    next(errorHandler(400, error.message));
-  }
-};
-
-// @desc    Update referrer
-// @route   PUT /api/referrals/:id
-export const updateReferrer = async (req, res, next) => {
-  try {
-    const {
-      referrerName,
-      referrerType,
-      referrerContact,
-      referrerEmail,
-      referrerDepartment,
-      bonusPerStudent,
-      notes,
-      isActive
-    } = req.body;
-
-    const referrer = await Referral.findById(req.params.id);
-    if (!referrer) {
-      return next(errorHandler(404, 'Referrer not found'));
-    }
-
-    const changes = [];
-    
-    if (referrerName && referrerName !== referrer.referrerName) {
-      changes.push(`Name changed from ${referrer.referrerName} to ${referrerName}`);
-      referrer.referrerName = referrerName;
-    }
-    if (referrerType && referrerType !== referrer.referrerType) {
-      changes.push(`Type changed from ${referrer.referrerType} to ${referrerType}`);
-      referrer.referrerType = referrerType;
-    }
-    if (referrerContact !== undefined) referrer.referrerContact = referrerContact;
-    if (referrerEmail !== undefined) referrer.referrerEmail = referrerEmail;
-    if (referrerDepartment !== undefined) referrer.referrerDepartment = referrerDepartment;
-    if (bonusPerStudent !== undefined) {
-      if (bonusPerStudent !== referrer.bonusPerStudent) {
-        changes.push(`Bonus per student changed from ${referrer.bonusPerStudent} to ${bonusPerStudent}`);
-        referrer.bonusPerStudent = bonusPerStudent;
-        // Recalculate bonus earned
-        referrer.bonusEarned = referrer.totalReferrals * bonusPerStudent;
-      }
-    }
-    if (notes !== undefined) referrer.notes = notes;
-    if (isActive !== undefined) referrer.isActive = isActive;
-
-    await referrer.save();
-
-    if (changes.length > 0) {
-      try {
-        await NotificationService.createForRole('admin', {
-          title: '📝 Referrer Updated',
-          message: `${referrer.referrerName}'s information was updated. Changes: ${changes.join(', ')}`,
-          type: 'system',
-          actionUrl: `/referrals/${referrer._id}`
-        });
-      } catch (notificationError) {
-        console.error('Failed to send notification:', notificationError);
-      }
-    }
-
-    res.json({
-      success: true,
-      message: 'Referrer updated successfully',
-      data: referrer
-    });
-  } catch (error) {
-    if (error.name === 'ValidationError') {
-      const errors = Object.values(error.errors).map(err => err.message);
-      return next(errorHandler(400, errors.join(', ')));
-    }
-    next(errorHandler(400, error.message));
-  }
-};
-
-// @desc    Delete referrer
-// @route   DELETE /api/referrals/:id
-export const deleteReferrer = async (req, res, next) => {
-  try {
-    const referrer = await Referral.findById(req.params.id);
-    if (!referrer) {
-      return next(errorHandler(404, 'Referrer not found'));
-    }
-
-    if (referrer.studentsReferred && referrer.studentsReferred.length > 0) {
-      return next(errorHandler(400, `Cannot delete referrer with ${referrer.studentsReferred.length} referred students. Consider deactivating instead.`));
-    }
-
-    const referrerName = referrer.referrerName;
-    await referrer.deleteOne();
-
-    try {
-      await NotificationService.createForRole('admin', {
-        title: '🗑️ Referrer Deleted',
-        message: `Referrer ${referrerName} was permanently deleted by ${req.user.name || 'an admin'}.`,
-        type: 'system',
-        actionUrl: '/referrals'
-      });
-    } catch (notificationError) {
-      console.error('Failed to send notification:', notificationError);
-    }
-
-    res.json({
-      success: true,
-      message: 'Referrer deleted successfully'
-    });
-  } catch (error) {
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Get referral leaderboard
-// @route   GET /api/referrals/leaderboard
-export const getReferralLeaderboard = async (req, res, next) => {
-  try {
-    const { limit = 10, type = 'all' } = req.query;
-    
-    const matchStage = { isActive: true };
-    if (type !== 'all') matchStage.referrerType = type;
-    
-    const leaderboard = await Referral.aggregate([
-      { $match: matchStage },
-      { 
-        $lookup: {
-          from: 'students',
-          localField: 'studentsReferred',
-          foreignField: '_id',
-          as: 'studentDetails'
-        }
-      },
-      {
-        $addFields: {
-          activeReferrals: {
-            $size: {
-              $filter: {
-                input: '$studentDetails',
-                as: 'student',
-                cond: { $eq: ['$$student.status', 'active'] }
-              }
-            }
-          }
-        }
-      },
-      { $sort: { totalReferrals: -1, bonusEarned: -1 } },
-      { $limit: parseInt(limit) },
-      {
-        $project: {
-          referrerName: 1,
-          referrerType: 1,
-          referrerDepartment: 1,
-          totalReferrals: 1,
-          bonusEarned: 1,
-          bonusPerStudent: 1,
-          bonusPaid: 1,
-          activeReferrals: 1,
-          referrerCode: 1
-        }
-      }
-    ]);
-
-    // Add rank to each entry
-    const rankedLeaderboard = leaderboard.map((item, index) => ({
-      rank: index + 1,
-      ...item
-    }));
-
-    // Get summary by type
-    const summaryByType = await Referral.aggregate([
-      { $match: { isActive: true } },
-      {
-        $group: {
-          _id: '$referrerType',
-          count: { $sum: 1 },
-          totalReferrals: { $sum: '$totalReferrals' },
-          totalBonusEarned: { $sum: '$bonusEarned' }
-        }
-      },
-      { $sort: { totalReferrals: -1 } }
-    ]);
-
-    res.json({
-      success: true,
-      data: {
-        leaderboard: rankedLeaderboard,
-        summaryByType,
-        topReferrer: rankedLeaderboard[0] || null
-      }
-    });
-  } catch (error) {
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Record bonus payment for referrer
-// @route   POST /api/referrals/:id/bonus
-export const recordBonusPayment = async (req, res, next) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
-  try {
-    const { id } = req.params;
-    const { amount, paymentReference, notes } = req.body;
-    const paidBy = req.user._id;
-
-    const referrer = await Referral.findById(id).session(session);
-    if (!referrer) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(404, 'Referrer not found'));
-    }
-
-    if (referrer.bonusPaid) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Bonus already paid for this referrer'));
-    }
-
-    const bonusAmount = amount || referrer.bonusEarned;
-    
-    referrer.bonusPaid = true;
-    referrer.bonusPaidDate = new Date();
-    referrer.bonusPaidBy = paidBy;
-    referrer.bonusPaymentReference = paymentReference;
-    referrer.notes = notes ? `${referrer.notes || ''}\nBonus paid on ${new Date().toLocaleDateString()}: ${bonusAmount}`.trim() : referrer.notes;
-    
-    await referrer.save({ session });
-
-    await session.commitTransaction();
-    session.endSession();
-
-    // Send notifications
-    try {
-      await NotificationService.createForRole('admin', {
-        title: '💰 Bonus Payment Recorded',
-        message: `Bonus of ${bonusAmount} paid to ${referrer.referrerName} for ${referrer.totalReferrals} referral(s). Reference: ${paymentReference || 'N/A'}`,
-        type: 'system',
-        actionUrl: `/referrals/${referrer._id}`
-      });
-
-      // If referrer has email, send notification
-      if (referrer.referrerEmail) {
-        // Here you could send an email notification
-        console.log(`Bonus payment notification would be sent to ${referrer.referrerEmail}`);
-      }
-    } catch (notificationError) {
-      console.error('Failed to send bonus payment notifications:', notificationError);
-    }
-
-    res.json({
-      success: true,
-      message: `Bonus payment of ${bonusAmount} recorded successfully`,
-      data: referrer
-    });
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    console.error('Bonus payment error:', error);
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Get referral statistics
+// @desc    Everyone in order of the students they sent, and the totals of each type
 // @route   GET /api/referrals/stats
-export const getReferralStats = async (req, res, next) => {
-  try {
-    const totalReferrers = await Referral.countDocuments({ isActive: true });
-    const totalReferrals = await Referral.aggregate([
-      { $match: { isActive: true } },
-      { $group: { _id: null, total: { $sum: '$totalReferrals' } } }
-    ]);
-    
-    const totalBonusEarned = await Referral.aggregate([
-      { $match: { isActive: true } },
-      { $group: { _id: null, total: { $sum: '$bonusEarned' } } }
-    ]);
-    
-    const totalBonusPaid = await Referral.aggregate([
-      { $match: { isActive: true, bonusPaid: true } },
-      { $group: { _id: null, total: { $sum: '$bonusEarned' } } }
-    ]);
+export const getReferralStats = handle(async (req, res) => {
+  const [summary, rows] = await Promise.all([
+    Referral.getSummary(),
+    Referral.find().sort({ totalReferrals: -1, bonusEarned: -1, referrerName: 1 })
+      .select('referrerName referrerType referrerCode isActive totalReferrals bonusPerStudent bonusEarned bonusPaid bonusPayments')
+  ]);
+  const ranking = rows.map(row => row.toObject());
+  const types = {};
+  ranking.forEach(({ referrerType, totalReferrals }) => {
+    types[referrerType] = (types[referrerType] || 0) + totalReferrals;
+  });
+  const byType = Object.entries(types)
+    .map(([type, students]) => ({ type, students }))
+    .filter(({ students }) => students)
+    .sort((a, b) => b.students - a.students);
+  res.json({ success: true, data: { summary, ranking, byType } });
+});
 
-    const topReferrers = await Referral.find({ isActive: true })
-      .sort({ totalReferrals: -1 })
-      .limit(5)
-      .select('referrerName referrerType totalReferrals bonusEarned');
+// @route   GET /api/referrals/:id
+export const getReferrer = handle(async (req, res) => {
+  const referrer = await withPeople(Referral.findById(req.params.id));
+  if (!referrer) throw errorHandler(404, 'Referrer not found');
+  res.json({ success: true, data: present(referrer) });
+});
 
-    const referralsByType = await Referral.aggregate([
-      { $match: { isActive: true } },
-      {
-        $group: {
-          _id: '$referrerType',
-          count: { $sum: 1 },
-          totalReferrals: { $sum: '$totalReferrals' },
-          totalBonus: { $sum: '$bonusEarned' }
-        }
-      },
-      { $sort: { totalReferrals: -1 } }
-    ]);
+// @route   POST /api/referrals
+export const createReferrer = handle(async (req, res) => {
+  const referrer = new Referral({ ...pick(req.body), createdBy: req.user._id });
+  await referrer.validate();
+  await refuseDouble(referrer);
+  referrer.referrerCode = await nextCode(referrer.referrerType);
+  await referrer.save();
 
-    const monthlyTrend = await Referral.aggregate([
-      { $match: { isActive: true } },
-      {
-        $group: {
-          _id: {
-            year: { $year: '$createdAt' },
-            month: { $month: '$createdAt' }
-          },
-          count: { $sum: 1 },
-          referrals: { $sum: '$totalReferrals' }
-        }
-      },
-      { $sort: { '_id.year': 1, '_id.month': 1 } },
-      { $limit: 12 }
-    ]);
+  await tellAdmins('New Referrer Added', `${referrer.referrerName} was added as a referrer, with the code ${referrer.referrerCode}`);
+  res.status(201).json({ success: true, message: 'Referrer added', data: referrer });
+});
 
-    res.json({
-      success: true,
-      data: {
-        totalReferrers,
-        totalReferrals: totalReferrals[0]?.total || 0,
-        totalBonusEarned: totalBonusEarned[0]?.total || 0,
-        totalBonusPaid: totalBonusPaid[0]?.total || 0,
-        unpaidBonus: (totalBonusEarned[0]?.total || 0) - (totalBonusPaid[0]?.total || 0),
-        topReferrers,
-        referralsByType,
-        monthlyTrend
-      }
-    });
-  } catch (error) {
-    next(errorHandler(500, error.message));
+// @route   PUT /api/referrals/:id
+export const updateReferrer = handle(async (req, res) => {
+  const referrer = await find(req.params.id);
+  referrer.set(pick(req.body));
+  await referrer.validate();
+  if (referrer.isModified('referrerName') || referrer.isModified('referrerType')) await refuseDouble(referrer);
+  if (!referrer.referrerCode) referrer.referrerCode = await nextCode(referrer.referrerType);
+
+  const hasNewBonus = referrer.isModified('bonusPerStudent');
+  await referrer.save();
+  if (hasNewBonus) {
+    await tellAdmins('Referral Bonus Changed', `${referrer.referrerName} now gets ${money(referrer.bonusPerStudent)} for each student`);
   }
-};
+  res.json({ success: true, message: 'Referrer updated', data: referrer });
+});
 
-// @desc    Get referrer by code (for public referral links)
-// @route   GET /api/referrals/code/:code
-export const getReferrerByCode = async (req, res, next) => {
-  try {
-    const { code } = req.params;
-    
-    const referrer = await Referral.findOne({ 
-      referrerCode: code.toUpperCase(),
-      isActive: true 
-    }).select('referrerName referrerType referrerCode totalReferrals');
-    
-    if (!referrer) {
-      return next(errorHandler(404, 'Invalid referral code'));
-    }
-    
-    res.json({
-      success: true,
-      data: referrer
-    });
-  } catch (error) {
-    next(errorHandler(500, error.message));
+// @route   DELETE /api/referrals/:id
+export const deleteReferrer = handle(async (req, res) => {
+  const referrer = await find(req.params.id);
+  if (referrer.studentsReferred.length || referrer.bonusPayments.length) {
+    throw errorHandler(400, `${referrer.referrerName} has students or payments recorded, so cannot be deleted. Make them inactive instead.`);
   }
-};
+  await referrer.deleteOne();
+  await tellAdmins('Referrer Deleted', `${referrer.referrerName} was deleted by ${req.user.name}`);
+  res.json({ success: true, message: 'Referrer deleted' });
+});
 
-// @desc    Generate referral code for existing referrer
-// @route   POST /api/referrals/:id/generate-code
-export const generateReferralCode = async (req, res, next) => {
-  try {
-    const referrer = await Referral.findById(req.params.id);
-    if (!referrer) {
-      return next(errorHandler(404, 'Referrer not found'));
-    }
-    
-    if (referrer.referrerCode) {
-      return next(errorHandler(400, 'Referrer already has a code'));
-    }
-    
-    const codePrefix = referrer.referrerType.substring(0, 3).toUpperCase();
-    const count = await Referral.countDocuments();
-    const sequence = String(count + 1).padStart(4, '0');
-    const referrerCode = `${codePrefix}${sequence}`;
-    
-    referrer.referrerCode = referrerCode;
-    await referrer.save();
-    
-    res.json({
-      success: true,
-      message: 'Referral code generated successfully',
-      data: { referrerCode }
-    });
-  } catch (error) {
-    next(errorHandler(500, error.message));
-  }
-};
+// @route   POST /api/referrals/:id/bonus
+export const recordBonusPayment = handle(async (req, res) => {
+  const referrer = await find(req.params.id);
+  const amount = Number(req.body.amount);
+  if (!(amount > 0)) throw errorHandler(400, 'Enter how much was paid');
+  if (!referrer.bonusOwed) throw errorHandler(400, `${referrer.referrerName} is not owed a bonus`);
+  if (amount > referrer.bonusOwed) throw errorHandler(400, `Only ${money(referrer.bonusOwed)} is owed`);
+
+  referrer.bonusPayments.push({ amount, reference: req.body.paymentReference, paidBy: req.user._id });
+  await referrer.save();
+
+  await tellAdmins('Referral Bonus Paid', `${money(amount)} was paid to ${referrer.referrerName}. ${referrer.bonusOwed ? `${money(referrer.bonusOwed)} is still owed.` : 'Nothing more is owed.'}`);
+  res.json({ success: true, message: 'Bonus payment recorded', data: referrer });
+});
+
+// @desc    Take back a bonus payment recorded by mistake
+// @route   DELETE /api/referrals/:id/bonus/:paymentId
+export const removeBonusPayment = handle(async (req, res) => {
+  const referrer = await find(req.params.id);
+  const payment = referrer.bonusPayments.id(req.params.paymentId);
+  if (!payment) throw errorHandler(404, 'Payment not found');
+
+  payment.deleteOne();
+  // Otherwise the old "paid" mark would count again once the last payment is gone
+  if (!referrer.bonusPayments.length) referrer.bonusPaid = false;
+  await referrer.save();
+  await tellAdmins('Referral Bonus Payment Removed', `${money(payment.amount)} recorded for ${referrer.referrerName} was removed by ${req.user.name}`);
+  res.json({ success: true, message: 'Payment removed', data: referrer });
+});

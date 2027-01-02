@@ -1,4 +1,4 @@
-// models/request.model.js - COMPLETE UPDATED VERSION
+// models/request.model.js
 
 import mongoose from 'mongoose';
 
@@ -248,86 +248,6 @@ requestSchema.index({ source: 1 });
 requestSchema.index({ enquiryType: 1 });
 requestSchema.index({ submittedAt: -1 });
 requestSchema.index({ convertedToVisit: 1 });
-
-// ============ STATIC METHODS ============
-
-// Get source breakdown statistics
-requestSchema.statics.getSourceBreakdown = async function(startDate, endDate) {
-  const matchStage = { 
-    isOnlineEnquiry: true,
-    submittedAt: { $gte: startDate, $lte: endDate }
-  };
-  
-  return this.aggregate([
-    { $match: matchStage },
-    {
-      $group: {
-        _id: '$source',
-        count: { $sum: 1 }
-      }
-    },
-    { $sort: { count: -1 } }
-  ]);
-};
-
-// Get enquiry trends over time
-requestSchema.statics.getEnquiryTrends = async function(startDate, endDate, groupBy = 'day') {
-  const matchStage = { 
-    isOnlineEnquiry: true,
-    submittedAt: { $gte: startDate, $lte: endDate }
-  };
-  
-  let dateFormat;
-  if (groupBy === 'day') dateFormat = '%Y-%m-%d';
-  else if (groupBy === 'week') dateFormat = '%Y-%W';
-  else if (groupBy === 'month') dateFormat = '%Y-%m';
-  
-  return this.aggregate([
-    { $match: matchStage },
-    {
-      $group: {
-        _id: { $dateToString: { format: dateFormat, date: '$submittedAt' } },
-        count: { $sum: 1 }
-      }
-    },
-    { $sort: { '_id': 1 } }
-  ]);
-};
-
-// Get conversion rates by source
-requestSchema.statics.getConversionRates = async function(startDate, endDate) {
-  const matchStage = { 
-    isOnlineEnquiry: true,
-    submittedAt: { $gte: startDate, $lte: endDate }
-  };
-  
-  return this.aggregate([
-    { $match: matchStage },
-    {
-      $group: {
-        _id: '$source',
-        totalEnquiries: { $sum: 1 },
-        convertedEnquiries: { 
-          $sum: { $cond: ['$convertedToVisit', 1, 0] }
-        }
-      }
-    },
-    {
-      $project: {
-        source: '$_id',
-        totalEnquiries: 1,
-        convertedEnquiries: 1,
-        conversionRate: {
-          $multiply: [
-            { $divide: ['$convertedEnquiries', '$totalEnquiries'] },
-            100
-          ]
-        }
-      }
-    },
-    { $sort: { totalEnquiries: -1 } }
-  ]);
-};
 
 // ============ VIRTUAL FIELDS ============
 
