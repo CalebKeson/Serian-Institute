@@ -373,9 +373,15 @@ export const recordSalaryPayment = async (req, res, next) => {
     instructor.lastSalaryPaidDate = new Date();
     instructor.lastSalaryAmount = amount;
     
-    // Calculate new balance
-    const totalPaid = instructor.salaryPayments.reduce((sum, p) => sum + p.amount, 0);
-    instructor.salaryBalance = instructor.salary - totalPaid;
+    // What is left for that month. Payments for other months do not count towards it.
+    const totalPaid = instructor.salaryPayments
+      .filter(p => p.paidForMonth === paidForMonth)
+      .reduce((sum, p) => sum + p.amount, 0);
+    if (instructor.salary && totalPaid > instructor.salary) {
+      const left = instructor.salary - (totalPaid - amount);
+      return next(errorHandler(400, left > 0 ? `Only KSh ${left.toLocaleString()} is left to pay for ${paidForMonth}` : `${paidForMonth} is already paid in full`));
+    }
+    instructor.salaryBalance = (instructor.salary || 0) - totalPaid;
     
     // Update status
     if (instructor.salaryBalance <= 0) {

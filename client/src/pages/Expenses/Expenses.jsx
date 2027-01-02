@@ -1,495 +1,205 @@
 // src/pages/Expenses/Expenses.jsx
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
-import {
-  Receipt,  // ADD THIS - was missing!
-  Plus,
-  Search,
-  Filter,
-  RefreshCw,
-  ChevronDown,
-  ChevronUp,
-  Eye,
-  Edit,
-  Trash2,
-  CheckCircle,
-  XCircle,
-  Clock,
-  AlertCircle,
-  DollarSign,
-  Calendar,
-  X
-} from 'lucide-react';
-import { useExpenseStore } from '../../stores/expenseStore';
-import { expenseAPI } from '../../services/expenseAPI';
-import { useAuthStore } from '../../stores/authStore';
-import ExpenseTable from '../../components/Expenses/ExpenseTable';
-import ExpenseSummaryCards from '../../components/Expenses/ExpenseSummaryCards';
-import ExportButtons from '../../components/Fees/ExportButtons';
-import { formatCurrency } from '../../utils/feeFormatter';
+// Every expense, and a report of where the money went.
+
+import React, { useCallback, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import toast from 'react-hot-toast';
+import { Calculator, CreditCard, Edit, Eye, FilePen, FolderTree, Hash, Hourglass, Plus, Receipt, Trash2 } from 'lucide-react';
+import RangePicker from '../../components/Attendance/RangePicker';
+import { Badge, ConfirmDelete, Empty, Figures, ServerPager, Tabs } from '../../components/Common/PageKit';
+import Figure from '../../components/Dashboard/Figure';
+import ExportButtons from '../../components/Fees/ExportButtons';
+import { LoadFailed, PageHeader, RowsOutline, SearchBox, SortHeading } from '../../components/Fees/FeesKit';
+import { Filter, MoneyCell } from '../../components/Money/MoneyKit';
+import MoneyReport from '../../components/Money/MoneyReport';
+import { getErrorMessage } from '../../services/courseListAPI';
+import { expenseAPI } from '../../services/expenseAPI';
+import { ORANGE } from '../../utils/chartColors';
+import { nameDay } from '../../utils/days';
+import { formatCurrency } from '../../utils/feeFormatter';
+import { CARD, ICON_BUTTON, PAGE, PRIMARY, SECONDARY, TABLE, TD, TH } from '../../utils/feesStyles';
+import { EXPENSE_STATUSES, getExpenseStatus, getMethod, RANGES } from '../../utils/money';
+import { useSection } from '../../utils/useSection';
+import { useServerList } from '../../utils/useServerList';
 
-const Expenses = () => {
-  const navigate = useNavigate();
-  const { user } = useAuthStore();
-  const {
-    expenses,
-    expenseStats,
-    loading,
-    filters,
-    pagination,
-    summary,
-    fetchExpenses,
-    fetchExpenseStats,
-    deleteExpense,
-    setFilters,
-    resetFilters,
-    setPage
-  } = useExpenseStore();
+const NO_DATES = { startDate: '', endDate: '' };
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
-  const [deleteConfirm, setDeleteConfirm] = useState(null);
-  const [dateRange, setDateRange] = useState({
-    startDate: '',
-    endDate: ''
-  });
-  const [reportView, setReportView] = useState(false);
-  const [searchParams] = useSearchParams();
+const exportConfig = {
+  title: 'Expenses Report',
+  columns: [
+    { header: 'Date', accessor: 'expenseDate', type: 'date' },
+    { header: 'Number', accessor: 'expenseNumber' },
+    { header: 'Paid to', accessor: 'vendor' },
+    { header: 'What it was for', accessor: 'description' },
+    { header: 'Categories', accessor: 'categories' },
+    { header: 'Total (KSh)', accessor: 'totalAmount', type: 'currency' },
+    { header: 'Status', accessor: 'statusLabel' },
+    { header: 'Paid on', accessor: 'paymentDate', type: 'date' },
+    { header: 'Paid by', accessor: 'method', optional: true }
+  ],
+  summaryFields: [{ label: 'Approved or paid', value: 'spent', format: 'currency' }]
+};
 
-  // Check if we're in report view
-  useEffect(() => {
-    const isReport = searchParams.get('report') === 'true';
-    setReportView(isReport);
-  }, [searchParams]);
+const getCategories = (expense) => [...new Set(expense.items.map(item => item.category?.name || 'Unknown category'))].join(', ');
+const plural = (count) => `${(count || 0).toLocaleString()} ${count === 1 ? 'expense' : 'expenses'}`;
 
-  // Load expenses on mount
-  useEffect(() => {
-    loadData();
-  }, []);
+const loadStats = async () => (await expenseAPI.getStats()).data.data;
+const loadCategories = async () => (await expenseAPI.getCategories()).data.data;
+const loadReport = async (range) => (await expenseAPI.getStats(range)).data.data;
+const getShares = ({ byCategory }) => byCategory;
 
-  const loadData = async () => {
-    await Promise.all([
-      fetchExpenses(),
-      fetchExpenseStats()
-    ]);
-  };
+const Row = ({ expense, onDelete }) => (
+  <tr className="hover:bg-gray-50">
+    <td className={`${TD} pl-5 whitespace-nowrap text-gray-700`}>{nameDay(expense.expenseDate)}</td>
+    <td className={`${TD} min-w-52`}>
+      <Link to={`/expenses/${expense._id}`} className="font-medium text-gray-900 hover:text-blue-700 hover:underline">{expense.vendor}</Link>
+      <span className="block text-xs text-gray-500">{expense.description}</span>
+    </td>
+    <td className={`${TD} text-gray-700 min-w-40`}>{getCategories(expense)}</td>
+    <MoneyCell className="font-semibold text-gray-900">{formatCurrency(expense.totalAmount)}</MoneyCell>
+    <td className={TD}><Badge {...getExpenseStatus(expense.status)} /></td>
+    <td className={`${TD} text-right whitespace-nowrap`}>
+      <Link to={`/expenses/${expense._id}`} aria-label={`Open ${expense.expenseNumber}`} title="Open" className={ICON_BUTTON}><Eye className="w-4 h-4" /></Link>
+      {['draft', 'pending'].includes(expense.status) && (
+        <Link to={`/expenses/edit/${expense._id}`} aria-label={`Edit ${expense.expenseNumber}`} title="Edit" className={ICON_BUTTON}><Edit className="w-4 h-4" /></Link>
+      )}
+      {expense.status !== 'paid' && (
+        <button type="button" onClick={() => onDelete(expense)} aria-label={`Delete ${expense.expenseNumber}`} title="Delete" className={ICON_BUTTON}>
+          <Trash2 className="w-4 h-4" />
+        </button>
+      )}
+    </td>
+  </tr>
+);
 
-  const handleRefresh = () => {
-    loadData();
-    toast.success('Data refreshed');
-  };
+const ExpenseList = () => {
+  const [typed, setTyped] = useState('');
+  const [status, setStatus] = useState('');
+  const [category, setCategory] = useState('');
+  const [dates, setDates] = useState(NO_DATES);
+  const [sort, setSort] = useState({ key: 'expenseDate', isDown: true });
+  const [deleting, setDeleting] = useState(null);
+  const [isBusy, setIsBusy] = useState(false);
 
-  const handleSearch = () => {
-    setFilters({ search: searchTerm });
-    fetchExpenses();
-  };
+  const stats = useSection(loadStats);
+  const { data: categories } = useSection(loadCategories);
+  const filters = { status, category, ...dates, sortBy: sort.key, sortOrder: sort.isDown ? 'desc' : 'asc' };
+  const { rows, answer, pagination, isReady, failed, loading, reload, search, onPage } = useServerList(expenseAPI.getExpenses, typed, filters);
+  const isFiltered = Boolean(search || status || category || dates.startDate);
+  const steps = stats.data?.steps;
+  const figure = { isReady: Boolean(steps), failed: stats.failed };
 
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter') {
-      handleSearch();
-    }
-  };
-
-  const handleFilterChange = (key, value) => {
-    setFilters({ [key]: value });
-    fetchExpenses();
-  };
-
-  const handleDateRangeChange = (type, value) => {
-    setDateRange(prev => ({ ...prev, [type]: value }));
-  };
-
-  const applyDateRange = () => {
-    setFilters({
-      startDate: dateRange.startDate,
-      endDate: dateRange.endDate
-    });
-    fetchExpenses();
-  };
-
-  const clearDateRange = () => {
-    setDateRange({ startDate: '', endDate: '' });
-    setFilters({ startDate: '', endDate: '' });
-    fetchExpenses();
-  };
-
-  const handleClearFilters = () => {
-    resetFilters();
-    setSearchTerm('');
-    setDateRange({ startDate: '', endDate: '' });
-    fetchExpenses();
-    setShowFilters(false);
-  };
-
-  const handleAddExpense = () => {
-    navigate('/expenses/add');
-  };
-
-  const handleViewExpense = (expense) => {
-    navigate(`/expenses/${expense._id}`);
-  };
-
-  const handleEditExpense = (expense) => {
-    navigate(`/expenses/edit/${expense._id}`);
-  };
-
-  const handleDeleteExpense = (expense) => {
-    setDeleteConfirm(expense);
-  };
-
-  const confirmDelete = async () => {
-    if (deleteConfirm) {
-      const result = await deleteExpense(deleteConfirm._id);
-      if (result.success) {
-        setDeleteConfirm(null);
-        loadData();
-      }
-    }
-  };
-
-  const cancelDelete = () => {
-    setDeleteConfirm(null);
-  };
-
-  // Every expense that matches the filters, not only the page on screen
   const loadExport = async () => {
-    const response = await expenseAPI.getExpenses({ ...filters, page: 1, limit: Math.max(1, pagination.results) });
-    return response.data.data || [];
+    const { data } = await expenseAPI.getExpenses({ ...filters, search, limit: Math.max(1, pagination.results) });
+    return {
+      data: data.data.map(expense => ({
+        ...expense, categories: getCategories(expense), statusLabel: getExpenseStatus(expense.status).label, method: getMethod(expense.paymentMethod)
+      })),
+      summary: data.summary
+    };
   };
 
-  const exportConfig = {
-    title: 'Expenses Report',
-    columns: [
-      { header: 'Date', accessor: 'expenseDate', type: 'date' },
-      { header: 'Expense #', accessor: 'expenseNumber' },
-      { header: 'Vendor', accessor: 'vendor' },
-      { header: 'Description', accessor: 'description' },
-      { header: 'Total (KSh)', accessor: 'totalAmount', type: 'currency' },
-      { header: 'Status', accessor: 'status' }
-    ]
-  };
-
-  const handlePageChange = (newPage) => {
-    setPage(newPage);
-    fetchExpenses();
-  };
-
-  const activeFilterCount = (filters.search ? 1 : 0) +
-    (filters.status ? 1 : 0) +
-    (filters.category ? 1 : 0) +
-    (filters.startDate ? 1 : 0) +
-    (filters.endDate ? 1 : 0);
-
-  // Check if user is admin
-  if (user?.role !== 'admin') {
-    navigate('/dashboard');
-    return null;
-  }
-
-  const getPageTitle = () => {
-    if (reportView) {
-      return 'Expense Reports';
+  const handleDelete = async () => {
+    setIsBusy(true);
+    try {
+      await expenseAPI.remove(deleting._id);
+      toast.success('Expense deleted');
+      setDeleting(null);
+      reload();
+      stats.reload();
+    } catch (error) {
+      toast.error(getErrorMessage(error));
     }
-    return 'Expense Management';
-  };
-
-  const getPageDescription = () => {
-    if (reportView) {
-      return 'Analyze and review expense reports across the institution';
-    }
-    return 'Track and manage all institutional expenses';
+    setIsBusy(false);
   };
 
   return (
     <>
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-                <Receipt className="w-8 h-8 mr-3 text-red-600" />
-                {getPageTitle()}
-              </h1>
-              <p className="mt-2 text-gray-600">
-                {getPageDescription()}
-              </p>
-              {reportView && (
-                <div className="mt-2 flex items-center space-x-2">
-                  <span className="text-xs text-gray-500">Viewing report mode</span>
-                  <button
-                    onClick={() => navigate('/expenses')}
-                    className="text-xs text-blue-600 hover:text-blue-700"
-                  >
-                    Switch to list view
-                  </button>
-                </div>
-              )}
+      <Figures count={4}>
+        <Figure isMain icon={Receipt} label="Spent so far" value={formatCurrency(stats.data?.total)} note={`${plural(stats.data?.count)}, approved or paid`} {...figure} />
+        <Figure icon={Hourglass} color="bg-orange-50 text-orange-700" label="To approve" value={formatCurrency(steps?.pending.total)} note={plural(steps?.pending.count)} {...figure} />
+        <Figure icon={CreditCard} color="bg-blue-50 text-blue-700" label="To pay" value={formatCurrency(steps?.approved.total)} note={plural(steps?.approved.count)} {...figure} />
+        <Figure icon={FilePen} color="bg-gray-100 text-gray-600" label="Drafts" value={formatCurrency(steps?.draft.total)} note={plural(steps?.draft.count)} {...figure} />
+      </Figures>
+
+      {failed ? <LoadFailed onRetry={reload}>The expenses could not be loaded.</LoadFailed> : (
+        <section className={`${CARD} overflow-hidden`} aria-label="Expenses" aria-busy={loading}>
+          <div className="p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row gap-2 justify-between">
+              <SearchBox value={typed} onChange={setTyped} placeholder="Search who was paid, item or number" className="w-full sm:max-w-96" />
+              <ExportButtons loadData={loadExport} config={exportConfig} filename="expenses" disabled={!pagination.results} />
             </div>
-
-            <div className="mt-4 sm:mt-0 flex space-x-3">
-              <button
-                onClick={handleRefresh}
-                disabled={loading}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 transition-colors"
-              >
-                <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
-
-              <ExportButtons
-                loadData={loadExport}
-                config={exportConfig}
-                filename="expenses"
-              />
-
-              {!reportView && (
-                <button
-                  onClick={handleAddExpense}
-                  className="inline-flex items-center px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-gradient-to-r from-red-600 to-orange-700 hover:from-red-700 hover:to-orange-800 transition-all shadow-sm hover:shadow-md"
-                >
-                  <Plus className="w-4 h-4 mr-2" />
-                  Add Expense
-                </button>
-              )}
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2">
+              <Filter label="All categories" value={category} onChange={setCategory} options={(categories || []).map(({ _id, name, depth }) => [_id, `${'\u2003'.repeat(depth)}${name}`])} />
+              <Filter label="All statuses" value={status} onChange={setStatus} options={EXPENSE_STATUSES} />
+              <RangePicker onChange={setDates} start="any" ranges={RANGES} />
+              {isReady && <p className="sm:ml-auto text-sm text-gray-600">Spent <strong className="text-gray-900">{formatCurrency(answer.summary.spent)}</strong></p>}
             </div>
           </div>
-        </div>
-
-        {/* Summary Cards */}
-        <ExpenseSummaryCards stats={expenseStats} loading={loading} />
-
-        {/* Search and Filters */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-3 sm:space-y-0">
-            <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Search by expense number, vendor, or description..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                onKeyPress={handleKeyPress}
-                className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
-              />
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={handleSearch}
-                className="px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 transition-colors"
-              >
-                Search
-              </button>
-
-              <button
-                onClick={() => setShowFilters(!showFilters)}
-                className={`inline-flex items-center px-4 py-2 border rounded-lg text-sm font-medium transition-colors ${
-                  activeFilterCount > 0
-                    ? 'bg-red-100 border-red-300 text-red-700'
-                    : 'border-gray-300 text-gray-700 bg-white hover:bg-gray-50'
-                }`}
-              >
-                <Filter className="w-4 h-4 mr-2" />
-                Filters
-                {activeFilterCount > 0 && (
-                  <span className="ml-2 bg-red-600 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Filters Panel */}
-          {showFilters && (
-            <div className="mt-4 pt-4 border-t border-gray-200">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* Status Filter */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Status
-                  </label>
-                  <select
-                    value={filters.status}
-                    onChange={(e) => handleFilterChange('status', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
-                  >
-                    <option value="">All Statuses</option>
-                    <option value="draft">Draft</option>
-                    <option value="pending">Pending Approval</option>
-                    <option value="approved">Approved</option>
-                    <option value="paid">Paid</option>
-                    <option value="cancelled">Cancelled</option>
-                  </select>
-                </div>
-
-                {/* Category Filter */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Category
-                  </label>
-                  <select
-                    value={filters.category}
-                    onChange={(e) => handleFilterChange('category', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
-                  >
-                    <option value="">All Categories</option>
-                    {/* Categories will be populated from store */}
-                  </select>
-                </div>
-
-                {/* Vendor Filter */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Vendor
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Search by vendor..."
-                    value={filters.vendor || ''}
-                    onChange={(e) => handleFilterChange('vendor', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
-                  />
-                </div>
-
-                {/* Date Range */}
-                <div className="md:col-span-3">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Date Range
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-3">
-                    <input
-                      type="date"
-                      value={dateRange.startDate}
-                      onChange={(e) => handleDateRangeChange('startDate', e.target.value)}
-                      className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
-                      placeholder="Start Date"
-                    />
-                    <span className="text-gray-500 self-center">to</span>
-                    <input
-                      type="date"
-                      value={dateRange.endDate}
-                      onChange={(e) => handleDateRangeChange('endDate', e.target.value)}
-                      className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
-                      placeholder="End Date"
-                    />
-                    <div className="flex space-x-2">
-                      <button
-                        onClick={applyDateRange}
-                        className="px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 transition-colors"
-                      >
-                        Apply
-                      </button>
-                      <button
-                        onClick={clearDateRange}
-                        className="px-4 py-2 border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors"
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  </div>
-                </div>
+          {!isReady ? <RowsOutline /> : rows.length ? (
+            <div className={loading ? 'opacity-60' : ''}>
+              <div className="relative overflow-x-auto">
+                <table className={TABLE}>
+                  <thead className="border-y border-gray-100 bg-gray-50">
+                    <tr>
+                      <SortHeading label="Date" field="expenseDate" sort={sort} onSort={setSort} className="pl-5" />
+                      <SortHeading label="Paid to" field="vendor" sort={sort} onSort={setSort} />
+                      <th scope="col" className={TH}>Category</th>
+                      <SortHeading label="Total" field="totalAmount" sort={sort} onSort={setSort} isRight />
+                      <th scope="col" className={TH}>Status</th>
+                      <th scope="col" className={TH}><span className="sr-only">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {rows.map(expense => <Row key={expense._id} expense={expense} onDelete={setDeleting} />)}
+                  </tbody>
+                </table>
               </div>
-
-              {/* Clear Filters Button */}
-              {activeFilterCount > 0 && (
-                <div className="mt-4 flex justify-end">
-                  <button
-                    onClick={handleClearFilters}
-                    className="text-sm text-red-600 hover:text-red-700 flex items-center"
-                  >
-                    <X className="w-4 h-4 mr-1" />
-                    Clear all filters
-                  </button>
-                </div>
-              )}
+              <ServerPager pagination={pagination} onPage={onPage} noun="expenses" />
             </div>
+          ) : (
+            <Empty icon={Receipt} title={isFiltered ? 'No expenses match' : 'No expenses yet'}>
+              {isFiltered ? 'Try another name, category or date.' : 'Record the first one to begin.'}
+            </Empty>
           )}
-        </div>
+        </section>
+      )}
 
-        {/* Expenses Table */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          <ExpenseTable
-            expenses={expenses}
-            loading={loading}
-            onView={handleViewExpense}
-            onEdit={handleEditExpense}
-            onDelete={handleDeleteExpense}
-          />
-        </div>
-
-        {/* Pagination */}
-        {pagination.total > 1 && (
-          <div className="mt-6 flex items-center justify-between">
-            <div className="text-sm text-gray-700">
-              Showing page {pagination.current} of {pagination.total} ({pagination.results} total expenses)
-            </div>
-            <div className="flex space-x-2">
-              <button
-                onClick={() => handlePageChange(pagination.current - 1)}
-                disabled={pagination.current === 1}
-                className="px-3 py-1 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                Previous
-              </button>
-              <button
-                onClick={() => handlePageChange(pagination.current + 1)}
-                disabled={pagination.current === pagination.total}
-                className="px-3 py-1 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Delete Confirmation Modal */}
-        {deleteConfirm && (
-          <div className="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
-            <div className="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-xl bg-white">
-              <div className="mt-3">
-                <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-100">
-                  <Trash2 className="h-6 w-6 text-red-600" />
-                </div>
-                <div className="mt-3 text-center">
-                  <h3 className="text-lg leading-6 font-medium text-gray-900">
-                    Delete Expense
-                  </h3>
-                  <div className="mt-2">
-                    <p className="text-sm text-gray-500">
-                      Are you sure you want to delete expense{' '}
-                      <span className="font-semibold">{deleteConfirm.expenseNumber}</span>?
-                    </p>
-                    {deleteConfirm.status === 'paid' && (
-                      <p className="text-sm text-red-500 mt-2">
-                        ⚠️ Warning: This expense has already been paid. 
-                        Deleting it may affect financial records.
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <div className="mt-4 flex space-x-3">
-                  <button
-                    onClick={cancelDelete}
-                    className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={confirmDelete}
-                    className="flex-1 px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-red-600 hover:bg-red-700 transition-colors"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+      {deleting && (
+        <ConfirmDelete title="Delete expense" isBusy={isBusy} onCancel={() => setDeleting(null)} onConfirm={handleDelete}>
+          <p>Delete {formatCurrency(deleting.totalAmount)} to <strong>{deleting.vendor}</strong> on {nameDay(deleting.expenseDate)}? This cannot be undone.</p>
+        </ConfirmDelete>
+      )}
     </>
+  );
+};
+
+const Expenses = () => {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'reports' ? 'reports' : 'list';
+  const show = useCallback((key) => setParams(key === 'list' ? {} : { tab: key }, { replace: true }), [setParams]);
+
+  return (
+    <div className={PAGE}>
+      <PageHeader title="Expenses" note="What the college spends, from request to payment">
+        <Link to="/expenses/categories" className={SECONDARY}><FolderTree className="w-4 h-4 mr-2" />Categories and budgets</Link>
+        <Link to="/expenses/add" className={PRIMARY}><Plus className="w-4 h-4 mr-2" />Record expense</Link>
+      </PageHeader>
+      <Tabs label="Parts of the page" active={tab} onChange={show} tabs={[['list', 'All expenses'], ['reports', 'Reports']]} />
+      {tab === 'list' ? <ExpenseList /> : (
+        <MoneyReport
+          load={loadReport} getRows={getShares} color={ORANGE} label="Spent"
+          columnsTitle="Money spent each month" sharesTitle="Where it went" empty="Nothing was spent in this period"
+          renderFigures={({ data, figure }) => (
+            <Figures count={3}>
+              <Figure isMain icon={Receipt} label="Spent" value={formatCurrency(data?.total)} note="Approved or paid, in this period" {...figure} />
+              <Figure icon={Hash} color="bg-blue-50 text-blue-700" label="Expenses" value={data?.count.toLocaleString()} note="Approved or paid" {...figure} />
+              <Figure icon={Calculator} color="bg-emerald-50 text-emerald-700" label="Average" value={formatCurrency(data?.average)} note="Each expense" {...figure} />
+            </Figures>
+          )}
+        />
+      )}
+    </div>
   );
 };
 

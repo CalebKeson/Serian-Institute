@@ -85,7 +85,7 @@ const SECTIONS = [
           { name: 'All Expenses', href: '/expenses', icon: TrendingDown },
           { name: 'Record Expense', href: '/expenses/add', icon: Plus },
           { name: 'Expense Categories', href: '/expenses/categories', icon: FolderTree },
-          { name: 'Expense Reports', href: '/expenses?report=true', icon: FileText }
+          { name: 'Expense Reports', href: '/expenses?tab=reports', icon: FileText }
         ]
       },
       {
@@ -110,8 +110,7 @@ const SECTIONS = [
         submenu: [
           { name: 'All Directors', href: '/directors', icon: Users },
           { name: 'Add Director', href: '/directors/add', icon: Plus },
-          { name: 'Director Investments', href: '/directors?tab=investments', icon: TrendingUp },
-          { name: 'Director Reports', href: '/directors?tab=reports', icon: FileText }
+          { name: 'Director Investments', href: '/directors?tab=investments', icon: TrendingUp }
         ]
       }
     ]

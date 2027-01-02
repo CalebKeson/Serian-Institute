@@ -59,7 +59,10 @@ export const getRange = (key) => {
     lastMonth: () => toDay(year, month - 1, 1),
     30: () => addDays(today, -29),
     90: () => addDays(today, -89),
-    year: () => toDay(year, 1, 1)
+    year: () => toDay(year, 1, 1),
+    lastYear: () => toDay(year - 1, 1, 1),
+    '12months': () => toDay(year, month - 11, 1)
   };
-  return { startDate: starts[key](), endDate: key === 'lastMonth' ? toDay(year, month, 0) : today };
+  const ends = { lastMonth: () => toDay(year, month, 0), lastYear: () => toDay(year - 1, 12, 31) };
+  return { startDate: starts[key](), endDate: ends[key]?.() || today };
 };

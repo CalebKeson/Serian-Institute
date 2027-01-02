@@ -54,8 +54,7 @@ const INSTRUCTOR = {
 const SALARY = {
   pending: { label: 'Not paid', color: RED },
   partial: { label: 'Part paid', color: ORANGE },
-  paid: { label: 'Paid', color: GREEN },
-  overdue: { label: 'Overdue', color: RED }
+  paid: { label: 'Paid', color: GREEN }
 };
 
 const TEACHING = {
@@ -65,5 +64,12 @@ const TEACHING = {
 };
 
 export const getInstructorStatus = (status) => INSTRUCTOR[status] || INSTRUCTOR.inactive;
-export const getSalaryStatus = (status) => SALARY[status] || SALARY.pending;
+/** Such as "October 2026", the way salary payments name their month */
+export const nameMonth = (date = new Date()) => date.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+
+/** Whether an instructor has had this month's salary */
+export const getSalaryStatus = ({ salary, salaryPayments = [] }) => {
+  const paid = salaryPayments.filter(payment => payment.paidForMonth === nameMonth()).reduce((sum, payment) => sum + payment.amount, 0);
+  return SALARY[!paid ? 'pending' : paid < salary ? 'partial' : 'paid'];
+};
 export const getTeachingStatus = (status) => TEACHING[status] || TEACHING.available;

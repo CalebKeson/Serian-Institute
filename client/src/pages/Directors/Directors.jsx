@@ -1,343 +1,140 @@
 // src/pages/Directors/Directors.jsx
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
-import {
-  Users,
-  UserPlus,
-  Search,
-  Filter,
-  RefreshCw,
-  ChevronDown,
-  ChevronUp,
-  Eye,
-  Edit,
-  Trash2,
-  UserCheck,
-  UserX,
-  TrendingUp,
-  Wallet,
-  CreditCard,
-  AlertCircle,
-  Plus,
-  X
-} from 'lucide-react';
-import { useDirectorStore } from '../../stores/directorStore';
-import { useAuthStore } from '../../stores/authStore';
-import DirectorTable from '../../components/Directors/DirectorTable';
-import DirectorSummaryCards from '../../components/Directors/DirectorSummaryCards';
+// The directors, what each put in, and what the college still owes them.
+
+import React, { useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { Edit, Eye, HandCoins, Landmark, Plus, TrendingUp, Undo2, Users } from 'lucide-react';
+import { Badge, Empty, Figures, Tabs } from '../../components/Common/PageKit';
+import Figure from '../../components/Dashboard/Figure';
 import ExportButtons from '../../components/Fees/ExportButtons';
+import { LoadFailed, PageHeader, Pager, Person, RowsOutline, SearchBox } from '../../components/Fees/FeesKit';
+import DirectorMoney from '../../components/Money/DirectorMoney';
+import { Filter, Head, MoneyCell } from '../../components/Money/MoneyKit';
+import { directorAPI } from '../../services/directorAPI';
 import { formatCurrency } from '../../utils/feeFormatter';
-import toast from 'react-hot-toast';
+import { CARD, ICON_BUTTON, PAGE, PRIMARY, TABLE, TD } from '../../utils/feesStyles';
+import { getActive, getKind, getLabel, getMethod, ROLES } from '../../utils/money';
+import { usePages } from '../../utils/usePages';
+import { useSection } from '../../utils/useSection';
+
+const KINDS = ['equity', 'loan', 'donation', 'repayment', 'dividend'].map(kind => [kind, getKind(kind).label]);
+
+const directorConfig = {
+  title: 'Directors Report',
+  columns: [
+    { header: 'Name', accessor: 'name' }, { header: 'Role', accessor: 'roleLabel' },
+    { header: 'Share', accessor: 'shareholding', type: 'percentage' },
+    { header: 'Put in (KSh)', accessor: 'invested', type: 'currency' },
+    { header: 'Loans paid back (KSh)', accessor: 'repaid', type: 'currency' },
+    { header: 'Dividends (KSh)', accessor: 'dividends', type: 'currency' },
+    { header: 'Still owed (KSh)', accessor: 'owed', type: 'currency' },
+    { header: 'Phone', accessor: 'phone', optional: true }, { header: 'Email', accessor: 'email', optional: true }
+  ]
+};
+const moneyConfig = {
+  title: 'Money In and Out for Directors',
+  columns: [
+    { header: 'Date', accessor: 'date', type: 'date' }, { header: 'Director', accessor: 'directorName' },
+    { header: 'What it was', accessor: 'kindLabel' },
+    { header: 'Money in (KSh)', accessor: 'in', type: 'currency' }, { header: 'Money out (KSh)', accessor: 'out', type: 'currency' },
+    { header: 'Paid by', accessor: 'methodLabel' }, { header: 'Reference', accessor: 'reference' }
+  ]
+};
+
+const load = async () => (await directorAPI.getDirectors()).data;
+const has = (text, ...values) => values.some(value => value?.toLowerCase().includes(text.trim().toLowerCase()));
+
+const DirectorTable = ({ directors }) => (
+  <div className="relative overflow-x-auto">
+    <table className={TABLE}>
+      <Head titles={['Director', 'Role', ['Share', 'right'], ['Put in', 'right'], ['Paid back', 'right'], ['Still owed', 'right'], 'Status', 'Actions']} />
+      <tbody className="divide-y divide-gray-100 text-gray-700">
+        {directors.map(({ _id, name, phone, role, shareholding, money, isActive }) => (
+          <tr key={_id} className="hover:bg-gray-50">
+            <td className={`${TD} pl-5 min-w-52`}>
+              <Link to={`/directors/${_id}`} className="hover:underline"><Person name={name} note={phone} /></Link>
+            </td>
+            <td className={TD}>{getLabel(ROLES, role)}</td>
+            <MoneyCell>{shareholding}%</MoneyCell>
+            <MoneyCell className="font-semibold text-gray-900">{formatCurrency(money.invested)}</MoneyCell>
+            <MoneyCell>{formatCurrency(money.repaid)}</MoneyCell>
+            <MoneyCell className={money.owed ? 'font-medium text-orange-700' : ''}>{formatCurrency(money.owed)}</MoneyCell>
+            <td className={TD}><Badge {...getActive(isActive)} /></td>
+            <td className={`${TD} text-right whitespace-nowrap`}>
+              <Link to={`/directors/${_id}`} aria-label={`Open ${name}`} title="Open" className={ICON_BUTTON}><Eye className="w-4 h-4" /></Link>
+              <Link to={`/directors/edit/${_id}`} aria-label={`Edit ${name}`} title="Edit" className={ICON_BUTTON}><Edit className="w-4 h-4" /></Link>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
 
 const Directors = () => {
-  const navigate = useNavigate();
-  const { user } = useAuthStore();
-  const {
-    directors,
-    directorSummary,
-    loading,
-    filters,
-    fetchDirectors,
-    fetchDirectorSummary,
-    deleteDirector,
-    setFilters,
-    resetFilters
-  } = useDirectorStore();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'investments' ? 'investments' : 'list';
+  const [typed, setTyped] = useState('');
+  const [kind, setKind] = useState('');
+  const { data, failed, reload } = useSection(load);
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
-  const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const directors = data?.data || [];
+  const sum = (field) => directors.reduce((total, director) => total + director.money[field], 0);
+  const active = directors.filter(director => director.isActive).length;
+  const figure = { isReady: Boolean(data), failed };
 
-  // Load directors on mount
-  useEffect(() => {
-    loadData();
-  }, []);
+  const people = directors.filter(({ name, email, phone }) => has(typed, name, email, phone));
+  const money = (data?.money || []).filter(row => (!kind || row.kind === kind) && has(typed, row.directorName, row.reference, row.description));
+  const pages = usePages(tab === 'list' ? people : money, `${tab}|${typed}|${kind}`);
+  const isEmpty = !(tab === 'list' ? directors : data?.money)?.length;
 
-  const loadData = async () => {
-    await Promise.all([
-      fetchDirectors(),
-      fetchDirectorSummary()
-    ]);
-  };
-
-  const handleRefresh = () => {
-    loadData();
-    toast.success('Data refreshed');
-  };
-
-  const handleSearch = () => {
-    setFilters({ search: searchTerm });
-    fetchDirectors();
-  };
-
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter') {
-      handleSearch();
-    }
-  };
-
-  const handleFilterChange = (key, value) => {
-    setFilters({ [key]: value });
-    fetchDirectors();
-  };
-
-  const handleClearFilters = () => {
-    resetFilters();
-    setSearchTerm('');
-    fetchDirectors();
-    setShowFilters(false);
-  };
-
-  const handleAddDirector = () => {
-    navigate('/directors/add');
-  };
-
-  const handleViewDirector = (director) => {
-    navigate(`/directors/${director._id}`);
-  };
-
-  const handleEditDirector = (director) => {
-    navigate(`/directors/edit/${director._id}`);
-  };
-
-  const handleDeleteDirector = (director) => {
-    setDeleteConfirm(director);
-  };
-
-  const confirmDelete = async () => {
-    if (deleteConfirm) {
-      const result = await deleteDirector(deleteConfirm._id);
-      if (result.success) {
-        setDeleteConfirm(null);
-        loadData();
-      }
-    }
-  };
-
-  const cancelDelete = () => {
-    setDeleteConfirm(null);
-  };
-
-  const exportData = directors.map(d => ({
-    ...d,
-    role: d.role?.toUpperCase() || 'MEMBER',
-    totalInvested: d.totalInvested || 0,
-    totalRepaid: d.totalRepaid || 0,
-    outstandingBalance: d.outstandingBalance || 0,
-    status: d.isActive ? 'Active' : 'Inactive'
-  }));
-
-  const exportConfig = {
-    title: 'Directors Report',
-    columns: [
-      { header: 'Name', accessor: 'name' },
-      { header: 'Email', accessor: 'email' },
-      { header: 'Phone', accessor: 'phone' },
-      { header: 'Role', accessor: 'role' },
-      { header: 'Total Invested (KSh)', accessor: 'totalInvested', type: 'currency' },
-      { header: 'Total Repaid (KSh)', accessor: 'totalRepaid', type: 'currency' },
-      { header: 'Outstanding (KSh)', accessor: 'outstandingBalance', type: 'currency' },
-      { header: 'Status', accessor: 'status' }
-    ]
-  };
-
-  // Check if user is admin
-  if (user?.role !== 'admin') {
-    navigate('/dashboard');
-    return null;
-  }
-
-  const activeFilterCount = (filters.search ? 1 : 0) + (filters.isActive !== undefined && filters.isActive !== true ? 1 : 0);
+  const show = (key) => setParams(key === 'list' ? {} : { tab: key }, { replace: true });
+  const exported = tab === 'list'
+    ? { config: directorConfig, filename: 'directors', data: people.map(({ money: totals, ...director }) => ({ ...director, ...totals, roleLabel: getLabel(ROLES, director.role) })) }
+    : {
+      config: moneyConfig, filename: 'director_money',
+      data: money.map(row => ({
+        ...row, kindLabel: getKind(row.kind).label, methodLabel: getMethod(row.method), in: row.isIn ? row.amount : 0, out: row.isIn ? 0 : row.amount
+      }))
+    };
 
   return (
-    <>
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-                <Users className="w-8 h-8 mr-3 text-blue-600" />
-                Directors Management
-              </h1>
-              <p className="mt-2 text-gray-600">
-                Manage directors, track investments, and monitor repayments
-              </p>
-            </div>
+    <div className={PAGE}>
+      <PageHeader title="Directors" note="What they put in, and what the college owes them">
+        <Link to="/directors/add" className={PRIMARY}><Plus className="w-4 h-4 mr-2" />Add director</Link>
+      </PageHeader>
 
-            <div className="mt-4 sm:mt-0 flex space-x-3">
-              <button
-                onClick={handleRefresh}
-                disabled={loading}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 transition-colors"
-              >
-                <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
+      <Figures count={4}>
+        <Figure isMain icon={Landmark} label="Put in" value={formatCurrency(sum('invested'))} note="Shares, loans and gifts" {...figure} />
+        <Figure icon={HandCoins} color="bg-orange-50 text-orange-700" label="Still owed" value={formatCurrency(sum('owed'))} note="Loans not paid back" {...figure} />
+        <Figure icon={Undo2} color="bg-emerald-50 text-emerald-700" label="Paid back" value={formatCurrency(sum('repaid'))} note="Of the loans" {...figure} />
+        <Figure icon={Users} color="bg-blue-50 text-blue-700" label="Directors" value={directors.length} note={`${active} active`} {...figure} />
+      </Figures>
 
-              <ExportButtons
-                data={exportData}
-                config={exportConfig}
-                filename="directors"
-              />
+      <Tabs label="Parts of the page" active={tab} onChange={show} tabs={[['list', 'All directors'], ['investments', 'Money in and out']]} />
 
-              <button
-                onClick={handleAddDirector}
-                className="inline-flex items-center px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-gradient-to-r from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 transition-all shadow-sm hover:shadow-md"
-              >
-                <UserPlus className="w-4 h-4 mr-2" />
-                Add Director
-              </button>
-            </div>
+      {failed ? <LoadFailed onRetry={reload}>The directors could not be loaded.</LoadFailed> : (
+        <section className={`${CARD} overflow-hidden`} aria-label={tab === 'list' ? 'Directors' : 'Money in and out'}>
+          <div className="p-5 flex flex-col sm:flex-row sm:flex-wrap gap-2">
+            <SearchBox value={typed} onChange={setTyped} placeholder={tab === 'list' ? 'Search name, phone or email' : 'Search director or reference'} className="w-full sm:w-80" />
+            {tab === 'investments' && <Filter label="Everything" value={kind} onChange={setKind} options={KINDS} />}
+            <div className="sm:ml-auto"><ExportButtons {...exported} includeDateRange={false} disabled={!exported.data.length} /></div>
           </div>
-        </div>
-
-        {/* Summary Cards */}
-        <DirectorSummaryCards summary={directorSummary} loading={loading} />
-
-        {/* Search and Filters */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-3 sm:space-y-0">
-            <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Search directors by name, email, or role..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                onKeyPress={handleKeyPress}
-                className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              />
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={handleSearch}
-                className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
-              >
-                Search
-              </button>
-
-              <button
-                onClick={() => setShowFilters(!showFilters)}
-                className={`inline-flex items-center px-4 py-2 border rounded-lg text-sm font-medium transition-colors ${
-                  activeFilterCount > 0
-                    ? 'bg-blue-100 border-blue-300 text-blue-700'
-                    : 'border-gray-300 text-gray-700 bg-white hover:bg-gray-50'
-                }`}
-              >
-                <Filter className="w-4 h-4 mr-2" />
-                Filters
-                {activeFilterCount > 0 && (
-                  <span className="ml-2 bg-blue-600 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Filters Panel */}
-          {showFilters && (
-            <div className="mt-4 pt-4 border-t border-gray-200">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* Status Filter */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Status
-                  </label>
-                  <select
-                    value={filters.isActive === undefined ? 'all' : filters.isActive ? 'active' : 'inactive'}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      if (value === 'all') {
-                        handleFilterChange('isActive', undefined);
-                      } else if (value === 'active') {
-                        handleFilterChange('isActive', true);
-                      } else {
-                        handleFilterChange('isActive', false);
-                      }
-                    }}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  >
-                    <option value="all">All Directors</option>
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Clear Filters Button */}
-              {activeFilterCount > 0 && (
-                <div className="mt-4 flex justify-end">
-                  <button
-                    onClick={handleClearFilters}
-                    className="text-sm text-blue-600 hover:text-blue-700 flex items-center"
-                  >
-                    <X className="w-4 h-4 mr-1" />
-                    Clear all filters
-                  </button>
-                </div>
-              )}
-            </div>
+          {!data ? <RowsOutline /> : pages.shown.length ? (
+            <>
+              {tab === 'list' ? <DirectorTable directors={pages.shown} /> : <DirectorMoney rows={pages.shown} />}
+              <Pager {...pages.pager} />
+            </>
+          ) : tab === 'list' ? (
+            <Empty icon={Users} title={isEmpty ? 'No directors yet' : 'No directors match'}>{isEmpty ? 'Add the first one to begin.' : 'Try another name.'}</Empty>
+          ) : (
+            <Empty icon={TrendingUp} title={isEmpty ? 'Nothing recorded yet' : 'Nothing matches'}>
+              {isEmpty ? 'Open a director to record an investment.' : 'Try another name or kind.'}
+            </Empty>
           )}
-        </div>
-
-        {/* Directors Table */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          <DirectorTable
-            directors={directors}
-            loading={loading}
-            onView={handleViewDirector}
-            onEdit={handleEditDirector}
-            onDelete={handleDeleteDirector}
-          />
-        </div>
-
-        {/* Delete Confirmation Modal */}
-        {deleteConfirm && (
-          <div className="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
-            <div className="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-xl bg-white">
-              <div className="mt-3">
-                <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-100">
-                  <Trash2 className="h-6 w-6 text-red-600" />
-                </div>
-                <div className="mt-3 text-center">
-                  <h3 className="text-lg leading-6 font-medium text-gray-900">
-                    Delete Director
-                  </h3>
-                  <div className="mt-2">
-                    <p className="text-sm text-gray-500">
-                      Are you sure you want to delete <span className="font-semibold">{deleteConfirm.name}</span>?
-                    </p>
-                    {deleteConfirm.totalInvested > 0 && (
-                      <p className="text-sm text-red-500 mt-2">
-                        ⚠️ Warning: This director has invested {formatCurrency(deleteConfirm.totalInvested)}. 
-                        This action cannot be undone.
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <div className="mt-4 flex space-x-3">
-                  <button
-                    onClick={cancelDelete}
-                    className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={confirmDelete}
-                    className="flex-1 px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-red-600 hover:bg-red-700 transition-colors"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </>
+        </section>
+      )}
+    </div>
   );
 };
 

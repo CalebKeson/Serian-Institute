@@ -249,25 +249,6 @@ instructorSchema.methods.updateWorkload = async function () {
   return this.currentWorkload;
 };
 
-// Method to calculate salary balance
-instructorSchema.methods.calculateSalaryBalance = function () {
-  const totalPaid = this.salaryPayments.reduce(
-    (sum, payment) => sum + payment.amount,
-    0,
-  );
-  this.salaryBalance = this.salary - totalPaid;
-
-  if (this.salaryBalance <= 0) {
-    this.salaryStatus = "paid";
-  } else if (totalPaid > 0 && this.salaryBalance > 0) {
-    this.salaryStatus = "partial";
-  } else {
-    this.salaryStatus = "pending";
-  }
-
-  return this.salaryBalance;
-};
-
 // Virtual for years of service
 instructorSchema.virtual("yearsOfService").get(function () {
   const now = new Date();

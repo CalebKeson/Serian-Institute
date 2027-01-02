@@ -1,5 +1,6 @@
 // models/IncomeTransaction.model.js
 import mongoose from 'mongoose';
+import { nextNumber } from '../utils/money.js';
 
 const incomeTransactionSchema = new mongoose.Schema({
   transactionNumber: {
@@ -122,40 +123,15 @@ const incomeTransactionSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Generate transaction number before save
-incomeTransactionSchema.pre('save', async function(next) {
-  if (this.isNew) {
-    const date = new Date();
-    const year = date.getFullYear().toString().slice(-2);
-    const month = (date.getMonth() + 1).toString().padStart(2, '0');
-    
-    // Highest number so far plus one, read inside the same session so several
-    // records saved together each get their own
-    const [highest] = await mongoose.model('IncomeTransaction').aggregate([
-      {
-        $group: {
-          _id: null,
-          number: {
-            $max: {
-              $convert: {
-                input: { $arrayElemAt: [{ $split: ['$transactionNumber', '-'] }, 2] },
-                to: 'int',
-                onError: 0,
-                onNull: 0
-              }
-            }
-          }
-        }
-      }
-    ]).session(this.$session());
-    const sequence = ((highest?.number || 0) + 1).toString().padStart(4, '0');
-    
-    this.transactionNumber = `INC-${year}${month}-${sequence}`;
+// Numbered before the check for missing fields, which needs the number
+incomeTransactionSchema.pre('validate', async function() {
+  if (this.isNew && !this.transactionNumber) {
+    this.transactionNumber = await nextNumber(this.constructor, 'transactionNumber', 'INC', this.$session());
   }
-  
-  // Calculate unallocated amount
+});
+
+incomeTransactionSchema.pre('save', function(next) {
   this.unallocatedAmount = this.amount - this.allocatedAmount;
-  
   next();
 });
 

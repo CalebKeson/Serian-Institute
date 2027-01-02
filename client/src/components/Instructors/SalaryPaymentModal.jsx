@@ -3,16 +3,22 @@ import React, { useState } from 'react';
 import { useInstructorStore } from '../../stores/instructorStore';
 import { formatCurrency } from '../../utils/feeFormatter';
 import { INPUT, LABEL, PRIMARY, SECONDARY } from '../../utils/feesStyles';
+import { nameMonth } from '../../utils/statusBadges';
 import { useFormFields } from '../../utils/useFormFields';
 import { Dialog, TextField } from '../Common/PageKit';
 
 const METHODS = ['Bank Transfer', 'Cheque', 'Cash', 'Mobile Money'].map(method => [method, method]);
-const getMonth = () => new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+// This month and the eleven before it
+const getMonths = () => Array.from({ length: 12 }, (_, i) => {
+  const today = new Date();
+  const month = nameMonth(new Date(today.getFullYear(), today.getMonth() - i, 1));
+  return [month, month];
+});
 
 const SalaryPaymentModal = ({ instructor, onClose, onSuccess }) => {
   const recordSalaryPayment = useInstructorStore(s => s.recordSalaryPayment);
   const { form, field, setErrors } = useFormFields({
-    amount: '', paidForMonth: '', paymentMethod: 'Bank Transfer', transactionReference: '', notes: ''
+    amount: '', paidForMonth: nameMonth(), paymentMethod: 'Bank Transfer', transactionReference: '', notes: ''
   });
   const [isSaving, setIsSaving] = useState(false);
 
@@ -22,7 +28,6 @@ const SalaryPaymentModal = ({ instructor, onClose, onSuccess }) => {
     const errors = {};
     if (!(amount > 0)) errors.amount = 'Enter the amount paid';
     else if (amount > instructor.salary) errors.amount = `This is more than the monthly salary of ${formatCurrency(instructor.salary)}`;
-    if (!form.paidForMonth.trim()) errors.paidForMonth = 'Say which month this is for';
     setErrors(errors);
     if (Object.keys(errors).length) return;
 
@@ -47,7 +52,7 @@ const SalaryPaymentModal = ({ instructor, onClose, onSuccess }) => {
     >
       <form id="salary-payment" onSubmit={handleSubmit} noValidate className="space-y-4">
         <TextField {...field('amount')} type="number" inputMode="numeric" min="0" label="Amount paid (KSh) *" />
-        <TextField {...field('paidForMonth')} label="For which month *" placeholder={getMonth()} />
+        <TextField {...field('paidForMonth')} label="For which month" options={getMonths()} />
         <TextField {...field('paymentMethod')} label="Paid by" options={METHODS} />
         <TextField {...field('transactionReference')} label="Reference (optional)" />
         <div>

@@ -9,8 +9,9 @@ import {
   approveExpense,
   payExpense,
   getExpenseStats,
-  getExpensesByCategory,
-  submitForApproval 
+  submitForApproval,
+  returnToDraft,
+  undoPayment
 } from '../controllers/expense.controller.js';
 import { auth, adminAuth } from '../middleware/auth.js';
 
@@ -22,7 +23,6 @@ router.use(adminAuth);
 
 // Stats and summary routes (must come before /:id routes)
 router.get('/stats', getExpenseStats);
-router.get('/by-category/:categoryId', getExpensesByCategory);
 
 // Main CRUD routes
 router.get('/', getExpenses);
@@ -35,5 +35,7 @@ router.delete('/:id', deleteExpense);
 router.post('/:id/submit', submitForApproval); 
 router.post('/:id/approve', approveExpense);
 router.post('/:id/pay', payExpense);
+router.post('/:id/return', returnToDraft);
+router.post('/:id/undo-payment', undoPayment);
 
 export default router;
