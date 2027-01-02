@@ -12,7 +12,7 @@ const DEFAULT_DESCRIPTION =
 const SEO = ({
   title,
   description = DEFAULT_DESCRIPTION,
-  image = `${BASE_URL}/images/og-default.jpg`,
+  image = `${BASE_URL}/images/Engineering.jpeg`,
   url,
   type = 'website',
   twitterCard = 'summary_large_image',
@@ -59,7 +59,6 @@ const SEO = ({
       {schemaJson && (
         <script
           type="application/ld+json"
-          // eslint-disable-next-line react/no-danger
           dangerouslySetInnerHTML={{ __html: schemaJson }}
         />
       )}

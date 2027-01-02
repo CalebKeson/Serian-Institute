@@ -68,6 +68,7 @@ const RequestDetails = () => {
     ['Phone', <a href={`tel:${request.visitorPhone.replace(/\s/g, '')}`} className={LINK}><Phone className="w-4 h-4 mr-1.5 flex-shrink-0" />{request.visitorPhone}</a>],
     ['Email', request.visitorEmail && <a href={`mailto:${request.visitorEmail}`} className={LINK}><Mail className="w-4 h-4 mr-1.5 flex-shrink-0" />{request.visitorEmail}</a>],
     isOnline ? ['Asked about', getEnquiryType(request.enquiryType)] : ['Came for', getPurpose(request.purpose)],
+    ...(request.courseOfInterestNames?.length ? [['Interested in', request.courseOfInterestNames.join(', ')]] : []),
     ['Department', request.department],
     ...(isOnline ? [
       ['Prefers to be reached by', CONTACT[request.preferredContactMethod]],

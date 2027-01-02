@@ -155,7 +155,12 @@ export const resetPassword = async (req, res, next) => {
     user.resetPasswordExpire = undefined;
     await user.save();
 
-    await sendPasswordResetConfirmation(user.email);
+    // The password is already changed, so a failed email must not look like a failed change
+    try {
+      await sendPasswordResetConfirmation(user.email);
+    } catch (error) {
+      console.error('Password reset confirmation error:', error);
+    }
 
     res.json({
       success: true,

@@ -13,7 +13,7 @@ const requestSchema = new mongoose.Schema(
     visitorEmail: {
       type: String,
       lowercase: true,
-      match: [/^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/, 'Please add a valid email']
+      match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Please add a valid email']
     },
     visitorPhone: {
       type: String,

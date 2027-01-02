@@ -26,13 +26,13 @@ import LandingPage from "./pages/Landing/LandingPage";
 
 // Contact Page
 import ContactPage from "./pages/Contact/ContactPage";
+import OurCourses from "./pages/Courses/OurCourses";
 
 // About Pages
 import TVETAAccreditationPage from "./pages/About/TVETAAccreditationPage";
 
 // Certificate Verification
-import VerificationSearch from "./pages/Verification/VerificationSearch";
-import CertificateVerification from "./pages/Verification/CertificateVerification";
+import CheckCertificate from "./pages/Verification/CheckCertificate";
 
 // Dashboard
 import Dashboard from "./pages/Dashboard/Dashboard";
@@ -179,7 +179,7 @@ const router = createBrowserRouter(
   createRoutesFromElements(
     <>
       {/* ============================================================ */}
-      {/* PUBLIC ROUTES — Wrapped in PublicLayout (TopBar + Navbar)    */}
+      {/* PUBLIC ROUTES — Wrapped in PublicLayout (header + footer)    */}
       {/* ============================================================ */}
 
       <Route element={<PublicLayout />}>
@@ -202,6 +202,9 @@ const router = createBrowserRouter(
           element={<ContactPage />}
         />
 
+        {/* Not /courses, which is for people who are signed in */}
+        <Route path="/our-courses" element={<OurCourses />} />
+
         {/* ======================================================== */}
         {/* ABOUT PAGES                                              */}
         {/* ======================================================== */}
@@ -218,13 +221,13 @@ const router = createBrowserRouter(
         {/* Verification Search */}
         <Route
           path="/verify"
-          element={<VerificationSearch />}
+          element={<CheckCertificate />}
         />
 
         {/* Verification Result */}
         <Route
           path="/verify/:verificationId"
-          element={<CertificateVerification />}
+          element={<CheckCertificate />}
         />
 
         {/* Auth Pages */}

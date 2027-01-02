@@ -54,6 +54,7 @@ api.interceptors.response.use(
       if (!isAuthPage) {
         localStorage.removeItem('token');
         localStorage.removeItem('userData');
+        localStorage.removeItem('auth-storage'); // or the login page would send them straight back
         window.location.href = '/login';
       }
     }

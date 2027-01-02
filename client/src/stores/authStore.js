@@ -69,20 +69,6 @@ export const useAuthStore = create(
         }
       },
 
-      // ============ VALIDATE RESET TOKEN ============
-      validateResetToken: async (token) => {
-        set({ loading: true, error: null });
-        try {
-          const response = await authAPI.validateResetToken(token);
-          set({ loading: false });
-          return { success: true, data: response.data.data };
-        } catch (error) {
-          const errorMessage = error.response?.data?.message || "Invalid or expired token";
-          set({ error: errorMessage, loading: false });
-          return { success: false, message: errorMessage };
-        }
-      },
-
       // ============ RESET PASSWORD ============
       resetPassword: async (token, password) => {
         set({ loading: true, error: null });
