@@ -1,4 +1,5 @@
 // controllers/incomeSource.controller.js
+import mongoose from 'mongoose';
 import IncomeSource from '../models/incomeSource.model.js';
 import { errorHandler } from '../utils/error.js';
 
@@ -7,11 +8,11 @@ import { errorHandler } from '../utils/error.js';
 // @access  Private (Admin only)
 export const getIncomeSources = async (req, res, next) => {
   try {
-    const { type, isActive = true } = req.query;
+    const { type, isActive = 'true' } = req.query;
     
     const query = {};
     if (type) query.type = type;
-    if (isActive !== undefined) query.isActive = isActive === 'true';
+    if (isActive !== 'all') query.isActive = isActive === 'true';
     
     const sources = await IncomeSource.find(query)
       .populate('createdBy', 'name email')

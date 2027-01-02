@@ -9,7 +9,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { formatCurrency } from '../../utils/feeFormatter';
 import { PAGE, PRIMARY, SECONDARY, TABLE, TD, TH } from '../../utils/feesStyles';
 import { formatDay } from '../../utils/formatDay';
-import { getCourseStatus, getInstructorStatus, getSalaryStatus, getTeachingStatus } from '../../utils/statusBadges';
+import { getCourseStatus, getInstructorStatus, getSalaryStatus, getTeachingStatus, nameMonth } from '../../utils/statusBadges';
 import { usePages } from '../../utils/usePages';
 import { useSection } from '../../utils/useSection';
 import { Badge, Card, Empty, Facts, Figures, NotFound, ProfileOutline, Tabs } from '../Common/PageKit';
@@ -226,7 +226,7 @@ const InstructorProfile = () => {
         <Figure icon={BookOpen} color="bg-blue-50 text-blue-700" label="Active courses" value={`${currentWorkload} of ${maxWorkload}`} note={currentWorkload < maxWorkload ? `Can take ${maxWorkload - currentWorkload} more` : 'Fully assigned'} />
         <Figure
           icon={Wallet} color="bg-violet-50 text-violet-700" label="Monthly salary" value={instructor.salary ? formatCurrency(instructor.salary) : 'Not set'}
-          note={instructor.salary ? getSalaryStatus(instructor.salaryStatus).label : isAdmin ? 'Add it with Edit' : 'Not recorded'}
+          note={instructor.salary ? `${getSalaryStatus(instructor).label} for ${nameMonth()}` : isAdmin ? 'Add it with Edit' : 'Not recorded'}
         />
         <Figure icon={Banknote} color="bg-emerald-50 text-emerald-700" label="Salary paid" value={formatCurrency(paid)} note={paid ? `Last on ${formatDay(instructor.lastSalaryPaidDate)}` : 'Nothing recorded'} />
         <Figure icon={CalendarDays} color="bg-gray-100 text-gray-600" label="Hired" value={formatDay(instructor.hireDate, '–')} note={describeService(instructor.hireDate)} />

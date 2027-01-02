@@ -1,789 +1,209 @@
 // controllers/expense.controller.js
+// An expense goes from draft to waiting for approval, approved, then paid. It
+// counts as spent once approved.
+
 import mongoose from 'mongoose';
 import Expense from '../models/expense.model.js';
 import ExpenseCategory from '../models/expenseCategory.model.js';
 import IncomeTransaction from '../models/incomeTransaction.model.js';
+import { getExpenseFigures } from '../services/moneyService.js';
 import { errorHandler } from '../utils/error.js';
+import { handle, inTransaction } from '../utils/handle.js';
+import { contains, dated, getPage, isDay, SPENT } from '../utils/money.js';
 
-// @desc    Get all expenses with pagination and filters
-// @route   GET /api/expenses
+const SORTS = ['expenseDate', 'totalAmount', 'vendor'];
+const PEOPLE = ['createdBy', 'submittedBy', 'approvedBy', 'paidBy'].map(path => ({ path, select: 'name' }));
+const STEPS = { draft: 'a draft', pending: 'waiting for approval', approved: 'approved', paid: 'paid', cancelled: 'cancelled' };
+
+// @desc    A page of expenses, newest first
+// @route   GET /api/expenses?page&limit&status&category&startDate&endDate&search&sortBy&sortOrder
 // @access  Private (Admin only)
-export const getExpenses = async (req, res, next) => {
-  try {
-    const {
-      page = 1,
-      limit = 20,
-      status,
-      category,
-      vendor,
-      startDate,
-      endDate,
-      search,
-      sortBy = 'expenseDate',
-      sortOrder = 'desc'
-    } = req.query;
+export const getExpenses = handle(async (req, res) => {
+  const { page, limit, status, category, startDate, endDate, search, sortBy, sortOrder } = req.query;
+  const match = {
+    ...(status && { status }),
+    ...(category && { 'items.category': new mongoose.Types.ObjectId(category) }),
+    ...dated('expenseDate', startDate, endDate),
+    ...(search?.trim() && {
+      $or: ['expenseNumber', 'description', 'vendor', 'items.description'].map(field => ({ [field]: contains(search) }))
+    })
+  };
+  const field = SORTS.includes(sortBy) ? sortBy : 'expenseDate';
+  const [{ rows, pagination }, [spent]] = await Promise.all([
+    getPage(
+      Expense, match, { page, limit, sort: { [field]: sortOrder === 'asc' ? 1 : -1, _id: -1 } },
+      query => query.populate('items.category', 'name')
+    ),
+    Expense.aggregate([{ $match: { $and: [match, SPENT] } }, { $group: { _id: null, total: { $sum: '$totalAmount' }, count: { $sum: 1 } } }])
+  ]);
+  res.json({ success: true, data: rows, pagination, summary: { spent: spent?.total || 0, count: spent?.count || 0 } });
+});
 
-    const query = {};
-
-    if (status) {
-      query.status = status;
-    }
-
-    if (vendor) {
-      query.vendor = { $regex: vendor, $options: 'i' };
-    }
-
-    if (startDate || endDate) {
-      query.expenseDate = {};
-      if (startDate) query.expenseDate.$gte = new Date(startDate);
-      if (endDate) query.expenseDate.$lte = new Date(endDate);
-    }
-
-    if (search) {
-      query.$or = [
-        { expenseNumber: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
-        { vendor: { $regex: search, $options: 'i' } }
-      ];
-    }
-
-    if (category) {
-      query['items.category'] = new mongoose.Types.ObjectId(category);
-    }
-
-    const sort = {};
-    sort[sortBy] = sortOrder === 'desc' ? -1 : 1;
-
-    const expenses = await Expense.find(query)
-      .populate('items.category', 'name')
-      .populate('createdBy', 'name email')
-      .populate('approvedBy', 'name email')
-      .populate('paidBy', 'name email')
-      .sort(sort)
-      .limit(parseInt(limit))
-      .skip((parseInt(page) - 1) * parseInt(limit));
-
-    const total = await Expense.countDocuments(query);
-
-    const summary = await Expense.aggregate([
-      { $match: query },
-      { $unwind: '$items' },
-      {
-        $group: {
-          _id: null,
-          totalAmount: { $sum: '$items.amount' },
-          totalExpenses: { $sum: 1 },
-          averageAmount: { $avg: '$items.amount' },
-          byStatus: {
-            $push: {
-              status: '$status',
-              amount: '$items.amount'
-            }
-          }
-        }
-      }
-    ]);
-
-    let byStatus = [];
-    if (summary[0]?.byStatus) {
-      const statusMap = {};
-      summary[0].byStatus.forEach(item => {
-        if (!statusMap[item.status]) {
-          statusMap[item.status] = 0;
-        }
-        statusMap[item.status] += item.amount;
-      });
-      byStatus = Object.entries(statusMap).map(([status, total]) => ({
-        status,
-        total
-      }));
-    }
-
-    res.json({
-      success: true,
-      data: expenses,
-      pagination: {
-        current: parseInt(page),
-        total: Math.ceil(total / parseInt(limit)),
-        results: total,
-        limit: parseInt(limit)
-      },
-      summary: {
-        totalAmount: summary[0]?.totalAmount || 0,
-        totalExpenses: summary[0]?.totalExpenses || 0,
-        averageAmount: summary[0]?.averageAmount || 0,
-        byStatus
-      }
-    });
-  } catch (error) {
-    console.error('Get expenses error:', error);
-    next(errorHandler(500, error.message));
-  }
+const findOne = async (id, session = null) => {
+  const expense = await Expense.findById(id).session(session);
+  if (!expense) throw errorHandler(404, 'Expense not found');
+  return expense;
 };
 
-// @desc    Get single expense by ID
+const show = async (id) => Expense.findById(id)
+  .populate('items.category', 'name')
+  .populate({
+    path: 'fundingSources.incomeTransactionId', select: 'transactionNumber sourceType studentId directorId donorName',
+    populate: [{ path: 'studentId', select: 'user', populate: { path: 'user', select: 'name' } }, { path: 'directorId', select: 'name' }]
+  })
+  .populate(PEOPLE);
+
+// @desc    One expense
 // @route   GET /api/expenses/:id
 // @access  Private (Admin only)
-export const getExpense = async (req, res, next) => {
-  try {
-    const expense = await Expense.findById(req.params.id)
-      .populate('items.category', 'name description')
-      .populate('createdBy', 'name email')
-      .populate('approvedBy', 'name email')
-      .populate('paidBy', 'name email')
-      .populate('fundingSources.incomeTransactionId', 'transactionNumber sourceType amount');
+export const getExpense = handle(async (req, res) => {
+  await findOne(req.params.id);
+  res.json({ success: true, data: await show(req.params.id) });
+});
 
-    if (!expense) {
-      return next(errorHandler(404, 'Expense not found'));
-    }
-
-    res.json({
-      success: true,
-      data: expense
-    });
-  } catch (error) {
-    console.error('Get expense error:', error);
-    next(errorHandler(500, error.message));
+/** The parts of an expense the person fills in */
+const read = async ({ vendor, description, expenseDate, paymentMethod, items, notes }, session) => {
+  if (!vendor?.trim() || !description?.trim()) throw errorHandler(400, 'Say who was paid and what for');
+  if (!isDay(expenseDate)) throw errorHandler(400, 'Enter the date of the expense');
+  if (!items?.length) throw errorHandler(400, 'Add at least one item');
+  if (items.some(item => !item.category || !item.description?.trim() || !(item.quantity > 0) || !(item.unitPrice > 0))) {
+    throw errorHandler(400, 'Each item needs a category, a description, a quantity and a price');
   }
+  const wanted = [...new Set(items.map(item => String(item.category)))];
+  const found = await ExpenseCategory.countDocuments({ _id: { $in: wanted } }).session(session);
+  if (found !== wanted.length) throw errorHandler(400, 'One of the categories no longer exists');
+  return {
+    vendor, description, expenseDate, notes, paymentMethod: paymentMethod || 'cash',
+    items: items.map(({ category, description: name, quantity, unitPrice }) => ({
+      category, description: name, quantity, unitPrice, amount: Math.round(quantity * unitPrice * 100) / 100
+    }))
+  };
 };
 
-// @desc    Create a new expense with breakdown items
+const submit = (expense, user) => expense.set({ status: 'pending', submittedBy: user._id, submittedAt: new Date() });
+const approve = (expense, user) => expense.set({ status: 'approved', approvedBy: user._id, approvedAt: new Date() });
+
+const pay = (expense, user, { paymentDate, paymentMethod }) => {
+  if (!isDay(paymentDate)) throw errorHandler(400, 'Enter the date it was paid');
+  expense.set({ status: 'paid', paymentDate, paidBy: user._id, paidAt: new Date(), ...(paymentMethod && { paymentMethod }) });
+};
+
+// @desc    Record an expense: as a draft, sent for approval, or already paid
 // @route   POST /api/expenses
 // @access  Private (Admin only)
-export const createExpense = async (req, res, next) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
-  try {
-    const {
-      vendor,
-      description,
-      expenseDate,
-      paymentDate,
-      paymentMethod,
-      items,
-      notes,
-      attachments,
-      status = 'draft'
-    } = req.body;
-
-    if (!vendor || !description || !items || !items.length) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Vendor, description, and at least one item are required'));
+export const createExpense = handle(async (req, res) => {
+  const { status = 'draft' } = req.body;
+  if (!['draft', 'pending', 'paid'].includes(status)) throw errorHandler(400, 'An expense starts as a draft, for approval, or paid');
+  const expense = await inTransaction(async (session) => {
+    const made = new Expense({ ...await read(req.body, session), createdBy: req.user._id });
+    if (status !== 'draft') submit(made, req.user);
+    if (status === 'paid') {
+      approve(made, req.user);
+      pay(made, req.user, req.body);
     }
+    return made.save({ session });
+  });
+  res.status(201).json({ success: true, data: expense, message: 'Expense recorded' });
+});
 
-    for (const item of items) {
-      if (!item.category || !item.description || !item.amount || item.amount <= 0) {
-        await session.abortTransaction();
-        session.endSession();
-        return next(errorHandler(400, 'Each item must have a category, description, and valid amount'));
-      }
-
-      const categoryExists = await ExpenseCategory.findById(item.category).session(session);
-      if (!categoryExists) {
-        await session.abortTransaction();
-        session.endSession();
-        return next(errorHandler(400, `Category ${item.category} not found`));
-      }
-    }
-
-    const totalAmount = items.reduce((sum, item) => sum + item.amount, 0);
-
-    const [expense] = await Expense.create([{
-      vendor,
-      description,
-      expenseDate: expenseDate || new Date(),
-      paymentDate,
-      paymentMethod: paymentMethod || 'bank_transfer',
-      totalAmount,
-      items,
-      notes,
-      attachments,
-      status,
-      createdBy: req.user._id
-    }], { session });
-
-    await session.commitTransaction();
-    session.endSession();
-
-    const populatedExpense = await Expense.findById(expense._id)
-      .populate('items.category', 'name');
-
-    res.status(201).json({
-      success: true,
-      data: populatedExpense,
-      message: 'Expense created successfully'
-    });
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    console.error('Create expense error:', error);
-    next(errorHandler(500, error.message));
-  }
+const requireStep = (expense, steps, action) => {
+  if (!steps.includes(expense.status)) throw errorHandler(400, `It is ${STEPS[expense.status]}, so it cannot be ${action}`);
 };
 
-// @desc    Update an expense
+// @desc    Correct an expense that is not approved yet
 // @route   PUT /api/expenses/:id
 // @access  Private (Admin only)
-export const updateExpense = async (req, res, next) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
+export const updateExpense = handle(async (req, res) => {
+  const expense = await inTransaction(async (session) => {
+    const found = await findOne(req.params.id, session);
+    requireStep(found, ['draft', 'pending'], 'changed');
+    return found.set(await read(req.body, session)).save({ session });
+  });
+  res.json({ success: true, data: expense, message: 'Expense updated' });
+});
 
-  try {
-    const { id } = req.params;
-    const {
-      vendor,
-      description,
-      expenseDate,
-      paymentDate,
-      paymentMethod,
-      items,
-      notes,
-      attachments,
-      status
-    } = req.body;
-
-    const expense = await Expense.findById(id).session(session);
-    if (!expense) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(404, 'Expense not found'));
+/** Gives back the income matched to an expense */
+const releaseIncome = async (expense, session) => {
+  for (const source of expense.fundingSources) {
+    const income = await IncomeTransaction.findById(source.incomeTransactionId).session(session);
+    if (income) {
+      income.allocatedAmount = Math.max(0, income.allocatedAmount - source.amount);
+      await income.save({ session });
     }
+  }
+  expense.fundingSources = [];
+};
 
-    if (status && status !== expense.status) {
-      if (status === 'approved' && expense.status !== 'pending') {
-        expense.approvedBy = req.user._id;
-        expense.approvedAt = new Date();
-      }
-      if (status === 'paid' && expense.status !== 'approved') {
-        expense.paidBy = req.user._id;
-        expense.paidAt = new Date();
-      }
+/** Matches income to the expense it paid for. Leaving it out is fine; matching part of it is not. */
+const useIncome = async (expense, sources, session) => {
+  if (!sources?.length) return;
+  const total = sources.reduce((sum, source) => sum + Number(source.amount), 0);
+  if (Math.abs(total - expense.totalAmount) > 0.01) {
+    throw errorHandler(400, `The income chosen comes to KSh ${total.toLocaleString()}, but the expense is KSh ${expense.totalAmount.toLocaleString()}`);
+  }
+  for (const { incomeTransactionId, amount } of sources) {
+    const income = await IncomeTransaction.findById(incomeTransactionId).session(session);
+    if (!income || income.status !== 'received') throw errorHandler(400, 'One of the income records can no longer be used');
+    if (!(amount > 0) || amount > income.unallocatedAmount) {
+      throw errorHandler(400, `Only KSh ${income.unallocatedAmount.toLocaleString()} is left of ${income.transactionNumber}`);
     }
-
-    if (vendor) expense.vendor = vendor;
-    if (description) expense.description = description;
-    if (expenseDate) expense.expenseDate = expenseDate;
-    if (paymentDate) expense.paymentDate = paymentDate;
-    if (paymentMethod) expense.paymentMethod = paymentMethod;
-    if (items) {
-      for (const item of items) {
-        if (!item.category || !item.description || !item.amount || item.amount <= 0) {
-          await session.abortTransaction();
-          session.endSession();
-          return next(errorHandler(400, 'Each item must have a category, description, and valid amount'));
-        }
-      }
-      expense.items = items;
-      expense.totalAmount = items.reduce((sum, item) => sum + item.amount, 0);
-    }
-    if (notes !== undefined) expense.notes = notes;
-    if (attachments) expense.attachments = attachments;
-    if (status) expense.status = status;
-
-    await expense.save({ session });
-
-    await session.commitTransaction();
-    session.endSession();
-
-    const updatedExpense = await Expense.findById(id)
-      .populate('items.category', 'name')
-      .populate('createdBy', 'name email')
-      .populate('approvedBy', 'name email')
-      .populate('paidBy', 'name email');
-
-    res.json({
-      success: true,
-      data: updatedExpense,
-      message: 'Expense updated successfully'
-    });
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    console.error('Update expense error:', error);
-    next(errorHandler(500, error.message));
+    income.allocatedAmount += Number(amount);
+    await income.save({ session });
+    expense.fundingSources.push({ incomeTransactionId, sourceType: income.sourceType, amount });
   }
 };
 
-// @desc    Submit expense for approval (change status from draft to pending)
+/** Moves an expense from one step to another */
+const step = (from, action, change, message) => handle(async (req, res) => {
+  await inTransaction(async (session) => {
+    const expense = await findOne(req.params.id, session);
+    requireStep(expense, from, action);
+    await change(expense, req, session);
+    await expense.save({ session });
+  });
+  res.json({ success: true, data: await show(req.params.id), message });
+});
+
 // @route   POST /api/expenses/:id/submit
-// @access  Private (Admin, Finance, or Creator)
-export const submitForApproval = async (req, res, next) => {
-  const session = await mongoose.startSession();
-  
-  try {
-    session.startTransaction();
-    
-    const { id } = req.params;
+export const submitForApproval = step(['draft'], 'sent for approval', (expense, req) => submit(expense, req.user), 'Sent for approval');
 
-    const expense = await Expense.findById(id).session(session);
-    if (!expense) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(404, 'Expense not found'));
-    }
-
-    if (expense.status !== 'draft') {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, `Cannot submit expense with status: ${expense.status}. Only draft expenses can be submitted for approval.`));
-    }
-
-    if (!expense.items || expense.items.length === 0) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Cannot submit expense with no items. Please add expense items first.'));
-    }
-
-    expense.status = 'pending';
-    expense.submittedBy = req.user._id;
-    expense.submittedAt = new Date();
-
-    await expense.save({ session });
-    
-    await session.commitTransaction();
-    session.endSession();
-
-    // Populate outside transaction
-    const updatedExpense = await Expense.findById(id)
-      .populate('items.category', 'name')
-      .populate('createdBy', 'name email')
-      .populate('submittedBy', 'name email');
-
-    res.json({
-      success: true,
-      data: updatedExpense,
-      message: 'Expense submitted for approval successfully'
-    });
-
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    console.error('Submit for approval error:', error);
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Approve an expense
 // @route   POST /api/expenses/:id/approve
-// @access  Private (Admin only)
-export const approveExpense = async (req, res, next) => {
-  const session = await mongoose.startSession();
-  
-  try {
-    session.startTransaction();
-    
-    const { id } = req.params;
+export const approveExpense = step(['pending'], 'approved', (expense, req) => approve(expense, req.user), 'Expense approved');
 
-    const expense = await Expense.findById(id).session(session);
-    if (!expense) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(404, 'Expense not found'));
-    }
+// @desc    Send an unpaid expense back to be changed
+// @route   POST /api/expenses/:id/return
+export const returnToDraft = step(['pending', 'approved'], 'sent back', (expense) => {
+  expense.set({ status: 'draft', submittedBy: undefined, submittedAt: undefined, approvedBy: undefined, approvedAt: undefined });
+}, 'Sent back to draft');
 
-    if (expense.status !== 'pending') {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, `Cannot approve expense with status: ${expense.status}`));
-    }
+// @desc    Mark an approved expense as paid
+// @route   POST /api/expenses/:id/pay  { paymentDate, paymentMethod, fundingSources: [{ incomeTransactionId, amount }] }
+export const payExpense = step(['approved'], 'paid', async (expense, req, session) => {
+  await useIncome(expense, req.body.fundingSources, session);
+  pay(expense, req.user, req.body);
+}, 'Expense marked as paid');
 
-    expense.status = 'approved';
-    expense.approvedBy = req.user._id;
-    expense.approvedAt = new Date();
+// @desc    Undo a payment recorded by mistake
+// @route   POST /api/expenses/:id/undo-payment
+export const undoPayment = step(['paid'], 'changed back', async (expense, req, session) => {
+  await releaseIncome(expense, session);
+  expense.set({ status: 'approved', paymentDate: null, paidBy: undefined, paidAt: undefined });
+}, 'Payment undone');
 
-    await expense.save({ session });
-    
-    await session.commitTransaction();
-    session.endSession();
-
-    const updatedExpense = await Expense.findById(id)
-      .populate('items.category', 'name')
-      .populate('createdBy', 'name email')
-      .populate('approvedBy', 'name email');
-
-    res.json({
-      success: true,
-      data: updatedExpense,
-      message: 'Expense approved successfully'
-    });
-
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    console.error('Approve expense error:', error);
-    next(errorHandler(500, error.message));
-  }
-};
-
-// controllers/expense.controller.js
-// Replace your existing payExpense function with this complete version
-
-// @desc    Mark expense as paid with funding allocation
-// @route   POST /api/expenses/:id/pay
-// @access  Private (Admin only)
-export const payExpense = async (req, res, next) => {
-  const session = await mongoose.startSession();
-  
-  try {
-    session.startTransaction();
-    
-    const { id } = req.params;
-    const { paymentDate, paymentMethod, fundingSources } = req.body;
-
-    const expense = await Expense.findById(id).session(session);
-    if (!expense) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(404, 'Expense not found'));
-    }
-
-    if (expense.status !== 'approved') {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, `Cannot pay expense with status: ${expense.status}. Must be approved first.`));
-    }
-
-    // Validate and process funding sources
-    if (fundingSources && fundingSources.length > 0) {
-      const totalFunded = fundingSources.reduce((sum, fs) => sum + fs.amount, 0);
-      if (Math.abs(totalFunded - expense.totalAmount) > 0.01) {
-        await session.abortTransaction();
-        session.endSession();
-        return next(errorHandler(400, `Total funded amount (${totalFunded}) does not match expense total (${expense.totalAmount})`));
-      }
-
-      for (const source of fundingSources) {
-        const income = await IncomeTransaction.findById(source.incomeTransactionId).session(session);
-        if (!income) {
-          await session.abortTransaction();
-          session.endSession();
-          return next(errorHandler(404, `Income transaction ${source.incomeTransactionId} not found`));
-        }
-
-        if (source.amount > income.unallocatedAmount) {
-          await session.abortTransaction();
-          session.endSession();
-          return next(errorHandler(400, `Insufficient unallocated funds in income ${income.transactionNumber}`));
-        }
-
-        income.allocatedAmount += source.amount;
-        income.unallocatedAmount = income.amount - income.allocatedAmount;
-        await income.save({ session });
-      }
-
-      expense.fundingSources = fundingSources.map(fs => ({
-        incomeTransactionId: fs.incomeTransactionId,
-        sourceType: fs.sourceType,
-        amount: fs.amount,
-        date: new Date()
-      }));
-    }
-
-    // FIX: Ensure paymentDate is always set when expense is marked as paid
-    expense.status = 'paid';
-    expense.paidBy = req.user._id;
-    expense.paidAt = new Date();
-    
-    // Set paymentDate - use provided date, or current date, or expense date as fallback
-    if (paymentDate) {
-      expense.paymentDate = new Date(paymentDate);
-    } else {
-      expense.paymentDate = new Date(); // Use current date if not provided
-    }
-    
-    if (paymentMethod) expense.paymentMethod = paymentMethod;
-
-    await expense.save({ session });
-    
-    await session.commitTransaction();
-    session.endSession();
-
-    const updatedExpense = await Expense.findById(id)
-      .populate('fundingSources.incomeTransactionId', 'transactionNumber sourceType');
-
-    res.json({
-      success: true,
-      data: updatedExpense,
-      message: 'Expense marked as paid successfully'
-    });
-
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    console.error('Pay expense error:', error);
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Delete an expense
+// @desc    Delete an expense that was not paid
 // @route   DELETE /api/expenses/:id
 // @access  Private (Admin only)
-export const deleteExpense = async (req, res, next) => {
-  const session = await mongoose.startSession();
-  
-  try {
-    session.startTransaction();
-    
-    const { id } = req.params;
+export const deleteExpense = handle(async (req, res) => {
+  const expense = await findOne(req.params.id);
+  if (expense.status === 'paid') throw errorHandler(400, 'A paid expense cannot be deleted. Undo the payment first.');
+  await expense.deleteOne();
+  res.json({ success: true, message: 'Expense deleted' });
+});
 
-    const expense = await Expense.findById(id).session(session);
-    if (!expense) {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(404, 'Expense not found'));
-    }
-
-    if (expense.status === 'paid') {
-      await session.abortTransaction();
-      session.endSession();
-      return next(errorHandler(400, 'Cannot delete a paid expense'));
-    }
-
-    if (expense.fundingSources && expense.fundingSources.length > 0) {
-      for (const source of expense.fundingSources) {
-        const income = await IncomeTransaction.findById(source.incomeTransactionId).session(session);
-        if (income) {
-          income.allocatedAmount -= source.amount;
-          income.unallocatedAmount = income.amount - income.allocatedAmount;
-          await income.save({ session });
-        }
-      }
-    }
-
-    await expense.deleteOne({ session });
-    
-    await session.commitTransaction();
-    session.endSession();
-
-    res.json({
-      success: true,
-      message: 'Expense deleted successfully'
-    });
-
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    console.error('Delete expense error:', error);
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Get expense statistics / dashboard summary
-// @route   GET /api/expenses/stats
+// @desc    What was spent, by category and month
+// @route   GET /api/expenses/stats?startDate&endDate
 // @access  Private (Admin only)
-export const getExpenseStats = async (req, res, next) => {
-  try {
-    const { startDate, endDate } = req.query;
-
-    const matchStage = {};
-    
-    if (startDate || endDate) {
-      matchStage.expenseDate = {};
-      if (startDate) matchStage.expenseDate.$gte = new Date(startDate);
-      if (endDate) matchStage.expenseDate.$lte = new Date(endDate);
-    }
-
-    const stats = await Expense.aggregate([
-      { $match: matchStage },
-      { $unwind: '$items' },
-      {
-        $facet: {
-          totalStats: [
-            {
-              $group: {
-                _id: null,
-                totalAmount: { $sum: '$items.amount' },
-                totalExpenses: { $sum: 1 },
-                averageAmount: { $avg: '$items.amount' },
-                maxAmount: { $max: '$items.amount' },
-                minAmount: { $min: '$items.amount' }
-              }
-            }
-          ],
-          byCategory: [
-            {
-              $group: {
-                _id: '$items.category',
-                total: { $sum: '$items.amount' },
-                count: { $sum: 1 }
-              }
-            },
-            {
-              $lookup: {
-                from: 'expensecategories',
-                localField: '_id',
-                foreignField: '_id',
-                as: 'categoryInfo'
-              }
-            },
-            { $unwind: '$categoryInfo' },
-            {
-              $project: {
-                categoryId: '$_id',
-                categoryName: '$categoryInfo.name',
-                total: 1,
-                count: 1,
-                percentage: {
-                  $multiply: [
-                    { $divide: ['$total', { $sum: '$total' }] },
-                    100
-                  ]
-                }
-              }
-            },
-            { $sort: { total: -1 } }
-          ],
-          monthlyTrend: [
-            {
-              $group: {
-                _id: {
-                  year: { $year: '$expenseDate' },
-                  month: { $month: '$expenseDate' }
-                },
-                total: { $sum: '$items.amount' },
-                count: { $sum: 1 }
-              }
-            },
-            {
-              $project: {
-                period: {
-                  $concat: [
-                    { $toString: '$_id.year' },
-                    '-',
-                    { $toString: '$_id.month' }
-                  ]
-                },
-                total: 1,
-                count: 1,
-                monthName: {
-                  $let: {
-                    vars: {
-                      months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-                    },
-                    in: { $arrayElemAt: ["$$months", { $subtract: ['$_id.month', 1] }] }
-                  }
-                },
-                year: '$_id.year'
-              }
-            },
-            { $sort: { '_id.year': 1, '_id.month': 1 } }
-          ],
-          byStatus: [
-            {
-              $group: {
-                _id: '$status',
-                total: { $sum: '$items.amount' },
-                count: { $sum: 1 }
-              }
-            },
-            { $sort: { total: -1 } }
-          ],
-          recentExpenses: [
-            { $sort: { expenseDate: -1 } },
-            { $limit: 10 },
-            {
-              $lookup: {
-                from: 'expensecategories',
-                localField: 'items.category',
-                foreignField: '_id',
-                as: 'categoryInfo'
-              }
-            },
-            {
-              $project: {
-                expenseNumber: 1,
-                vendor: 1,
-                description: 1,
-                expenseDate: 1,
-                totalAmount: 1,
-                status: 1
-              }
-            }
-          ]
-        }
-      }
-    ]);
-
-    const result = stats[0] || {
-      totalStats: [{ totalAmount: 0, totalExpenses: 0, averageAmount: 0, maxAmount: 0, minAmount: 0 }],
-      byCategory: [],
-      monthlyTrend: [],
-      byStatus: [],
-      recentExpenses: []
-    };
-
-    res.json({
-      success: true,
-      data: result
-    });
-  } catch (error) {
-    console.error('Get expense stats error:', error);
-    next(errorHandler(500, error.message));
-  }
-};
-
-// @desc    Get expenses by category
-// @route   GET /api/expenses/by-category/:categoryId
-// @access  Private (Admin only)
-export const getExpensesByCategory = async (req, res, next) => {
-  try {
-    const { categoryId } = req.params;
-    const { startDate, endDate, limit = 50 } = req.query;
-
-    const matchStage = {
-      'items.category': new mongoose.Types.ObjectId(categoryId)
-    };
-    
-    if (startDate || endDate) {
-      matchStage.expenseDate = {};
-      if (startDate) matchStage.expenseDate.$gte = new Date(startDate);
-      if (endDate) matchStage.expenseDate.$lte = new Date(endDate);
-    }
-
-    const expenses = await Expense.aggregate([
-      { $unwind: '$items' },
-      { $match: matchStage },
-      { $sort: { expenseDate: -1 } },
-      { $limit: parseInt(limit) },
-      {
-        $lookup: {
-          from: 'expensecategories',
-          localField: 'items.category',
-          foreignField: '_id',
-          as: 'categoryInfo'
-        }
-      },
-      {
-        $project: {
-          expenseNumber: 1,
-          vendor: 1,
-          expenseDate: 1,
-          status: 1,
-          itemDescription: '$items.description',
-          amount: '$items.amount',
-          categoryName: { $arrayElemAt: ['$categoryInfo.name', 0] }
-        }
-      }
-    ]);
-
-    const total = await Expense.aggregate([
-      { $unwind: '$items' },
-      { $match: matchStage },
-      { $group: { _id: null, total: { $sum: '$items.amount' }, count: { $sum: 1 } } }
-    ]);
-
-    res.json({
-      success: true,
-      data: expenses,
-      summary: {
-        totalAmount: total[0]?.total || 0,
-        totalCount: total[0]?.count || 0
-      }
-    });
-  } catch (error) {
-    console.error('Get expenses by category error:', error);
-    next(errorHandler(500, error.message));
-  }
-};
+export const getExpenseStats = handle(async (req, res) => {
+  const { startDate, endDate } = req.query;
+  res.json({ success: true, data: await getExpenseFigures({ startDate, endDate }) });
+});

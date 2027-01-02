@@ -48,7 +48,7 @@ const Panel = ({ title, note, link, outline = 'rows', data, failed, onRetry, isS
           {note && <p className="text-sm text-gray-500 mt-0.5">{note}</p>}
         </div>
         {link && (
-          <Link to={link.to} className="text-sm font-medium text-blue-600 hover:text-blue-800 whitespace-nowrap inline-flex items-center">
+          <Link to={link.to} className="no-print text-sm font-medium text-blue-600 hover:text-blue-800 whitespace-nowrap inline-flex items-center">
             {link.label}
             <ArrowRight className="w-4 h-4 ml-1" />
           </Link>

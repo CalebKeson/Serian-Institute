@@ -14,6 +14,7 @@ import Request from '../models/request.model.js';
 import Student from '../models/student.model.js';
 import StudentFee from '../models/studentFee.model.js';
 import { getLeftReason } from '../utils/feeStatus.js';
+import { EARNED, monthOf, SPENT } from '../utils/money.js';
 import { TIMEZONE, getIntakeStart, hasCourseFinished } from '../utils/pastRecords.js';
 
 const RECENT = 5;
@@ -21,8 +22,6 @@ const ONLINE = { isOnlineEnquiry: true };
 const VISIT = { isOnlineEnquiry: { $ne: true } };
 
 const getYear = (date) => Number(new Intl.DateTimeFormat('en-CA', { timeZone: TIMEZONE, year: 'numeric' }).format(date));
-
-const monthOf = (field) => ({ $dateToString: { format: '%Y-%m', date: field, timezone: TIMEZONE } });
 
 // How many requests nobody has dealt with, and since when
 const getWaiting = async (kind) => {
@@ -181,11 +180,11 @@ export const getOverview = async (req, res, next) => {
       ]),
       // As on the Profit & Loss page
       Expense.aggregate([
-        { $match: { status: { $ne: 'cancelled' }, expenseDate: period } },
+        { $match: { ...SPENT, expenseDate: period } },
         { $group: { _id: null, total: { $sum: '$totalAmount' }, count: { $sum: 1 } } }
       ]),
       IncomeTransaction.aggregate([
-        { $match: { status: 'received', incomeDate: period } },
+        { $match: { ...EARNED, incomeDate: period } },
         { $group: { _id: null, total: { $sum: '$amount' } } }
       ]),
       Attendance.aggregate([

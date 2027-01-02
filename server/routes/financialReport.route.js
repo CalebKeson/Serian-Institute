@@ -4,7 +4,8 @@ import {
   getProfitLoss,
   getCashFlow,
   getBudgetVsActual,
-  getFinancialSummary
+  getStatements,
+  getOverview
 } from '../controllers/financialReport.controller.js';
 import { auth, adminAuth } from '../middleware/auth.js';
 
@@ -18,6 +19,7 @@ router.use(adminAuth);
 router.get('/profit-loss', getProfitLoss);
 router.get('/cash-flow', getCashFlow);
 router.get('/budget-vs-actual', getBudgetVsActual);
-router.get('/summary', getFinancialSummary);
+router.get('/statements', getStatements);
+router.get('/overview', getOverview);
 
 export default router;

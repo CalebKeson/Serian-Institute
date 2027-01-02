@@ -1,5 +1,6 @@
 // models/Expense.model.js
 import mongoose from 'mongoose';
+import { nextNumber } from '../utils/money.js';
 
 const expenseItemSchema = new mongoose.Schema({
   category: {
@@ -30,13 +31,6 @@ const expenseItemSchema = new mongoose.Schema({
   notes: {
     type: String,
     trim: true
-  },
-  submittedBy: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User'
-  },
-  submittedAt: {
-    type: Date
   },
 });
 
@@ -121,6 +115,11 @@ const expenseSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
+  submittedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  submittedAt: Date,
   approvedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
@@ -135,33 +134,12 @@ const expenseSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Generate expense number before save - FIXED: Runs before validation
-expenseSchema.pre('save', async function(next) {
-  try {
-    if (this.isNew && !this.expenseNumber) {
-      const date = new Date();
-      const year = date.getFullYear().toString().slice(-2);
-      const month = (date.getMonth() + 1).toString().padStart(2, '0');
-      
-      // Get the count of existing expenses
-      const Expense = mongoose.model('Expense');
-      const count = await Expense.countDocuments();
-      const sequence = (count + 1).toString().padStart(4, '0');
-      
-      this.expenseNumber = `EXP-${year}${month}-${sequence}`;
-    }
-    next();
-  } catch (error) {
-    next(error);
+// The total is always that of the items
+expenseSchema.pre('validate', async function() {
+  this.totalAmount = this.items.reduce((sum, item) => sum + (item.amount || 0), 0);
+  if (this.isNew && !this.expenseNumber) {
+    this.expenseNumber = await nextNumber(this.constructor, 'expenseNumber', 'EXP', this.$session());
   }
-});
-
-// Calculate total amount from items before save
-expenseSchema.pre('save', function(next) {
-  if (this.items && this.items.length > 0) {
-    this.totalAmount = this.items.reduce((sum, item) => sum + (item.amount || 0), 0);
-  }
-  next();
 });
 
 // Indexes for better query performance
@@ -170,82 +148,6 @@ expenseSchema.index({ expenseDate: -1 });
 expenseSchema.index({ vendor: 1 });
 expenseSchema.index({ status: 1 });
 expenseSchema.index({ 'items.category': 1 });
-
-// Virtual for formatted total amount
-expenseSchema.virtual('formattedTotalAmount').get(function() {
-  return `KSh ${this.totalAmount?.toLocaleString() || 0}`;
-});
-
-// Virtual for formatted expense date
-expenseSchema.virtual('formattedExpenseDate').get(function() {
-  return this.expenseDate ? this.expenseDate.toLocaleDateString() : 'N/A';
-});
-
-// Virtual for formatted payment date
-expenseSchema.virtual('formattedPaymentDate').get(function() {
-  return this.paymentDate ? this.paymentDate.toLocaleDateString() : 'Not paid yet';
-});
-
-// Static method to find expenses by status
-expenseSchema.statics.findByStatus = function(status) {
-  return this.find({ status }).sort({ expenseDate: -1 });
-};
-
-// Static method to find expenses by vendor
-expenseSchema.statics.findByVendor = function(vendor) {
-  return this.find({ vendor: { $regex: vendor, $options: 'i' } }).sort({ expenseDate: -1 });
-};
-
-// Static method to get expense summary
-expenseSchema.statics.getSummary = async function(startDate, endDate) {
-  const matchStage = {};
-  if (startDate || endDate) {
-    matchStage.expenseDate = {};
-    if (startDate) matchStage.expenseDate.$gte = new Date(startDate);
-    if (endDate) matchStage.expenseDate.$lte = new Date(endDate);
-  }
-  
-  const summary = await this.aggregate([
-    { $match: matchStage },
-    { $unwind: '$items' },
-    {
-      $group: {
-        _id: null,
-        totalAmount: { $sum: '$items.amount' },
-        totalExpenses: { $sum: 1 },
-        averageAmount: { $avg: '$items.amount' },
-        byStatus: {
-          $push: {
-            status: '$status',
-            amount: '$items.amount'
-          }
-        }
-      }
-    }
-  ]);
-  
-  return summary[0] || { totalAmount: 0, totalExpenses: 0, averageAmount: 0 };
-};
-
-// Instance method to get item count
-expenseSchema.methods.getItemCount = function() {
-  return this.items?.length || 0;
-};
-
-// Instance method to check if expense is payable
-expenseSchema.methods.isPayable = function() {
-  return this.status === 'approved';
-};
-
-// Instance method to check if expense is editable
-expenseSchema.methods.isEditable = function() {
-  return this.status === 'draft';
-};
-
-// Instance method to check if expense is deletable
-expenseSchema.methods.isDeletable = function() {
-  return this.status !== 'paid';
-};
 
 const Expense = mongoose.model('Expense', expenseSchema);
 

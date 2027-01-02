@@ -63,7 +63,7 @@ const InstructorTable = ({ instructors, ...actions }) => (
                 {instructor.salary ? (
                   <>
                     <span className="block mb-1">{formatCurrency(instructor.salary)}</span>
-                    <Badge {...getSalaryStatus(instructor.salaryStatus)} />
+                    <Badge {...getSalaryStatus(instructor)} />
                   </>
                 ) : <span className="text-gray-500">Not set</span>}
               </td>

@@ -1,557 +1,203 @@
 // src/pages/Income/Income.jsx
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
-import {
-  TrendingUp,
-  Plus,
-  Search,
-  Filter,
-  RefreshCw,
-  ChevronDown,
-  ChevronUp,
-  Eye,
-  Edit,
-  Trash2,
-  CheckCircle,
-  XCircle,
-  Clock,
-  AlertCircle,
-  DollarSign,
-  Calendar,
-  X,
-  PieChart,
-  LineChart
-} from 'lucide-react';
-import { useIncomeStore } from '../../stores/incomeStore';
-import { incomeAPI } from '../../services/incomeAPI';
-import { useAuthStore } from '../../stores/authStore';
-import IncomeTable from '../../components/Income/IncomeTable';
-import IncomeSummaryCards from '../../components/Income/IncomeSummaryCards';
-import IncomeBySourceChart from '../../components/Income/IncomeBySourceChart';
-import IncomeTrendChart from '../../components/Income/IncomeTrendChart';
-import ExportButtons from '../../components/Fees/ExportButtons';
-import { formatCurrency } from '../../utils/feeFormatter';
-import toast from 'react-hot-toast';
+// Every income record, and a report of where the money came from. What is chosen
+// is kept in the address, so the links in the menu open the right view.
 
-const SOURCE_BUTTONS = [
-  { value: '', label: 'All' },
-  { value: 'fees', label: 'Fees' },
-  { value: 'director_investment', label: 'Director' },
-  { value: 'grant', label: 'Grant' },
-  { value: 'donation', label: 'Donation' },
-  { value: 'auxiliary', label: 'Auxiliary' }
-];
+import React, { useCallback, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import toast from 'react-hot-toast';
+import { Calculator, Edit, Eye, Hash, Landmark, Plus, Trash2, TrendingUp } from 'lucide-react';
+import RangePicker from '../../components/Attendance/RangePicker';
+import { Badge, ConfirmDelete, Empty, Figures, ServerPager, Tabs } from '../../components/Common/PageKit';
+import Figure from '../../components/Dashboard/Figure';
+import ExportButtons from '../../components/Fees/ExportButtons';
+import { LoadFailed, PageHeader, RowsOutline, SearchBox, SortHeading } from '../../components/Fees/FeesKit';
+import { Filter, MoneyCell } from '../../components/Money/MoneyKit';
+import MoneyReport from '../../components/Money/MoneyReport';
+import { getErrorMessage } from '../../services/courseListAPI';
+import { incomeAPI } from '../../services/incomeAPI';
+import { BLUE } from '../../utils/chartColors';
+import { nameDay } from '../../utils/days';
+import { formatCurrency } from '../../utils/feeFormatter';
+import { CARD, ICON_BUTTON, PAGE, PRIMARY, SECONDARY, TABLE, TD, TH } from '../../utils/feesStyles';
+import { getIncomeStatus, getMethod, getPayer, getSource, INCOME_STATUSES, RANGES, SOURCES } from '../../utils/money';
+import { useServerList } from '../../utils/useServerList';
+
+const GIFTS = 'grant,donation';
+const SOURCE_OPTIONS = [...SOURCES.map(({ key, label }) => [key, label]), [GIFTS, 'Grants and donations']];
+const NO_DATES = { startDate: '', endDate: '' };
+const TITLES = {
+  director_investment: ['Director investments', 'Shares, loans and gifts from directors'],
+  [GIFTS]: ['Grants and donations', 'Money given to the college']
+};
+
+const exportConfig = {
+  title: 'Income Report',
+  columns: [
+    { header: 'Date', accessor: 'incomeDate', type: 'date' },
+    { header: 'Number', accessor: 'transactionNumber' },
+    { header: 'From', accessor: 'payer' },
+    { header: 'Source', accessor: 'source' },
+    { header: 'Amount (KSh)', accessor: 'amount', type: 'currency' },
+    { header: 'Paid by', accessor: 'method' },
+    { header: 'Reference', accessor: 'reference' },
+    { header: 'Status', accessor: 'statusLabel' },
+    { header: 'Description', accessor: 'description', optional: true }
+  ],
+  summaryFields: [{ label: 'Received', value: 'received', format: 'currency' }]
+};
+
+/** Fees follow the student's payment, and money matched to an expense stays as it is */
+const canChange = (income) => income.sourceType !== 'fees' && !income.allocatedAmount;
+
+const Row = ({ income, onDelete }) => (
+  <tr className="hover:bg-gray-50">
+    <td className={`${TD} pl-5 whitespace-nowrap text-gray-700`}>{nameDay(income.incomeDate)}</td>
+    <td className={`${TD} min-w-52`}>
+      <Link to={`/income/${income._id}`} className="font-medium text-gray-900 hover:text-blue-700 hover:underline">{getPayer(income)}</Link>
+      <span className="block text-xs text-gray-500">{getSource(income.sourceType)}{income.courseId?.name && ` · ${income.courseId.name}`}</span>
+    </td>
+    <td className={`${TD} text-gray-700`}>
+      {getMethod(income.paymentMethod)}
+      {income.reference && <span className="block text-xs text-gray-500">{income.reference}</span>}
+    </td>
+    <MoneyCell className="font-semibold text-gray-900">{formatCurrency(income.amount)}</MoneyCell>
+    <td className={TD}><Badge {...getIncomeStatus(income.status)} /></td>
+    <td className={`${TD} text-right whitespace-nowrap`}>
+      <Link to={`/income/${income._id}`} aria-label={`Open ${income.transactionNumber}`} title="Open" className={ICON_BUTTON}><Eye className="w-4 h-4" /></Link>
+      {canChange(income) && (
+        <>
+          <Link to={`/income/edit/${income._id}`} aria-label={`Edit ${income.transactionNumber}`} title="Edit" className={ICON_BUTTON}><Edit className="w-4 h-4" /></Link>
+          <button type="button" onClick={() => onDelete(income)} aria-label={`Delete ${income.transactionNumber}`} title="Delete" className={ICON_BUTTON}>
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </>
+      )}
+    </td>
+  </tr>
+);
+
+const IncomeList = ({ sourceType, onSource }) => {
+  const [typed, setTyped] = useState('');
+  const [status, setStatus] = useState('');
+  const [dates, setDates] = useState(NO_DATES);
+  const [sort, setSort] = useState({ key: 'incomeDate', isDown: true });
+  const [deleting, setDeleting] = useState(null);
+  const [isBusy, setIsBusy] = useState(false);
+
+  const filters = { sourceType, status, ...dates, sortBy: sort.key, sortOrder: sort.isDown ? 'desc' : 'asc' };
+  const { rows, answer, pagination, isReady, failed, loading, reload, search, onPage } = useServerList(incomeAPI.getIncome, typed, filters);
+  const isFiltered = Boolean(search || sourceType || status || dates.startDate);
+
+  // Everything that matches, not only the page on screen
+  const loadExport = async () => {
+    const { data } = await incomeAPI.getIncome({ ...filters, search, limit: Math.max(1, pagination.results) });
+    return {
+      data: data.data.map(income => ({
+        ...income, payer: getPayer(income), source: getSource(income.sourceType),
+        method: getMethod(income.paymentMethod), statusLabel: getIncomeStatus(income.status).label
+      })),
+      summary: data.summary
+    };
+  };
+
+  const handleDelete = async () => {
+    setIsBusy(true);
+    try {
+      await incomeAPI.remove(deleting._id);
+      toast.success('Income deleted');
+      setDeleting(null);
+      reload();
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+    setIsBusy(false);
+  };
+
+  if (failed) return <LoadFailed onRetry={reload}>The income could not be loaded.</LoadFailed>;
+  return (
+    <section className={`${CARD} overflow-hidden`} aria-label="Income" aria-busy={loading}>
+      <div className="p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row gap-2 justify-between">
+          <SearchBox value={typed} onChange={setTyped} placeholder="Search name, number or reference" className="w-full sm:max-w-96" />
+          <ExportButtons loadData={loadExport} config={exportConfig} filename="income" disabled={!pagination.results} />
+        </div>
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2">
+          <Filter label="All sources" value={sourceType} onChange={onSource} options={SOURCE_OPTIONS} />
+          <Filter label="All statuses" value={status} onChange={setStatus} options={INCOME_STATUSES} />
+          <RangePicker onChange={setDates} start="any" ranges={RANGES} />
+          {isReady && <p className="sm:ml-auto text-sm text-gray-600">Received <strong className="text-gray-900">{formatCurrency(answer.summary.received)}</strong></p>}
+        </div>
+      </div>
+      {!isReady ? <RowsOutline /> : rows.length ? (
+        <div className={loading ? 'opacity-60' : ''}>
+          <div className="relative overflow-x-auto">
+            <table className={TABLE}>
+              <thead className="border-y border-gray-100 bg-gray-50">
+                <tr>
+                  <SortHeading label="Date" field="incomeDate" sort={sort} onSort={setSort} className="pl-5" />
+                  <th scope="col" className={TH}>From</th>
+                  <th scope="col" className={TH}>Paid by</th>
+                  <SortHeading label="Amount" field="amount" sort={sort} onSort={setSort} isRight />
+                  <th scope="col" className={TH}>Status</th>
+                  <th scope="col" className={TH}><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {rows.map(income => <Row key={income._id} income={income} onDelete={setDeleting} />)}
+              </tbody>
+            </table>
+          </div>
+          <ServerPager pagination={pagination} onPage={onPage} noun="records" />
+        </div>
+      ) : (
+        <Empty icon={TrendingUp} title={isFiltered ? 'No income matches' : 'No income yet'}>
+          {isFiltered ? 'Try another name, source or date.' : 'Fees appear here on their own. Record anything else yourself.'}
+        </Empty>
+      )}
+
+      {deleting && (
+        <ConfirmDelete title="Delete income" isBusy={isBusy} onCancel={() => setDeleting(null)} onConfirm={handleDelete}>
+          <p>Delete {formatCurrency(deleting.amount)} from <strong>{getPayer(deleting)}</strong> on {nameDay(deleting.incomeDate)}? This cannot be undone.</p>
+        </ConfirmDelete>
+      )}
+    </section>
+  );
+};
+
+const getSourceRows = ({ bySource }) => bySource.map(row => ({ ...row, name: getSource(row.key) }));
 
 const Income = () => {
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const { user } = useAuthStore();
-  const {
-    incomeTransactions,
-    incomeStats,
-    loading,
-    filters,
-    pagination,
-    summary,
-    fetchIncomeTransactions,
-    fetchIncomeStats,
-    deleteIncomeTransaction,
-    setFilters,
-    resetFilters,
-    setPage
-  } = useIncomeStore();
-
-  const [searchTerm, setSearchTerm] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
-  const [showCharts, setShowCharts] = useState(true);
-  const [deleteConfirm, setDeleteConfirm] = useState(null);
-  const [dateRange, setDateRange] = useState({
-    startDate: '',
-    endDate: ''
-  });
-
-  // Get sourceType filter from URL
-  const urlSourceType = searchParams.get('sourceType');
-  const urlTab = searchParams.get('tab');
-
-  // The menu links choose the source in the address; "All Income" has none.
-  // The list takes one source at a time, so "grant,donation" shows grants.
-  useEffect(() => {
-    setFilters({ sourceType: urlSourceType ? urlSourceType.split(',')[0] : '' });
-    fetchIncomeTransactions();
-  }, [urlSourceType]);
-
-  // Load income data on mount
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const loadData = async () => {
-    await Promise.all([
-      fetchIncomeTransactions(),
-      fetchIncomeStats()
-    ]);
-  };
-
-  const handleRefresh = () => {
-    loadData();
-    toast.success('Data refreshed');
-  };
-
-  const handleSearch = () => {
-    setFilters({ search: searchTerm });
-    fetchIncomeTransactions();
-  };
-
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter') {
-      handleSearch();
-    }
-  };
-
-  const handleFilterChange = (key, value) => {
-    setFilters({ [key]: value });
-    fetchIncomeTransactions();
-  };
-
-  const handleDateRangeChange = (type, value) => {
-    setDateRange(prev => ({ ...prev, [type]: value }));
-  };
-
-  const applyDateRange = () => {
-    setFilters({
-      startDate: dateRange.startDate,
-      endDate: dateRange.endDate
-    });
-    fetchIncomeTransactions();
-  };
-
-  const clearDateRange = () => {
-    setDateRange({ startDate: '', endDate: '' });
-    setFilters({ startDate: '', endDate: '' });
-    fetchIncomeTransactions();
-  };
-
-  const handleClearFilters = () => {
-    resetFilters();
-    setSearchTerm('');
-    setDateRange({ startDate: '', endDate: '' });
-    fetchIncomeTransactions();
-    setShowFilters(false);
-  };
-
-  const handleRecordIncome = () => {
-    navigate('/income/record');
-  };
-
-  const handleViewIncome = (income) => {
-    navigate(`/income/${income._id}`);
-  };
-
-  const handleEditIncome = (income) => {
-    navigate(`/income/edit/${income._id}`);
-  };
-
-  const handleDeleteIncome = (income) => {
-    setDeleteConfirm(income);
-  };
-
-  const confirmDelete = async () => {
-    if (deleteConfirm) {
-      const result = await deleteIncomeTransaction(deleteConfirm._id);
-      if (result.success) {
-        setDeleteConfirm(null);
-        loadData();
-      }
-    }
-  };
-
-  const cancelDelete = () => {
-    setDeleteConfirm(null);
-  };
-
-  // Everything that matches the search and filters, not only the page on screen
-  const loadExport = async () => {
-    const response = await incomeAPI.getIncomeTransactions({ ...filters, page: 1, limit: Math.max(1, pagination.results) });
-    return response.data.data || [];
-  };
-
-  const exportConfig = {
-    title: 'Income Report',
-    columns: [
-      { header: 'Date', accessor: 'incomeDate', type: 'date' },
-      { header: 'Transaction #', accessor: 'transactionNumber' },
-      { header: 'Source', accessor: 'sourceType' },
-      { header: 'Amount (KSh)', accessor: 'amount', type: 'currency' },
-      { header: 'Status', accessor: 'status' },
-      { header: 'Allocated (KSh)', accessor: 'allocatedAmount', type: 'currency' },
-      { header: 'Reference', accessor: 'reference' },
-      { header: 'Description', accessor: 'description' }
-    ]
-  };
-
-  const handlePageChange = (newPage) => {
-    setPage(newPage);
-    fetchIncomeTransactions();
-  };
-
-  const activeFilterCount = (filters.search ? 1 : 0) +
-    (filters.sourceType ? 1 : 0) +
-    (filters.status ? 1 : 0) +
-    (filters.startDate ? 1 : 0) +
-    (filters.endDate ? 1 : 0);
-
-  // Check if user is admin
-  if (user?.role !== 'admin') {
-    navigate('/dashboard');
-    return null;
-  }
-
-  // Get page title based on URL filter
-  const getPageTitle = () => {
-    if (urlSourceType === 'director_investment') {
-      return 'Director Investments';
-    }
-    if (urlSourceType === 'grant,donation' || urlSourceType === 'grant' || urlSourceType === 'donation') {
-      return 'Grants & Donations';
-    }
-    return 'Income Management';
-  };
-
-  const getPageDescription = () => {
-    if (urlSourceType === 'director_investment') {
-      return 'Track all director investments and capital contributions';
-    }
-    if (urlSourceType === 'grant,donation' || urlSourceType === 'grant' || urlSourceType === 'donation') {
-      return 'Manage grants and donations received';
-    }
-    return 'Track all income from fees, directors, grants, donations, and other sources';
-  };
+  const [params, setParams] = useSearchParams();
+  const sourceType = params.get('sourceType') || '';
+  const tab = params.get('tab') === 'reports' ? 'reports' : 'list';
+  const load = useCallback(async (range) => (await incomeAPI.getStats({ ...range, sourceType })).data.data, [sourceType]);
+  const show = (next) => setParams(
+    Object.fromEntries(Object.entries({ sourceType, tab, ...next }).filter(([, value]) => value && value !== 'list')), { replace: true }
+  );
+  const [title, note] = TITLES[sourceType] || ['Income', 'Fees and everything else the college receives'];
 
   return (
-    <>
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-                <TrendingUp className="w-8 h-8 mr-3 text-green-600" />
-                {getPageTitle()}
-              </h1>
-              <p className="mt-2 text-gray-600">
-                {getPageDescription()}
-              </p>
-              {urlSourceType && (
-                <div className="mt-2 flex items-center space-x-2">
-                  <span className="text-xs text-gray-500">Filtered by:</span>
-                  <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full text-xs">
-                    {urlSourceType === 'director_investment' ? 'Director Investments' :
-                     urlSourceType === 'grant,donation' ? 'Grants & Donations' :
-                     urlSourceType}
-                  </span>
-                  <button
-                    onClick={() => navigate('/income')}
-                    className="text-xs text-blue-600 hover:text-blue-700"
-                  >
-                    Clear filter
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-4 sm:mt-0 flex space-x-3">
-              <button
-                onClick={() => setShowCharts(!showCharts)}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-              >
-                {showCharts ? <LineChart className="w-4 h-4 mr-2" /> : <PieChart className="w-4 h-4 mr-2" />}
-                {showCharts ? 'Hide Charts' : 'Show Charts'}
-              </button>
-
-              <button
-                onClick={handleRefresh}
-                disabled={loading}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 transition-colors"
-              >
-                <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
-
-              <ExportButtons
-                loadData={loadExport}
-                config={exportConfig}
-                filename="income"
-              />
-
-              <button
-                onClick={handleRecordIncome}
-                className="inline-flex items-center px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-gradient-to-r from-green-600 to-emerald-700 hover:from-green-700 hover:to-emerald-800 transition-all shadow-sm hover:shadow-md"
-              >
-                <Plus className="w-4 h-4 mr-2" />
-                Record Income
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Summary Cards */}
-        <IncomeSummaryCards stats={incomeStats} loading={loading} />
-
-        {/* Charts Section */}
-        {showCharts && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">Income by Source</h3>
-              <IncomeBySourceChart data={incomeStats?.bySourceType || []} />
-            </div>
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">Monthly Trend</h3>
-              <IncomeTrendChart data={incomeStats?.monthlyTrend || []} />
-            </div>
-          </div>
-        )}
-
-        {/* Search and Filters */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-3 sm:space-y-0">
-            <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Search by transaction number, description, or reference..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                onKeyPress={handleKeyPress}
-                className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-              />
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={handleSearch}
-                className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 transition-colors"
-              >
-                Search
-              </button>
-
-              <button
-                onClick={() => setShowFilters(!showFilters)}
-                className={`inline-flex items-center px-4 py-2 border rounded-lg text-sm font-medium transition-colors ${
-                  activeFilterCount > 0
-                    ? 'bg-green-100 border-green-300 text-green-700'
-                    : 'border-gray-300 text-gray-700 bg-white hover:bg-gray-50'
-                }`}
-              >
-                <Filter className="w-4 h-4 mr-2" />
-                Filters
-                {activeFilterCount > 0 && (
-                  <span className="ml-2 bg-green-600 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Filters Panel */}
-          {showFilters && (
-            <div className="mt-4 pt-4 border-t border-gray-200">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* Source Type Filter */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Source Type
-                  </label>
-                  <select
-                    value={filters.sourceType}
-                    onChange={(e) => handleFilterChange('sourceType', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                  >
-                    <option value="">All Sources</option>
-                    <option value="fees">Student Fees</option>
-                    <option value="director_investment">Director Investment</option>
-                    <option value="grant">Grants</option>
-                    <option value="donation">Donations</option>
-                    <option value="auxiliary">Auxiliary Income</option>
-                    <option value="other">Other Income</option>
-                  </select>
-                </div>
-
-                {/* Status Filter */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Status
-                  </label>
-                  <select
-                    value={filters.status}
-                    onChange={(e) => handleFilterChange('status', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                  >
-                    <option value="">All Statuses</option>
-                    <option value="received">Received</option>
-                    <option value="pending">Pending</option>
-                    <option value="committed">Committed</option>
-                    <option value="cancelled">Cancelled</option>
-                  </select>
-                </div>
-
-                {/* Date Range */}
-                <div className="md:col-span-3">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Date Range
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-3">
-                    <input
-                      type="date"
-                      value={dateRange.startDate}
-                      onChange={(e) => handleDateRangeChange('startDate', e.target.value)}
-                      className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                      placeholder="Start Date"
-                    />
-                    <span className="text-gray-500 self-center">to</span>
-                    <input
-                      type="date"
-                      value={dateRange.endDate}
-                      onChange={(e) => handleDateRangeChange('endDate', e.target.value)}
-                      className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                      placeholder="End Date"
-                    />
-                    <div className="flex space-x-2">
-                      <button
-                        onClick={applyDateRange}
-                        className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 transition-colors"
-                      >
-                        Apply
-                      </button>
-                      <button
-                        onClick={clearDateRange}
-                        className="px-4 py-2 border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors"
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Clear Filters Button */}
-              {activeFilterCount > 0 && (
-                <div className="mt-4 flex justify-end">
-                  <button
-                    onClick={handleClearFilters}
-                    className="text-sm text-green-600 hover:text-green-700 flex items-center"
-                  >
-                    <X className="w-4 h-4 mr-1" />
-                    Clear all filters
-                  </button>
-                </div>
-              )}
-            </div>
+    <div className={PAGE}>
+      <PageHeader title={title} note={note}>
+        {sourceType && <button type="button" onClick={() => show({ sourceType: '' })} className={SECONDARY}>Show all income</button>}
+        <Link to="/income/record" className={PRIMARY}><Plus className="w-4 h-4 mr-2" />Record income</Link>
+      </PageHeader>
+      <Tabs label="Parts of the page" active={tab} onChange={key => show({ tab: key })} tabs={[['list', 'All records'], ['reports', 'Reports']]} />
+      {tab === 'list' ? <IncomeList sourceType={sourceType} onSource={source => show({ sourceType: source })} /> : (
+        <MoneyReport
+          load={load} getRows={getSourceRows} color={BLUE} label="Received"
+          columnsTitle="Money received each month" sharesTitle="Where it came from" empty="Nothing was received in this period"
+          renderFigures={({ data, figure }) => (
+            <Figures count={4}>
+              <Figure isMain icon={TrendingUp} label="Received" value={formatCurrency(data?.total)} note="In this period" {...figure} />
+              <Figure icon={Landmark} color="bg-violet-50 text-violet-700" label="From directors" value={formatCurrency(data?.capital)} note="Shares and loans, not earned" {...figure} />
+              <Figure icon={Hash} color="bg-blue-50 text-blue-700" label="Records" value={data?.count.toLocaleString()} note="Times money came in" {...figure} />
+              <Figure icon={Calculator} color="bg-emerald-50 text-emerald-700" label="Average" value={formatCurrency(data?.average)} note="Each time" {...figure} />
+            </Figures>
           )}
-        </div>
-
-        {/* Income Table */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          <div className="px-6 py-3 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center gap-3">
-            <span className="text-sm text-gray-500">Filter by source:</span>
-            <div className="flex flex-wrap gap-2">
-              {SOURCE_BUTTONS.map((source) => (
-                <button
-                  key={source.value}
-                  onClick={() => handleFilterChange('sourceType', source.value)}
-                  className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
-                    filters.sourceType === source.value
-                      ? 'bg-green-600 text-white'
-                      : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                  }`}
-                >
-                  {source.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <IncomeTable
-            transactions={incomeTransactions}
-            summary={summary}
-            isFiltered={activeFilterCount > 0}
-            loading={loading}
-            onView={handleViewIncome}
-            onEdit={handleEditIncome}
-            onDelete={handleDeleteIncome}
-          />
-        </div>
-
-        {/* Pagination */}
-        {pagination.total > 1 && (
-          <div className="mt-6 flex items-center justify-between">
-            <div className="text-sm text-gray-700">
-              Showing page {pagination.current} of {pagination.total} ({pagination.results} total transactions)
-            </div>
-            <div className="flex space-x-2">
-              <button
-                onClick={() => handlePageChange(pagination.current - 1)}
-                disabled={pagination.current === 1}
-                className="px-3 py-1 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                Previous
-              </button>
-              <button
-                onClick={() => handlePageChange(pagination.current + 1)}
-                disabled={pagination.current === pagination.total}
-                className="px-3 py-1 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Delete Confirmation Modal */}
-        {deleteConfirm && (
-          <div className="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
-            <div className="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-xl bg-white">
-              <div className="mt-3">
-                <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-100">
-                  <Trash2 className="h-6 w-6 text-red-600" />
-                </div>
-                <div className="mt-3 text-center">
-                  <h3 className="text-lg leading-6 font-medium text-gray-900">
-                    Delete Income Transaction
-                  </h3>
-                  <div className="mt-2">
-                    <p className="text-sm text-gray-500">
-                      Are you sure you want to delete income transaction{' '}
-                      <span className="font-semibold">{deleteConfirm.transactionNumber}</span>?
-                    </p>
-                    {deleteConfirm.allocatedAmount > 0 && (
-                      <p className="text-sm text-red-500 mt-2">
-                        ⚠️ Warning: This income has been allocated to expenses ({formatCurrency(deleteConfirm.allocatedAmount)}).
-                        Deleting it will affect linked expenses.
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <div className="mt-4 flex space-x-3">
-                  <button
-                    onClick={cancelDelete}
-                    className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={confirmDelete}
-                    className="flex-1 px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-red-600 hover:bg-red-700 transition-colors"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </>
+        />
+      )}
+    </div>
   );
 };
 

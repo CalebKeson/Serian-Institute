@@ -6,19 +6,27 @@ import { RANGES, getRange } from '../../utils/attendance';
 import { getToday } from '../../utils/days';
 import { INPUT, SELECT } from '../../utils/feesStyles';
 
-/** Calls `onChange` with { startDate, endDate }, also once at the start. It must not change between renders. */
-const RangePicker = ({ onChange, start = '30' }) => {
+const NO_DATES = { startDate: '', endDate: '' };
+
+/**
+ * Calls `onChange` with { startDate, endDate }, also once at the start. It must not
+ * change between renders. Start with 'any' to offer "Any date" too, which gives no dates.
+ */
+const RangePicker = ({ onChange, start = '30', ranges = RANGES }) => {
   const [chosen, setChosen] = useState(start);
-  const [dates, setDates] = useState(() => getRange(start));
+  const [dates, setDates] = useState(() => (start === 'any' ? NO_DATES : getRange(start)));
   const isWrong = dates.startDate > dates.endDate;
 
   useEffect(() => {
-    if (dates.startDate && dates.endDate && dates.startDate <= dates.endDate) onChange(dates);
-  }, [dates, onChange]);
+    const isAny = chosen === 'any';
+    if (isAny || (dates.startDate && dates.endDate && dates.startDate <= dates.endDate)) onChange(dates);
+  }, [chosen, dates, onChange]);
 
   const choose = (key) => {
     setChosen(key);
-    if (key !== 'custom') setDates(getRange(key));
+    if (key === 'any') setDates(NO_DATES);
+    else if (key !== 'custom') setDates(getRange(key));
+    else if (!dates.startDate) setDates(getRange('month'));
   };
   const dateBox = (name, label) => (
     <input
@@ -30,7 +38,8 @@ const RangePicker = ({ onChange, start = '30' }) => {
   return (
     <>
       <select value={chosen} onChange={event => choose(event.target.value)} aria-label="Period" className={SELECT}>
-        {RANGES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        {start === 'any' && <option value="any">Any date</option>}
+        {ranges.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
       {chosen === 'custom' && (
         <>
